@@ -7,6 +7,8 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
 ### Fixed
 
 **Changes made elsewhere are kept**
