@@ -7,17 +7,19 @@ export interface EndSessionModalOptions {
 	/** The session number that would come next — for the carry-forward notice. */
 	nextSessionNumber: number;
 	/** Called with the (possibly empty) recap text and the (possibly empty)
-	 * stars/wishes answers on "End session". */
-	onSubmit: (recapText: string, stars: string, wishes: string) => void | Promise<void>;
+	 * stars/wishes answers on "End session". False keeps the dialog open. */
+	onSubmit: (recapText: string, stars: string, wishes: string) => Promise<boolean>;
 }
 
 /**
  * The end-session flow (docs/plan.md M6): tallies, an optional "what
  * happened?" recap, and a carry-forward notice. "Keep running" is just the
  * base modal's cancel button relabeled — closing without ending is always
- * safe (docs/plan.md: "Closing without ending is safe").
+ * safe (docs/plan.md: "Closing without ending is safe"), but asks first if a
+ * recap has been typed.
  */
 export class EndSessionModal extends FormModal {
+	protected readonly guardsDraft = true;
 	private recap = "";
 	private stars = "";
 	private wishes = "";
@@ -89,7 +91,6 @@ export class EndSessionModal extends FormModal {
 	}
 
 	private async handleSubmit(): Promise<void> {
-		await this.options.onSubmit(this.recap.trim(), this.stars.trim(), this.wishes.trim());
-		this.close();
+		if (await this.options.onSubmit(this.recap.trim(), this.stars.trim(), this.wishes.trim())) this.finish();
 	}
 }

@@ -1,7 +1,14 @@
-import { normalizePath, TFile, type App } from "obsidian";
-import { mutateLazyFrontmatter, writeLazyFrontmatter } from "../lib/frontmatter";
+import { normalizePath, type App, type TFile } from "obsidian";
+import { currentPath } from "../lib/find-note";
+import { createLazyNote, lazyFromText, patchLazyFrontmatter } from "../lib/frontmatter";
 import { beginSelfWrite } from "../lib/self-write";
-import { readSessionZeroFm, sessionZeroBodyScaffold, writeSessionZeroFm, type SessionZeroFm } from "./session-zero-schema";
+import {
+	readSessionZeroFm,
+	SESSION_ZERO_CODEC,
+	sessionZeroBodyScaffold,
+	writeSessionZeroFm,
+	type SessionZeroFm,
+} from "./session-zero-schema";
 import type { CampaignModel } from "../campaigns/types";
 import type { CampaignStore } from "../campaigns/campaign-store";
 
@@ -10,8 +17,14 @@ function parentPath(filePath: string): string {
 	return idx === -1 ? "" : filePath.slice(0, idx);
 }
 
-function defaultPath(campaign: CampaignModel): string {
-	return normalizePath(`${parentPath(campaign.path)}/Session zero.md`);
+/** `<campaign folder>/Session zero.md`, unless that note belongs to another
+ * campaign kept in the same folder: its lines and veils are not ours to show,
+ * let alone to change. */
+function defaultPath(campaign: CampaignModel, store: CampaignStore): string {
+	const folder = parentPath(campaign.path);
+	const path = normalizePath(`${folder}/Session zero.md`);
+	const taken = store.campaigns().some((other) => other.path !== campaign.path && store.sessionZeroOf(other.path)?.path === path);
+	return taken ? normalizePath(`${folder}/Session zero (${campaign.name}).md`) : path;
 }
 
 /**
@@ -23,7 +36,7 @@ function defaultPath(campaign: CampaignModel): string {
  */
 export function findSessionZeroNote(app: App, campaign: CampaignModel, store: CampaignStore): TFile | null {
 	const known = store.sessionZeroOf(campaign.path);
-	return (known && app.vault.getFileByPath(known.path)) ?? app.vault.getFileByPath(defaultPath(campaign));
+	return (known && app.vault.getFileByPath(known.path)) ?? app.vault.getFileByPath(defaultPath(campaign, store));
 }
 
 /**
@@ -36,48 +49,55 @@ export async function ensureSessionZeroNote(app: App, campaign: CampaignModel, s
 	const existing = findSessionZeroNote(app, campaign, store);
 	if (existing) return existing;
 
-	const file = await app.vault.create(defaultPath(campaign), sessionZeroBodyScaffold());
-	const model: SessionZeroFm = { campaign: `[[${campaign.name}]]`, done: [], lines: [], veils: [] };
-	await writeLazyFrontmatter(app, file, writeSessionZeroFm(model));
-	return file;
+	return createLazyNote(app, defaultPath(campaign, store), writeSessionZeroFm(emptySessionZero(campaign)), sessionZeroBodyScaffold());
 }
 
-/**
- * Read the session-zero note's current content for display/parsing (M17) —
- * mirror of `readCampaignBody` (src/campaigns/campaign-files.ts). Empty
- * string when the note can't be found.
- */
+/** The session-zero note's text as the file has it now; empty if there is none. */
 export async function readSessionZeroBody(app: App, path: string): Promise<string> {
 	const file = app.vault.getFileByPath(path);
-	if (!(file instanceof TFile)) return "";
-	return app.vault.cachedRead(file);
+	return file ? app.vault.cachedRead(file) : "";
 }
 
-/**
- * Patch the session-zero note at `path` — self-write marked, mirroring
- * `sessions/session-files.ts`'s `patchSessionSecrets`. Silently no-ops if the
- * file is gone or unreadable; callers wrap this in `tryFileOp`.
- *
- * Reads through `mutateLazyFrontmatter`, i.e. off the file's actual current
- * frontmatter inside the `processFrontMatter` callback (M4 fix) — never
- * `metadataCache`, which can lag a just-completed write and otherwise let two
- * quick edits silently undo each other.
- */
+/** Where `campaign`'s session-zero note is, or will be created. */
+export function sessionZeroPath(app: App, campaign: CampaignModel, store: CampaignStore): string {
+	return findSessionZeroNote(app, campaign, store)?.path ?? defaultPath(campaign, store);
+}
+
+function emptySessionZero(campaign: CampaignModel): SessionZeroFm {
+	return { campaign: `[[${campaign.name}]]`, done: [], lines: [], veils: [] };
+}
+
+/** The checklist and safety lists in the note's text, including a note whose
+ * campaign link is broken: a line or veil must never be hidden by that. */
+export function sessionZeroFrom(text: string, campaign: CampaignModel): SessionZeroFm {
+	const empty = emptySessionZero(campaign);
+	const lazy = lazyFromText(text);
+	if (lazy === null || (lazy.type !== undefined && lazy.type !== SESSION_ZERO_CODEC.type)) return empty;
+	return readSessionZeroFm({ ...lazy, campaign: empty.campaign }) ?? empty;
+}
+
+/** Apply one edit to the session-zero note's plugin data
+ * (`patchLazyFrontmatter`), marked as the plugin's own write. A note the store
+ * couldn't link to `campaign` is linked again. Returns the note as it now
+ * stands. */
 export async function patchSessionZero(
 	app: App,
 	path: string,
-	mutate: (fm: SessionZeroFm) => SessionZeroFm
-): Promise<void> {
-	const file = app.vault.getFileByPath(path);
-	if (!(file instanceof TFile)) return;
-
-	const done = beginSelfWrite(path);
+	campaign: CampaignModel,
+	store: CampaignStore,
+	change: (fm: SessionZeroFm) => SessionZeroFm
+): Promise<SessionZeroFm> {
+	const link = { campaign: `[[${campaign.name}]]` };
+	const linked = store.sessionZeroOf(campaign.path)?.path === path;
+	const done = beginSelfWrite(currentPath(app, path));
 	try {
-		await mutateLazyFrontmatter(app, file, (current) => {
-			const fm = readSessionZeroFm(current);
-			if (!fm) return null;
-			return writeSessionZeroFm(mutate(fm));
-		});
+		return await patchLazyFrontmatter(
+			app,
+			path,
+			SESSION_ZERO_CODEC,
+			(fm) => (linked ? change(fm) : { ...change(fm), ...link }),
+			link
+		);
 	} finally {
 		done();
 	}

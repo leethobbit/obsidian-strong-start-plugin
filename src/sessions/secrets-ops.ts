@@ -8,7 +8,12 @@ import type { Secret } from "./types";
 /** Append a brand-new secret. `id` is caller-supplied (`newId("s")`) so this
  * stays pure and deterministic under test. */
 export function addSecret(secrets: readonly Secret[], id: string, text: string): Secret[] {
-	return [...secrets, { id, text }];
+	return addMissing(secrets, [{ id, text }]);
+}
+
+/** Append the rows whose id isn't there yet. */
+export function addMissing(secrets: readonly Secret[], rows: readonly Secret[]): Secret[] {
+	return [...secrets, ...rows.filter((row) => !secrets.some((secret) => secret.id === row.id))];
 }
 
 export function editSecretText(secrets: readonly Secret[], id: string, text: string): Secret[] {
@@ -27,6 +32,12 @@ export function removeSecret(secrets: readonly Secret[], id: string): Secret[] {
  * "never seen" and resurrect it. */
 export function archiveSecret(secrets: readonly Secret[], id: string): Secret[] {
 	return secrets.map((secret) => (secret.id === id ? { ...secret, archived: true } : secret));
+}
+
+/** `archiveSecret` for a later session's copy of a secret retired in an
+ * earlier one: a copy the players have already learned stays revealed. */
+export function archiveLaterCopy(secrets: readonly Secret[], id: string): Secret[] {
+	return secrets.map((secret) => (secret.id === id && !secret.revealed ? { ...secret, archived: true } : secret));
 }
 
 /** Undo a tombstone: strips `archived` back off, leaving every other field

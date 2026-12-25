@@ -12,6 +12,7 @@ import { buildSessionSheet } from "./src/sessions/session-sheet";
 import { buildPlayerRecap } from "./src/sessions/recap-export";
 import { buildSessionZeroGuide } from "./src/checklist/guide-export";
 import type { SessionModel } from "./src/sessions/types";
+import { currentPath, noteRenamed } from "./src/lib/find-note";
 import { tryFileOp } from "./src/lib/notify";
 import { createRng } from "./src/lib/rng";
 import { buildRegistry, type TableRegistry } from "./src/tables/registry";
@@ -206,6 +207,17 @@ export default class LazyCampaignPlugin extends Plugin {
 		// Anything that scans the vault or attaches vault file-event listeners
 		// belongs here — vault.on("create") fires per file during startup.
 		this.app.workspace.onLayoutReady(() => {
+			// Ahead of the store: what it tells the panels about a rename has
+			// them looking for the open session under its new path.
+			this.registerEvent(
+				this.app.vault.on("rename", (file, oldPath) => {
+					noteRenamed(oldPath, file.path);
+					if (this.createdSession) this.createdSession.path = currentPath(this.app, this.createdSession.path);
+					if (this.ui.lastSessionPath !== oldPath) return;
+					this.ui.lastSessionPath = file.path;
+					void this.persist();
+				})
+			);
 			const store = this.addChild(new CampaignStore(this.app));
 			this.store = store;
 			// Ahead of any view, so none of them waits for a note that is here.

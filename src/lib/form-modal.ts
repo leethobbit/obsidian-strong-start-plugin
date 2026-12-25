@@ -1,4 +1,5 @@
 import { Modal, type App } from "obsidian";
+import { confirmDiscard } from "./confirm-discard";
 
 export interface FormModalButtonsOptions {
 	ctaText: string;
@@ -21,6 +22,15 @@ export interface FormModalButtonsOptions {
 export abstract class FormModal extends Modal {
 	private submitting = false;
 	private firstInput: HTMLInputElement | HTMLTextAreaElement | null = null;
+	/** Set by the editors that hold real work (a note body, a recap): closing
+	 * one with unsaved changes asks first. Escape and a click outside the modal
+	 * both arrive at `close()`, and used to throw the work away silently. */
+	protected readonly guardsDraft: boolean = false;
+	private openedWith = "";
+	private asking = false;
+	/** Where the GM was typing. A click outside has already taken the focus
+	 * away by the time `close()` runs, so "Keep editing" gives it back. */
+	private lastFocused: HTMLElement | null = null;
 
 	constructor(app: App) {
 		super(app);
@@ -30,7 +40,11 @@ export abstract class FormModal extends Modal {
 		this.submitting = false;
 		this.contentEl.empty();
 		this.contentEl.addClass("strong-start-form-modal");
+		this.contentEl.addEventListener("focusin", (evt) => {
+			this.lastFocused = evt.target as HTMLElement;
+		});
 		this.render();
+		this.openedWith = JSON.stringify(this.draftState());
 		this.firstInput?.focus();
 		this.firstInput?.select();
 	}
@@ -38,6 +52,40 @@ export abstract class FormModal extends Modal {
 	onClose(): void {
 		this.contentEl.empty();
 		this.firstInput = null;
+		this.lastFocused = null;
+	}
+
+	close(): void {
+		void this.closeUnlessKept();
+	}
+
+	/** Close without asking: for a submit handler that has saved everything. */
+	protected finish(): void {
+		super.close();
+	}
+
+	/** `close()`, asking first if that would lose something. Resolves false if
+	 * the form stays open. */
+	protected async closeUnlessKept(): Promise<boolean> {
+		if (this.guardsDraft && JSON.stringify(this.draftState()) !== this.openedWith) {
+			// A save on its way closes the form itself, or leaves it open if it fails.
+			if (this.asking || this.submitting) return false;
+			this.asking = true;
+			const discard = await confirmDiscard(this.app);
+			this.asking = false;
+			if (!discard) {
+				this.lastFocused?.focus();
+				return false;
+			}
+		}
+		super.close();
+		return true;
+	}
+
+	/** What closing would lose. The text in the form's fields by default. */
+	protected draftState(): unknown {
+		const fields = this.contentEl.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input, textarea, select");
+		return Array.from(fields, (field) => field.value);
 	}
 
 	/** Build the form's fields and button row. */

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+	appendBullet,
 	parseBulletSection,
 	parseTaskBulletSection,
 	renderBulletRows,
 	renderTaskBulletRows,
+	setTaskDone,
+	taskRef,
 	type TaskRow,
 } from "../src/sessions/bullet-list";
 
@@ -222,5 +225,36 @@ describe("scene detail blocks", () => {
 	it("keeps flat lists byte-identical through parse+render", () => {
 		const flat = "- [ ] Scout the mill\n- [x] Confront the mayor";
 		expect(renderTaskBulletRows(parseTaskBulletSection(flat).rows)).toBe(flat);
+	});
+});
+
+describe("setTaskDone", () => {
+	const SECTION = "- [ ] Mill\n    - [ ] Mill\n* Bridge\nLoose prose\n- [ ] Mill";
+	const tick = (index: number, done = true) => setTaskDone(SECTION, taskRef(parseTaskBulletSection(SECTION).rows, index), done);
+
+	it("changes that scene's box and nothing else", () => {
+		expect(tick(0)).toBe(SECTION.replace("- [ ] Mill\n    ", "- [x] Mill\n    "));
+		expect(tick(1)).toBe(SECTION.replace("* Bridge", "* [x] Bridge"));
+	});
+
+	it("tells scenes with the same text apart, and skips look-alikes in a detail block", () => {
+		expect(tick(2)).toBe(SECTION.replace(/- \[ \] Mill$/, "- [x] Mill"));
+	});
+
+	it("unticks", () => {
+		expect(setTaskDone("- [X] Mill", { text: "Mill", nth: 0 }, false)).toBe("- [ ] Mill");
+	});
+
+	it("returns null when the scene is gone", () => {
+		expect(setTaskDone(SECTION, { text: "The old mill", nth: 0 }, true)).toBeNull();
+		expect(setTaskDone(SECTION, { text: "Mill", nth: 2 }, true)).toBeNull();
+	});
+});
+
+describe("appendBullet", () => {
+	it("adds a line and leaves the rest of the section as it is", () => {
+		const section = "- [x] Mill\n    detail\n* Bridge\n";
+		expect(appendBullet(section, "Tower")).toBe("- [x] Mill\n    detail\n* Bridge\n- Tower");
+		expect(appendBullet("\n", "Tower")).toBe("- Tower");
 	});
 });

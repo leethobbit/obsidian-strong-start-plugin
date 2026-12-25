@@ -1,6 +1,5 @@
 // Obsidian glue for monster notes (M18): create under `<campaign>/Monsters/`
-// through the shared entity-note machinery (collision-safe naming,
-// `writeLazyFrontmatter` pruning). Rename goes through the existing
+// through the shared entity-note machinery (collision-safe naming, pruning). Rename goes through the existing
 // `renameEntityNote` (src/roster/entity-files.ts).
 
 import type { App, TFile } from "obsidian";

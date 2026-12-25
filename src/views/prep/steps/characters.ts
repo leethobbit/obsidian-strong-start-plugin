@@ -1,10 +1,10 @@
-import { Notice, setIcon, TFile, type App } from "obsidian";
+import { Notice, setIcon, type App } from "obsidian";
 import { FormModal } from "../../../lib/form-modal";
 import { textField } from "../../../lib/form-fields";
 import { tryFileOp } from "../../../lib/notify";
-import { asLazy, writeLazyFrontmatter } from "../../../lib/frontmatter";
+import { patchLazyFrontmatter } from "../../../lib/frontmatter";
 import { createPcNote } from "../../../roster/entity-files";
-import { readPcFm, writePcFm } from "../../../roster/entity-schema";
+import { PC_CODEC } from "../../../roster/entity-schema";
 import { renderEmptyState, renderStepper } from "../../panel-kit";
 import { openEntityEditor } from "../../home/entity-editor-modal";
 import type { StepContext } from "../step-context";
@@ -77,14 +77,8 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
  * notification, but the step also rerenders itself optimistically the same
  * way "Create character note" does. */
 async function setPcLevel(ctx: StepContext, pc: PcModel, level: number): Promise<void> {
-	const file = ctx.app.vault.getFileByPath(pc.path);
-	if (!(file instanceof TFile)) return;
-
-	const existing = asLazy(ctx.app.metadataCache.getFileCache(file)?.frontmatter);
-	const current = readPcFm(existing) ?? { campaign: pc.campaign, player: pc.player, role: pc.role };
-
 	await tryFileOp(
-		() => writeLazyFrontmatter(ctx.app, file, writePcFm({ ...current, level })),
+		() => patchLazyFrontmatter(ctx.app, pc.path, PC_CODEC, (fm) => ({ ...fm, level })),
 		"Couldn't save that character's level — check the console for details."
 	);
 	ctx.requestRerender();

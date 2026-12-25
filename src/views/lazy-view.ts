@@ -2,6 +2,7 @@ import { Component, DropdownComponent, ItemView, Menu, setIcon, TFile, type Work
 import type LazyCampaignPlugin from "../../main";
 import { RenameCampaignModal, setCampaignStatus } from "../campaigns/campaign-actions";
 import { tryFileOp } from "../lib/notify";
+import { PointerHold } from "../lib/pointer-hold";
 import { isPhone } from "../lib/platform";
 import { RenderScopes } from "./panel-kit";
 import { RollTableSuggestModal } from "./tables/roll-table-modal";
@@ -40,6 +41,9 @@ function isHomeSubtab(value: string | undefined): value is HomeSubtab {
  */
 export class LazyCampaignView extends ItemView {
 	readonly plugin: LazyCampaignPlugin;
+
+	/** Redraws caused by a note changing wait here while the mouse is down. */
+	readonly pointer = new PointerHold();
 
 	private mode: NavMode = "home";
 	private railEl!: HTMLElement;
@@ -82,6 +86,7 @@ export class LazyCampaignView extends ItemView {
 	async onOpen(): Promise<void> {
 		this.contentEl.empty();
 		this.contentEl.addClass("strong-start-view");
+		this.register(this.pointer.attach(this.contentEl));
 
 		this.railEl = this.contentEl.createDiv({ cls: "strong-start-rail" });
 		const main = this.contentEl.createDiv({ cls: "strong-start-main" });
@@ -134,8 +139,10 @@ export class LazyCampaignView extends ItemView {
 			const store = this.plugin.store;
 			if (!store) return;
 			this.unsubscribe = store.subscribe((changedPaths) => {
-				this.renderHeader();
-				this.renderActivePanel(changedPaths);
+				this.pointer.whenFree(() => {
+					this.renderHeader();
+					this.renderActivePanel(changedPaths);
+				});
 			});
 			// Catch up on anything the store indexed before we subscribed.
 			this.renderHeader();
@@ -174,7 +181,7 @@ export class LazyCampaignView extends ItemView {
 	 * that would mean "fresh mount" and rebuild an editor under the GM's
 	 * fingers, where a change set waits until they stop typing. */
 	notifyTablesChanged(): void {
-		this.renderActivePanel(new Set());
+		this.pointer.whenFree(() => this.renderActivePanel(new Set()));
 	}
 
 	/** Single funnel for every "no campaign yet" empty-state CTA outside

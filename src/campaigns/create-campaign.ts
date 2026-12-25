@@ -2,7 +2,7 @@ import { normalizePath, Notice, type App, type TFile } from "obsidian";
 import { FormModal } from "../lib/form-modal";
 import { textField } from "../lib/form-fields";
 import { tryFileOp } from "../lib/notify";
-import { writeLazyFrontmatter } from "../lib/frontmatter";
+import { createLazyNote } from "../lib/frontmatter";
 import { newId } from "../lib/id";
 import { toSafeFilename } from "../lib/slug";
 import { buildCampaignBody, campaignBodyScaffold, writeCampaignFm } from "./campaign-schema";
@@ -51,8 +51,7 @@ export async function createCampaignNote(
 	const body = extras
 		? buildCampaignBody(extras.pitch ?? "", extras.truths ?? [], extras.fronts ?? [])
 		: campaignBodyScaffold();
-	const file = await app.vault.create(filePath, body);
-	await writeLazyFrontmatter(app, file, writeCampaignFm({ id, system, status: "active" }));
+	const file = await createLazyNote(app, filePath, writeCampaignFm({ id, system, status: "active" }), body);
 
 	return { file, id };
 }

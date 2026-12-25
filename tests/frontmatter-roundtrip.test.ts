@@ -23,7 +23,7 @@ import { readTableFm, writeTableFm, type TableFm } from "../src/tables/table-sch
 /**
  * `read(prune(write(model)))` round-trip, per codec — the shape a note
  * actually sees: `write*Fm` builds the canonical payload, `pruneEmpty` is
- * what `writeLazyFrontmatter` runs before assigning `lazyCampaign`, and
+ * what every write runs before assigning `lazyCampaign`, and
  * `read*Fm` is what the next open/reload sees. Covers representative
  * (fully populated) and edge (empty strings/false flags/empty arrays, plus
  * the M3 archived-secret-with-empty-text tombstone) models for every codec

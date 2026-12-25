@@ -14,10 +14,9 @@
 import { normalizePath, type App, type TFile } from "obsidian";
 import { createCampaignNote } from "./create-campaign";
 import { createLocationNote, createNpcNote, createPcNote, createQuestNote } from "../roster/entity-files";
-import { writeNpcFm, writePcFm } from "../roster/entity-schema";
 import { sessionBodyScaffold, writeSessionFm, type SessionFm } from "../sessions/session-schema";
 import { replaceSection } from "../lib/sections";
-import { writeLazyFrontmatter } from "../lib/frontmatter";
+import { createLazyNote } from "../lib/frontmatter";
 import { newId } from "../lib/id";
 import {
 	NIGHT_BLADE_QUEST,
@@ -63,13 +62,11 @@ export async function createStarterCampaign(app: App, campaignRoot: string): Pro
 	// players); role/level set so the Characters step and the 5e benchmark
 	// card light up immediately.
 	for (const pc of WHITESPARROW_PARTY) {
-		const file = await createPcNote(app, campaign, pc.name, "", pc.body);
-		await writeLazyFrontmatter(app, file, writePcFm({ campaign: `[[${name}]]`, role: pc.role, level: pc.level }));
+		await createPcNote(app, campaign, pc.name, "", pc.body, { role: pc.role, level: pc.level });
 	}
 
 	for (const npc of WHITESPARROW_NPCS) {
-		const file = await createNpcNote(app, campaign, npc.name, npc.body);
-		await writeLazyFrontmatter(app, file, writeNpcFm({ campaign: `[[${name}]]`, role: npc.role, status: "alive" }));
+		await createNpcNote(app, campaign, npc.name, npc.body, { role: npc.role });
 	}
 
 	for (const location of WHITESPARROW_LOCATIONS) {
@@ -103,8 +100,7 @@ export async function createStarterCampaign(app: App, campaignRoot: string): Pro
 		monsters: [...adventure.monsters],
 	};
 
-	const sessionFile = await app.vault.create(normalizePath(`${sessionsFolder}/Session 1.md`), body);
-	await writeLazyFrontmatter(app, sessionFile, writeSessionFm(fm));
+	await createLazyNote(app, normalizePath(`${sessionsFolder}/Session 1.md`), writeSessionFm(fm), body);
 
 	return created;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	readSessionFm,
+	sameSession,
 	SESSION_BODY_SECTIONS,
 	sessionBodyScaffold,
 	toSessionFm,
@@ -141,5 +142,15 @@ describe("session body scaffold", () => {
 
 	it("scaffolds the run-mode sections in reading order, Notes before Log", () => {
 		expect([...SESSION_BODY_SECTIONS]).toEqual(["Strong start", "Scenes", "Rewards", "Notes", "Log"]);
+	});
+});
+
+describe("sameSession", () => {
+	const base = readSessionFm({ campaign: "[[C]]", session: 1, secrets: [{ id: "s-1", text: "x", note: "ring" }] })!;
+
+	it("ignores how a model came to be, not what it says", () => {
+		const optimistic = { ...base, date: undefined, secrets: [{ ...base.secrets[0], note: "ring", revealed: undefined }] };
+		expect(sameSession(base, optimistic)).toBe(true);
+		expect(sameSession(base, { ...base, secrets: [{ ...base.secrets[0], revealed: true }] })).toBe(false);
 	});
 });

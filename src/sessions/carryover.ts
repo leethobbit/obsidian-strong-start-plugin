@@ -56,6 +56,19 @@ function compareOccurrence(a: Occurrence, b: Occurrence): number {
 	return a.path.localeCompare(b.path);
 }
 
+/**
+ * Paths of the sessions after the one at `path` that hold their own copy of
+ * secret `id`. The latest copy decides a secret's state (SCHEMA.md), so what
+ * happens to it in an older session has to reach these as well, or it doesn't
+ * stick.
+ */
+export function laterCopies(sessions: readonly SessionModel[], path: string, id: string): string[] {
+	const list = occurrencesById(sessions).get(id) ?? [];
+	const own = list.find((occurrence) => occurrence.path === path);
+	if (!own) return [];
+	return list.filter((occurrence) => compareOccurrence(occurrence, own) > 0).map((occurrence) => occurrence.path);
+}
+
 /** The occurrence that counts as "first appearance" for ordering purposes:
  * lowest session number, tie-broken by path (ascending) for determinism —
  * SCHEMA.md doesn't specify a tie-break here since duplicate session numbers

@@ -165,6 +165,41 @@ export function parseTaskBulletSection(sectionContent: string): TaskParseResult 
 	return { rows, malformed };
 }
 
+/** One scene as it was drawn: its text, and which of the scenes with that same
+ * text it is (0 = the first). */
+export interface TaskRef {
+	text: string;
+	nth: number;
+}
+
+export function taskRef(rows: readonly TaskRow[], index: number): TaskRef {
+	const text = rows[index].text;
+	return { text, nth: rows.slice(0, index).filter((row) => row.text === text).length };
+}
+
+/** Tick or untick one scene in the section as it is now. Changes that line's
+ * box and nothing else. Null when the scene isn't there any more. */
+export function setTaskDone(section: string, ref: TaskRef, done: boolean): string | null {
+	const lines = section.split("\n");
+	let seen = 0;
+	for (let i = 0; i < lines.length; i++) {
+		// Indented lines are detail (`parseTaskBulletSection`), not scenes.
+		if (/^[ \t]/.test(lines[i]) || parseTaskLine(lines[i])?.text !== ref.text) continue;
+		if (seen++ < ref.nth) continue;
+		const box = done ? "[x]" : "[ ]";
+		lines[i] = TASK_BULLET_RE.test(lines[i])
+			? lines[i].replace(/\[[ xX]\]/, box)
+			: lines[i].replace(/^([-*]\s+)/, `$1${box} `);
+		return lines.join("\n");
+	}
+	return null;
+}
+
+/** Add one bullet at the end of a section, leaving the rest as it is. */
+export function appendBullet(section: string, text: string): string {
+	return section.trim().length === 0 ? `- ${text}` : `${section.trimEnd()}\n- ${text}`;
+}
+
 /** Four spaces — enough for Obsidian/CommonMark to treat the block as the
  * bullet's continuation, and the fixed point `parseTaskBulletSection` dedents
  * back out. */

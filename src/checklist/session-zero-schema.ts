@@ -6,6 +6,7 @@
 
 import { buildScaffold } from "../lib/sections";
 import type { SessionZeroModel } from "./types";
+import type { LazyCodec } from "../lib/frontmatter";
 
 export type SessionZeroFm = Omit<SessionZeroModel, "path">;
 
@@ -44,6 +45,19 @@ export function writeSessionZeroFm(model: SessionZeroFm): Record<string, unknown
 	};
 }
 
+export function setZeroDone(fm: SessionZeroFm, id: string, done: boolean): SessionZeroFm {
+	const others = fm.done.filter((item) => item !== id);
+	return { ...fm, done: done ? (fm.done.includes(id) ? fm.done : [...fm.done, id]) : others };
+}
+
+export function addZeroItem(fm: SessionZeroFm, list: "lines" | "veils", text: string): SessionZeroFm {
+	return fm[list].includes(text) ? fm : { ...fm, [list]: [...fm[list], text] };
+}
+
+export function removeZeroItem(fm: SessionZeroFm, list: "lines" | "veils", text: string): SessionZeroFm {
+	return { ...fm, [list]: fm[list].filter((item) => item !== text) };
+}
+
 export const SESSION_ZERO_BODY_SECTIONS = ["Expectations", "Logistics"] as const;
 
 /** Fresh session-zero note body: one empty managed section per heading, in
@@ -51,3 +65,9 @@ export const SESSION_ZERO_BODY_SECTIONS = ["Expectations", "Logistics"] as const
 export function sessionZeroBodyScaffold(): string {
 	return buildScaffold(SESSION_ZERO_BODY_SECTIONS);
 }
+
+export const SESSION_ZERO_CODEC: LazyCodec<SessionZeroFm> = {
+	type: "session-zero",
+	read: readSessionZeroFm,
+	write: writeSessionZeroFm,
+};

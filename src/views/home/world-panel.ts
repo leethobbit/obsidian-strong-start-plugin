@@ -8,8 +8,8 @@
 
 import { setIcon, TFile } from "obsidian";
 import { tryFileOp } from "../../lib/notify";
-import { writeLazyFrontmatter } from "../../lib/frontmatter";
-import { writeQuestFm } from "../../roster/entity-schema";
+import { patchLazyFrontmatter } from "../../lib/frontmatter";
+import { QUEST_CODEC } from "../../roster/entity-schema";
 import { renderCollapsibleSection, renderEmptyState, renderEmptyStateAction, SectionState } from "../panel-kit";
 import { openEntityEditor, type EntityKind } from "./entity-editor-modal";
 import { openMonsterBuilder } from "../../dnd5e/monster-builder-modal";
@@ -194,11 +194,9 @@ export class WorldPanel {
 	}
 
 	private async toggleQuest(quest: QuestNoteModel): Promise<void> {
-		const file = this.view.app.vault.getFileByPath(quest.path);
-		if (!(file instanceof TFile)) return;
-		const next = quest.status === "done" ? "open" : "done";
+		const next: QuestNoteModel["status"] = quest.status === "done" ? "open" : "done";
 		await tryFileOp(
-			() => writeLazyFrontmatter(this.view.app, file, writeQuestFm({ campaign: quest.campaign, status: next })),
+			() => patchLazyFrontmatter(this.view.app, quest.path, QUEST_CODEC, (fm) => ({ ...fm, status: next })),
 			"Couldn't update the quest — check the console for details."
 		);
 		// The store notification from this write re-renders the list.

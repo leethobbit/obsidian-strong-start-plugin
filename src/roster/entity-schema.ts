@@ -2,6 +2,8 @@
 // lightweight entity note types created from the prep board (SCHEMA.md: PC,
 // NPC, location). Mirrors the shape of campaign-schema.ts/session-schema.ts.
 
+import type { LazyCodec } from "../lib/frontmatter";
+
 export interface PcFm {
 	campaign: string;
 	player?: string;
@@ -124,3 +126,8 @@ export function readLocationFm(fm: unknown): LocationFm | null {
 export function writeLocationFm(model: LocationFm): Record<string, unknown> {
 	return { type: "location", campaign: model.campaign };
 }
+
+export const PC_CODEC: LazyCodec<PcFm> = { type: "pc", read: readPcFm, write: writePcFm };
+export const NPC_CODEC: LazyCodec<NpcFm> = { type: "npc", read: readNpcFm, write: writeNpcFm };
+export const LOCATION_CODEC: LazyCodec<LocationFm> = { type: "location", read: readLocationFm, write: writeLocationFm };
+export const QUEST_CODEC: LazyCodec<QuestFm> = { type: "quest", read: readQuestFm, write: writeQuestFm };

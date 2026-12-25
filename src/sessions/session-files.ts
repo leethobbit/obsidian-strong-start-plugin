@@ -1,10 +1,11 @@
 import { Notice, normalizePath, TFile, type App } from "obsidian";
-import { mutateLazyFrontmatter, writeLazyFrontmatter } from "../lib/frontmatter";
+import { currentPath } from "../lib/find-note";
+import { createLazyNote, patchLazyFrontmatter } from "../lib/frontmatter";
 import { beginSelfWrite } from "../lib/self-write";
 import { toSafeFilename } from "../lib/slug";
-import { carryForward } from "./carryover";
-import { readSessionFm, sessionBodyScaffold, writeSessionFm, type SessionFm } from "./session-schema";
-import type { Secret } from "./types";
+import { carryForward, laterCopies } from "./carryover";
+import { SESSION_CODEC, sessionBodyScaffold, writeSessionFm, type SessionFm } from "./session-schema";
+import type { Secret, SessionModel } from "./types";
 import type { CampaignModel } from "../campaigns/types";
 import type { CampaignStore } from "../campaigns/campaign-store";
 import type { LazyCampaignPluginSettings } from "../settings/settings";
@@ -35,8 +36,6 @@ export async function createNextSession(
 	}
 
 	const filePath = normalizePath(`${folderPath}/Session ${nextNumber}.md`);
-	const file = await app.vault.create(filePath, sessionBodyScaffold());
-
 	const model: SessionFm = {
 		campaign: `[[${campaign.name}]]`,
 		session: nextNumber,
@@ -50,9 +49,7 @@ export async function createNextSession(
 		locations: [],
 		monsters: [],
 	};
-	await writeLazyFrontmatter(app, file, writeSessionFm(model));
-
-	return file;
+	return createLazyNote(app, filePath, writeSessionFm(model), sessionBodyScaffold());
 }
 
 function parentPath(filePath: string): string {
@@ -93,38 +90,48 @@ export async function renameSessionNote(app: App, sessionPath: string, newName: 
 	return true;
 }
 
-/**
- * Patch the `secrets[]` array on an arbitrary session note by path — the
- * secrets ledger's (`src/views/secrets/secrets-panel.ts`) reveal/retire/
- * restore actions target whichever session holds the authoritative copy,
- * which is not necessarily the session currently open in the prep board (that
- * path has its own `patchFrontmatter` wired through focus-preserve/self-write,
- * see `prep-panel.ts`). Silently no-ops if the file is gone or isn't a
- * readable session note — callers are UI entry points and should wrap this in
- * `tryFileOp` for user-facing failure surfacing.
- *
- * Reads through `mutateLazyFrontmatter`, i.e. off the file's actual current
- * frontmatter inside the `processFrontMatter` callback (M4 fix) — never
- * `metadataCache`, which can still be showing the pre-write state right after
- * a quick prior edit and would otherwise silently undo it.
- */
-export async function patchSessionSecrets(
-	app: App,
-	path: string,
-	mutate: (secrets: Secret[]) => Secret[]
-): Promise<void> {
-	const file = app.vault.getFileByPath(path);
-	if (!(file instanceof TFile)) return;
-
-	const done = beginSelfWrite(path);
+/** Apply one edit to a session note's plugin data (`patchLazyFrontmatter`),
+ * marked as the plugin's own write. Returns the session as it now stands. */
+export async function patchSession(app: App, path: string, change: (fm: SessionFm) => SessionFm): Promise<SessionFm> {
+	const done = beginSelfWrite(currentPath(app, path));
 	try {
-		await mutateLazyFrontmatter(app, file, (current) => {
-			const fm = readSessionFm(current);
-			if (!fm) return null;
-			const next: SessionFm = { ...fm, secrets: mutate(fm.secrets) };
-			return writeSessionFm(next);
-		});
+		return await patchLazyFrontmatter(app, path, SESSION_CODEC, change);
 	} finally {
 		done();
 	}
+}
+
+/** One change to the row of one secret (`secrets-ops.ts`). */
+export type SecretChange = (secrets: readonly Secret[], id: string) => Secret[];
+
+/** Apply `change` to secret `id` in the notes at `paths`. Returns the paths
+ * where it made a difference, which is what undoing it has to touch. */
+export async function patchSecretIn(
+	app: App,
+	paths: readonly string[],
+	id: string,
+	change: SecretChange
+): Promise<string[]> {
+	const changed: string[] = [];
+	for (const path of paths) {
+		await patchSession(app, path, (fm) => {
+			const secrets = change(fm.secrets, id);
+			if (JSON.stringify(secrets) !== JSON.stringify(fm.secrets)) changed.push(path);
+			return { ...fm, secrets };
+		});
+	}
+	return changed;
+}
+
+/** `patchSecretIn` for the session at `path` and every later session holding
+ * the same secret. The later ones go first: if one can't be written, the
+ * session on screen is still unchanged and the GM can try again. */
+export function patchSecretFrom(
+	app: App,
+	sessions: readonly SessionModel[],
+	path: string,
+	id: string,
+	change: SecretChange
+): Promise<string[]> {
+	return patchSecretIn(app, [...laterCopies(sessions, currentPath(app, path), id), path], id, change);
 }

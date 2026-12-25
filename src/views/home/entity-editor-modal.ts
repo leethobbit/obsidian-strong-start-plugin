@@ -5,24 +5,31 @@
 // `TableEditorModal` pattern — a modal snapshots the note on open, edits in
 // isolation, and writes on save, completely outside the store-notification
 // render path, so none of the prep board's focus-preserve machinery applies.
+// A save writes only the fields changed in the form (`withEdits`), and the
+// body only if it was edited.
 //
 // Deliberately NOT self-write-marked: open panels (World list, roster, chips)
 // should re-render on the save's metadataCache echo.
 
 import { TFile, Notice, type App } from "obsidian";
+import { findNote } from "../../lib/find-note";
 import { FormModal } from "../../lib/form-modal";
 import { dropdownField, textField } from "../../lib/form-fields";
 import { tryFileOp } from "../../lib/notify";
-import { writeLazyFrontmatter, asLazy } from "../../lib/frontmatter";
-import { replaceBody, stripFrontmatter } from "../../lib/body-split";
+import { asLazy, patchLazyFrontmatter, withEdits, type LazyCodec } from "../../lib/frontmatter";
+import { writeNoteBody } from "../../lib/note-sections";
+import { stripFrontmatter } from "../../lib/body-split";
 import {
+	LOCATION_CODEC,
+	NPC_CODEC,
+	PC_CODEC,
+	QUEST_CODEC,
 	readNpcFm,
 	readPcFm,
 	readQuestFm,
-	writeLocationFm,
-	writeNpcFm,
-	writePcFm,
-	writeQuestFm,
+	type NpcFm,
+	type PcFm,
+	type QuestFm,
 } from "../../roster/entity-schema";
 import {
 	createLocationNote,
@@ -49,19 +56,31 @@ const BODY_HINTS: Partial<Record<EntityKind, string>> = {
 	quest: "Freeform — hook, twist, how it ends.",
 };
 
-interface EditorSnapshot {
+/** Everything the form can hold, for whichever kind it is showing. */
+interface EntityForm {
 	name: string;
 	body: string;
-	/** Original `campaign` wikilink — preserved verbatim on edit so a moved/
-	 * renamed campaign link never gets rewritten by this modal. */
-	campaignLink: string;
-	mtime: number;
-	player?: string;
-	role?: string;
-	level?: number;
-	location?: string;
+	player: string;
+	role: string;
+	levelText: string;
+	location: string;
 	npcStatus: "alive" | "dead";
 	questStatus: "open" | "done";
+}
+
+const BLANK_FORM: EntityForm = {
+	name: "",
+	body: "",
+	player: "",
+	role: "",
+	levelText: "",
+	location: "",
+	npcStatus: "alive",
+	questStatus: "open",
+};
+
+function isEntityKind(value: unknown): value is EntityKind {
+	return typeof value === "string" && Object.hasOwn(KIND_LABELS, value);
 }
 
 export interface EntityEditorOptions {
@@ -77,7 +96,8 @@ export interface EntityEditorOptions {
  * `FormModal`.
  */
 export async function openEntityEditor(app: App, options: EntityEditorOptions): Promise<void> {
-	let snapshot: EditorSnapshot | null = null;
+	let opened: EntityForm | null = null;
+	let kind = options.kind;
 
 	if (options.existingPath) {
 		const file = app.vault.getFileByPath(options.existingPath);
@@ -87,66 +107,58 @@ export async function openEntityEditor(app: App, options: EntityEditorOptions): 
 		}
 		const raw = await app.vault.cachedRead(file);
 		const lazy = asLazy(app.metadataCache.getFileCache(file)?.frontmatter) ?? {};
+		// A chip can link any note: edit it as what it is.
+		if (typeof lazy.type === "string" && !isEntityKind(lazy.type)) {
+			new Notice(`${file.basename} isn't a character, NPC, location or quest.`);
+			return;
+		}
+		if (isEntityKind(lazy.type)) kind = lazy.type;
 		const pc = readPcFm(lazy);
 		const npc = readNpcFm(lazy);
 		const quest = readQuestFm(lazy);
-		snapshot = {
+		opened = {
 			name: file.basename,
 			body: stripFrontmatter(raw),
-			campaignLink: typeof lazy.campaign === "string" ? lazy.campaign : `[[${options.campaign.name}]]`,
-			mtime: file.stat.mtime,
-			player: pc?.player,
-			role: options.kind === "pc" ? pc?.role : npc?.role,
-			level: pc?.level,
-			location: npc?.location,
+			player: pc?.player ?? "",
+			role: (kind === "pc" ? pc?.role : npc?.role) ?? "",
+			levelText: pc?.level !== undefined ? String(pc.level) : "",
+			location: npc?.location ?? "",
 			npcStatus: npc?.status ?? "alive",
 			questStatus: quest?.status ?? "open",
 		};
 	}
 
-	new EntityEditorModal(app, options, snapshot).open();
+	new EntityEditorModal(app, { ...options, kind }, opened).open();
 }
 
 class EntityEditorModal extends FormModal {
-	private name: string;
-	private body: string;
-	private player: string;
-	private role: string;
-	private levelText: string;
-	private location: string;
-	private npcStatus: "alive" | "dead";
-	private questStatus: "open" | "done";
-	/** Set after the first stale-file warning; the next Save overwrites. */
+	protected readonly guardsDraft = true;
+	private readonly form: EntityForm;
+	/** Set after the first stale-body warning; the next Save overwrites. */
 	private staleConfirmed = false;
 
 	constructor(
 		app: App,
 		private readonly options: EntityEditorOptions,
-		private readonly snapshot: EditorSnapshot | null
+		/** The note as the form opened with it. Null = create mode. */
+		private readonly opened: EntityForm | null
 	) {
 		super(app);
-		this.name = snapshot?.name ?? "";
-		this.body = snapshot?.body ?? "";
-		this.player = snapshot?.player ?? "";
-		this.role = snapshot?.role ?? "";
-		this.levelText = snapshot?.level !== undefined ? String(snapshot.level) : "";
-		this.location = snapshot?.location ?? "";
-		this.npcStatus = snapshot?.npcStatus ?? "alive";
-		this.questStatus = snapshot?.questStatus ?? "open";
+		this.form = { ...(opened ?? BLANK_FORM) };
 	}
 
 	protected render(): void {
 		const kind = this.options.kind;
 		const label = KIND_LABELS[kind];
-		this.setTitle(this.snapshot ? `Edit ${label}` : `New ${label}`);
+		this.setTitle(this.opened ? `Edit ${label}` : `New ${label}`);
 
 		const nameInput = textField(this.contentEl, {
 			name: "Name",
-			desc: this.snapshot ? "Renaming updates links to this note everywhere." : undefined,
+			desc: this.opened ? "Renaming updates links to this note everywhere." : undefined,
 			placeholder: kind === "quest" ? "Clear the Lonely Torch" : "Name",
-			value: this.name,
+			value: this.form.name,
 			onChange: (value) => {
-				this.name = value;
+				this.form.name = value;
 			},
 		});
 		this.registerFirstInput(nameInput);
@@ -155,25 +167,25 @@ class EntityEditorModal extends FormModal {
 		if (kind === "pc") {
 			textField(this.contentEl, {
 				name: "Player",
-				value: this.player,
+				value: this.form.player,
 				onChange: (value) => {
-					this.player = value;
+					this.form.player = value;
 				},
 			});
 			textField(this.contentEl, {
 				name: "Role",
 				placeholder: "wizard",
-				value: this.role,
+				value: this.form.role,
 				onChange: (value) => {
-					this.role = value;
+					this.form.role = value;
 				},
 			});
 			textField(this.contentEl, {
 				name: "Level",
 				desc: "1–20, or empty for unset (the encounter benchmark then uses its manual override).",
-				value: this.levelText,
+				value: this.form.levelText,
 				onChange: (value) => {
-					this.levelText = value;
+					this.form.levelText = value;
 				},
 			});
 		}
@@ -182,25 +194,25 @@ class EntityEditorModal extends FormModal {
 			textField(this.contentEl, {
 				name: "Role",
 				placeholder: "fence",
-				value: this.role,
+				value: this.form.role,
 				onChange: (value) => {
-					this.role = value;
+					this.form.role = value;
 				},
 			});
 			textField(this.contentEl, {
 				name: "Location",
 				desc: "Use [[Location name]] to link a location note.",
-				value: this.location,
+				value: this.form.location,
 				onChange: (value) => {
-					this.location = value;
+					this.form.location = value;
 				},
 			});
 			dropdownField(this.contentEl, {
 				name: "Status",
 				options: { alive: "Alive", dead: "Dead" },
-				value: this.npcStatus,
+				value: this.form.npcStatus,
 				onChange: (value) => {
-					this.npcStatus = value === "dead" ? "dead" : "alive";
+					this.form.npcStatus = value === "dead" ? "dead" : "alive";
 				},
 			});
 		}
@@ -209,9 +221,9 @@ class EntityEditorModal extends FormModal {
 			dropdownField(this.contentEl, {
 				name: "Status",
 				options: { open: "Open", done: "Done" },
-				value: this.questStatus,
+				value: this.form.questStatus,
 				onChange: (value) => {
-					this.questStatus = value === "done" ? "done" : "open";
+					this.form.questStatus = value === "done" ? "done" : "open";
 				},
 			});
 		}
@@ -223,13 +235,13 @@ class EntityEditorModal extends FormModal {
 			cls: "strong-start-table-editor-textarea",
 			attr: { rows: "12", placeholder: "Note body (markdown)" },
 		});
-		textarea.value = this.body;
+		textarea.value = this.form.body;
 		textarea.addEventListener("input", () => {
-			this.body = textarea.value;
+			this.form.body = textarea.value;
 		});
 
 		const buttonRow = this.contentEl.createDiv({ cls: "strong-start-entity-editor-footer" });
-		if (this.snapshot && this.options.existingPath) {
+		if (this.opened && this.options.existingPath) {
 			const openBtn = buttonRow.createEl("button", { text: "Open note" });
 			openBtn.addEventListener("click", () => void this.openNoteAndClose());
 		}
@@ -242,63 +254,30 @@ class EntityEditorModal extends FormModal {
 
 	private async openNoteAndClose(): Promise<void> {
 		const path = this.options.existingPath;
-		const file = path ? this.app.vault.getFileByPath(path) : null;
-		this.close();
-		if (file instanceof TFile) await this.app.workspace.getLeaf(true).openFile(file);
-	}
-
-	/** Lenient like the codec's own level reader: empty/invalid → unset. */
-	private parsedLevel(): number | undefined {
-		const trimmed = this.levelText.trim();
-		if (trimmed.length === 0) return undefined;
-		const num = Number(trimmed);
-		if (!Number.isFinite(num)) return undefined;
-		const rounded = Math.round(num);
-		return rounded >= 1 && rounded <= 20 ? rounded : undefined;
-	}
-
-	private frontmatterFor(campaignLink: string): Record<string, unknown> {
-		switch (this.options.kind) {
-			case "pc":
-				return writePcFm({
-					campaign: campaignLink,
-					player: this.player.trim() || undefined,
-					role: this.role.trim() || undefined,
-					level: this.parsedLevel(),
-				});
-			case "npc":
-				return writeNpcFm({
-					campaign: campaignLink,
-					role: this.role.trim() || undefined,
-					location: this.location.trim() || undefined,
-					status: this.npcStatus,
-				});
-			case "location":
-				return writeLocationFm({ campaign: campaignLink });
-			case "quest":
-				return writeQuestFm({ campaign: campaignLink, status: this.questStatus });
-		}
+		if (!(await this.closeUnlessKept())) return;
+		const file = path ? findNote(this.app, path) : null;
+		if (file) await this.app.workspace.getLeaf(true).openFile(file);
 	}
 
 	private normalizedBody(): string {
-		return `${this.body.replace(/\s+$/, "")}\n`;
+		return `${this.form.body.replace(/\s+$/, "")}\n`;
 	}
 
 	private async handleSubmit(): Promise<void> {
-		const name = this.name.trim();
+		const name = this.form.name.trim();
 		if (name.length === 0) {
 			new Notice(`Give the ${KIND_LABELS[this.options.kind]} a name first.`);
 			return;
 		}
 
-		if (this.snapshot && this.options.existingPath) {
+		if (this.opened && this.options.existingPath) {
 			const saved = await tryFileOp(
-				() => this.saveExisting(this.options.existingPath as string, name, this.snapshot as EditorSnapshot),
+				() => this.saveExisting(this.options.existingPath as string, name, this.opened as EntityForm),
 				"Couldn't save that note — check the console for details."
 			);
 			if (!saved) return;
 			new Notice(`Saved ${name}.`);
-			this.close();
+			this.finish();
 			return;
 		}
 
@@ -308,36 +287,68 @@ class EntityEditorModal extends FormModal {
 		);
 		if (!created) return;
 		new Notice(`Created ${name}.`);
-		this.close();
+		this.finish();
 	}
 
 	/** Strictly sequential: staleness check → rename → frontmatter → body,
 	 * every later step against the (possibly renamed) same TFile. Returns
 	 * false only for the abort paths that already surfaced their own Notice. */
-	private async saveExisting(path: string, name: string, snapshot: EditorSnapshot): Promise<boolean> {
-		let file = this.app.vault.getFileByPath(path);
-		if (!(file instanceof TFile)) {
+	private async saveExisting(path: string, name: string, opened: EntityForm): Promise<boolean> {
+		// Found by whatever it is called now: an earlier try may have renamed it.
+		let file = findNote(this.app, path);
+		if (!file) {
 			new Notice("That note couldn't be found — it may have been moved or deleted.");
 			return false;
 		}
 
-		// The note changed on disk since the modal opened (sync, split-pane
-		// edit) — one warning, then the GM's next Save wins deliberately.
-		if (file.stat.mtime !== snapshot.mtime && !this.staleConfirmed) {
+		// The text was edited both here and on disk since the modal opened
+		// (sync, split-pane edit) — one warning, then the GM's next Save wins
+		// deliberately.
+		const bodyEdited = this.form.body !== opened.body;
+		if (bodyEdited && !this.staleConfirmed && stripFrontmatter(await this.app.vault.read(file)) !== opened.body) {
 			this.staleConfirmed = true;
-			new Notice("This note changed on disk while you were editing — saving again will overwrite it.");
+			new Notice("This note's text changed on disk while you were editing — saving again will overwrite it.");
 			return false;
 		}
 
-		if (name !== file.basename) {
+		if (name !== opened.name && name !== file.basename) {
 			const renamed = await renameEntityNote(this.app, file.path, name);
 			if (!renamed) return false; // collision/abort already Notice'd
 			file = renamed;
 		}
 
-		await writeLazyFrontmatter(this.app, file, this.frontmatterFor(snapshot.campaignLink));
-		await this.app.vault.process(file, (raw) => replaceBody(raw, this.normalizedBody()));
+		switch (this.options.kind) {
+			case "pc":
+				await this.saveFields(file, PC_CODEC, pcFields(opened), pcFields(this.form));
+				break;
+			case "npc":
+				await this.saveFields(file, NPC_CODEC, npcFields(opened), npcFields(this.form));
+				break;
+			case "location":
+				await this.saveFields(file, LOCATION_CODEC, {}, {});
+				break;
+			case "quest":
+				await this.saveFields(file, QUEST_CODEC, questFields(opened), questFields(this.form));
+				break;
+		}
+		if (bodyEdited) await writeNoteBody(this.app, file, this.normalizedBody());
 		return true;
+	}
+
+	/** A note without a campaign link gets one: it was opened from this campaign. */
+	private async saveFields<T extends object>(
+		file: TFile,
+		codec: LazyCodec<T>,
+		before: Partial<T>,
+		after: Partial<T>
+	): Promise<void> {
+		await patchLazyFrontmatter(this.app, file.path, codec, (fm) => withEdits(fm, before, after), {
+			campaign: this.campaignLink(),
+		});
+	}
+
+	private campaignLink(): string {
+		return `[[${this.options.campaign.name}]]`;
 	}
 
 	private async saveNew(name: string): Promise<TFile> {
@@ -345,24 +356,45 @@ class EntityEditorModal extends FormModal {
 		const campaign = this.options.campaign;
 		const body = this.normalizedBody();
 
-		let file: TFile;
 		switch (this.options.kind) {
 			case "pc":
-				file = await createPcNote(app, campaign, name, this.player.trim(), body);
-				break;
+				return createPcNote(app, campaign, name, this.form.player.trim(), body, pcFields(this.form));
 			case "npc":
-				file = await createNpcNote(app, campaign, name, body);
-				break;
+				return createNpcNote(app, campaign, name, body, npcFields(this.form));
 			case "location":
-				file = await createLocationNote(app, campaign, name, body);
-				break;
+				return createLocationNote(app, campaign, name, body);
 			case "quest":
-				file = await createQuestNote(app, campaign, name, body);
-				break;
+				return createQuestNote(app, campaign, name, body, questFields(this.form));
 		}
-		// Second write upgrades creation with the full field set (role/status/
-		// level/...) — same two-write shape the create*Note flows already use.
-		await writeLazyFrontmatter(app, file, this.frontmatterFor(`[[${campaign.name}]]`));
-		return file;
 	}
+}
+
+function pcFields(form: EntityForm): Omit<PcFm, "campaign"> {
+	return {
+		player: form.player.trim() || undefined,
+		role: form.role.trim() || undefined,
+		level: parseLevel(form.levelText),
+	};
+}
+
+function npcFields(form: EntityForm): Omit<NpcFm, "campaign"> {
+	return {
+		role: form.role.trim() || undefined,
+		location: form.location.trim() || undefined,
+		status: form.npcStatus,
+	};
+}
+
+function questFields(form: EntityForm): Omit<QuestFm, "campaign"> {
+	return { status: form.questStatus };
+}
+
+/** Lenient like the codec's own level reader: empty/invalid → unset. */
+function parseLevel(text: string): number | undefined {
+	const trimmed = text.trim();
+	if (trimmed.length === 0) return undefined;
+	const num = Number(trimmed);
+	if (!Number.isFinite(num)) return undefined;
+	const rounded = Math.round(num);
+	return rounded >= 1 && rounded <= 20 ? rounded : undefined;
 }

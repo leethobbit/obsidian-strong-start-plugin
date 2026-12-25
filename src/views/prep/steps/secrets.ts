@@ -1,6 +1,13 @@
 import { Notice, setIcon } from "obsidian";
 import { newId } from "../../../lib/id";
-import { addSecret, deleteSecretSafely, editSecretText, restoreSecret } from "../../../sessions/secrets-ops";
+import {
+	addMissing,
+	addSecret,
+	archiveLaterCopy,
+	deleteSecretSafely,
+	editSecretText,
+	restoreSecret,
+} from "../../../sessions/secrets-ops";
 import { canHardDelete, openSecrets, syncCarried, type DerivedSecret } from "../../../sessions/carryover";
 import { rollTable } from "../../../tables/roll";
 import { renderInspireControl } from "../../roll-chip";
@@ -24,8 +31,8 @@ const SECRETS_TABLE_IDS = [
  * delete only when nothing earlier would resurrect it), a "Sync carried
  * secrets" button, and a "Show retired" toggle over tombstoned rows. No
  * reveal control here — that's the secrets ledger/run-mode's job. Keeps its
- * own local `secrets` array (mirrors `list-section-editor.ts`'s `rows`
- * pattern) rather than re-reading `ctx.session` after a local edit.
+ * own local `secrets` array to draw from, but saves each edit as a change to
+ * the note's current rows (`commit`), never as this array.
  */
 export function renderSecretsStep(container: HTMLElement, ctx: StepContext): void {
 	container.createEl("h3", { text: "Define secrets and clues" });
@@ -66,7 +73,7 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 	const addInput = addRow.createEl("input", {
 		type: "text",
 		cls: "strong-start-secret-add-input",
-		attr: { placeholder: "Add a secret…", "data-key": "secrets-add" },
+		attr: { placeholder: "Add a secret…", "data-key": "secrets-add", "data-draft": ctx.session.path },
 	});
 	ctx.registerDomEvent(addInput, "keydown", (evt) => {
 		if (evt.isComposing) return; // Enter confirming an IME candidate must not commit
@@ -74,10 +81,8 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 		evt.preventDefault();
 		const text = addInput.value.trim();
 		if (text.length === 0) return;
-		secrets = addSecret(secrets, newId("s"), text);
 		addInput.value = "";
-		commit();
-		renderAll();
+		handleAdd(text);
 	});
 
 	renderInspireControl({
@@ -86,11 +91,7 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 		getTable: (id) => ctx.plugin.tables?.get(id),
 		rollTable: (id) => (ctx.plugin.tables ? rollTable(id, ctx.plugin.tables, ctx.plugin.rng) : null),
 		registerDomEvent: ctx.registerDomEvent,
-		onInsert: (text) => {
-			secrets = addSecret(secrets, newId("s"), text);
-			commit();
-			renderAll();
-		},
+		onInsert: handleAdd,
 	});
 
 	let showRetired = false;
@@ -119,8 +120,15 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 		return "is-carried-1";
 	}
 
-	function commit(): void {
-		void ctx.patchFrontmatter((fm) => ({ ...fm, secrets })).then(() => ctx.requestSoftRefresh());
+	function commit(change: (current: readonly Secret[]) => Secret[]): void {
+		secrets = change(secrets);
+		void ctx.patchFrontmatter((fm) => ({ ...fm, secrets: change(fm.secrets) })).then(() => ctx.requestSoftRefresh());
+	}
+
+	function handleAdd(text: string): void {
+		const id = newId("s");
+		commit((current) => addSecret(current, id, text));
+		renderAll();
 	}
 
 	function updateProgress(): void {
@@ -130,25 +138,24 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 
 	function handleDelete(secret: Secret): void {
 		const hardDeleteAllowed = canHardDelete(secret.id, ctx.session, priorSessions);
-		secrets = deleteSecretSafely(secrets, secret.id, hardDeleteAllowed);
-		commit();
+		commit((current) => deleteSecretSafely(current, secret.id, hardDeleteAllowed));
+		if (!hardDeleteAllowed) void ctx.patchLaterCopies(secret.id, archiveLaterCopy);
 		renderAll();
 	}
 
 	function handleRestore(secret: Secret): void {
-		secrets = restoreSecret(secrets, secret.id);
-		commit();
+		commit((current) => restoreSecret(current, secret.id));
+		void ctx.patchLaterCopies(secret.id, restoreSecret);
 		renderAll();
 	}
 
 	function handleSync(): void {
-		const additions = syncCarried(ctx.session, priorSessions);
+		const additions = syncCarried({ ...ctx.session, secrets }, priorSessions);
 		if (additions.length === 0) {
 			new Notice("Nothing new to carry.");
 			return;
 		}
-		secrets = [...secrets, ...additions];
-		commit();
+		commit((current) => addMissing(current, additions));
 		renderAll();
 		new Notice(`${additions.length} secret${additions.length === 1 ? "" : "s"} carried in.`);
 	}
@@ -175,12 +182,14 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 			cls: "strong-start-secret-input",
 			attr: { "data-key": `secret-input-${secret.id}` },
 		});
-		input.value = secret.text;
+		let saved = secret.text;
+		input.value = saved;
 		ctx.registerDomEvent(input, "blur", () => {
 			const trimmed = input.value.trim();
-			if (trimmed.length === 0 || trimmed === secret.text) return;
-			secrets = editSecretText(secrets, secret.id, trimmed);
-			commit();
+			if (trimmed.length === 0) input.value = saved; // Remove is how a secret goes away
+			if (trimmed.length === 0 || trimmed === saved) return;
+			saved = trimmed;
+			commit((current) => editSecretText(current, secret.id, trimmed));
 		});
 
 		const deleteBtn = row.createEl("button", { cls: "strong-start-secret-action-button", text: options.deleteLabel });

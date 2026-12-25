@@ -1,15 +1,16 @@
-import { Component, MarkdownRenderer, Notice, setIcon, TFile } from "obsidian";
+import { Component, MarkdownRenderer, Notice, setIcon } from "obsidian";
 import { renderEmptyState, renderEmptyStateAction, renderCollapsibleSection, RenderScopes, SectionState } from "../panel-kit";
+import { currentPath, findNote, isSameNote } from "../../lib/find-note";
 import { updateNoteSection } from "../../lib/note-sections";
+import { SectionSaver } from "../../lib/section-saver";
 import { PendingWrites } from "../../lib/pending-writes";
 import { sectionContent } from "../../lib/sections";
-import { parseTaskBulletSection, renderTaskBulletRows, type TaskRow } from "../../sessions/bullet-list";
-import { toSessionFm, writeSessionFm } from "../../sessions/session-schema";
+import { parseTaskBulletSection, setTaskDone, taskRef, type TaskRow } from "../../sessions/bullet-list";
 import { deriveRunTallies } from "../../sessions/run-derive";
 import { revealSecret, unrevealSecret } from "../../sessions/secrets-ops";
-import { patchSessionSecrets } from "../../sessions/session-files";
-import { writeLazyFrontmatter } from "../../lib/frontmatter";
-import { beginSelfWrite, isSelfWrite } from "../../lib/self-write";
+import { sameSession } from "../../sessions/session-schema";
+import { patchSecretFrom, patchSecretIn, patchSession } from "../../sessions/session-files";
+import { isSelfWrite } from "../../lib/self-write";
 import { DeferredRebuildQueue, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
 import { renderHint } from "../../help/hint";
@@ -43,6 +44,14 @@ const UNDO_WINDOW_MS = 5000;
 const DICE_TOAST_LEAVE_MS = 1200;
 const DICE_TOAST_TOTAL_MS = 1500;
 
+/** What End session has put under one heading so far. */
+interface AddedText {
+	text: string;
+	/** The section without it, and with it. */
+	before: string;
+	section: string;
+}
+
 interface ActivePopover {
 	anchorEl: HTMLElement;
 	popoverEl: HTMLElement;
@@ -69,6 +78,8 @@ export class RunPanel {
 	private bodyPath: string | null = null;
 	private sceneRows: TaskRow[] = [];
 	private scenesMalformed = false;
+	/** Scene ticks on their way: until they land, `sceneRows` is ahead of the note. */
+	private sceneSaves = 0;
 
 	private textSize: RunTextSize;
 	private readonly elapsedStart = new Map<string, number>();
@@ -83,6 +94,9 @@ export class RunPanel {
 
 	private peekedSecretId: string | null = null;
 	private undoVisibleForId: string | null = null;
+	/** The sessions the reveal on offer for Undo changed. */
+	private revealedIn: string[] = [];
+	private readonly revealing = new Set<string>();
 	private undoTimeoutHandle: number | null = null;
 	/** Pending dice-toast leave/remove timeouts — cleared in `disposeDom`. */
 	private readonly diceToastHandles = new Set<number>();
@@ -100,6 +114,10 @@ export class RunPanel {
 	/** Pending debounced writers (the Notes scratchpad). FLUSHED, never
 	 * dropped — see `flushDebouncers` and prep-panel's identical contract. */
 	private readonly pending = new PendingWrites();
+	private readonly sections: SectionSaver;
+	/** Half-typed log lines by session path, so a redraw or a look at another
+	 * tab doesn't drop one. */
+	private readonly logDrafts = new Map<string, string>();
 
 	private readonly glancePane: GlancePane;
 
@@ -134,7 +152,8 @@ export class RunPanel {
 		this.textSize = this.view.plugin.ui.runTextSize ?? "md";
 		this.glancePane = new GlancePane(view, (path) => this.openInNewLeaf(path));
 
-		this.rebuildQueue = new DeferredRebuildQueue(containerEl, () => void this.doFullRebuildNow(false));
+		this.sections = new SectionSaver(view.app, this.pending);
+		this.rebuildQueue = new DeferredRebuildQueue(containerEl, () => void this.doFullRebuildNow(false), view.pointer);
 		this.rebuildQueue.bind(
 			(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
 			(id) => this.view.registerInterval(id)
@@ -148,7 +167,11 @@ export class RunPanel {
 		// main window's global) so they keep working when the view is popped
 		// out — same rule keyboard-watch.ts follows.
 		this.view.registerInterval(containerEl.win.setInterval(() => this.updateTimerText(), 1000));
-		this.view.register(() => this.disposeDom());
+		this.view.register(() => {
+			this.clearUndo();
+			this.disposeDom();
+			this.sections.retry();
+		});
 	}
 
 	render(changedPaths?: ReadonlySet<string>): void {
@@ -191,19 +214,31 @@ export class RunPanel {
 		const desiredPath = plugin.ui.lastSessionPath;
 		const found = desiredPath ? sessions.find((s) => s.path === desiredPath) : undefined;
 		const nextSession = found ?? sessions[0];
+		const openPath = this.session?.path;
+		if (openPath !== undefined && openPath !== nextSession.path && currentPath(this.view.app, openPath) === nextSession.path) {
+			this.followRename(openPath, nextSession);
+		}
 		const sessionSwitched = campaignChanged || !this.session || this.session.path !== nextSession.path;
-		this.session = nextSession;
-
-		if (changedPaths === undefined || campaignChanged || sessionSwitched) {
+		if (changedPaths === undefined || !this.session || sessionSwitched) {
+			this.session = nextSession;
 			void this.doFullRebuildNow(sessionSwitched);
 			return;
 		}
 
-		const path = this.session.path;
-		if (changedPaths.has(path) && isSelfWrite(path)) {
-			const fresh = sessions.find((s) => s.path === path);
-			if (fresh) this.session = fresh;
+		const shown = this.session;
+		const ownSave = isSelfWrite(nextSession.path);
+		// Until our own last save is indexed the store's copy is the older one:
+		// a secret just revealed would turn face-down again.
+		if (!ownSave || changedPaths.has(nextSession.path)) this.session = nextSession;
+
+		// Only our own saves (a reveal can write several sessions), and what
+		// they changed is on screen already.
+		const onlyOwnSaves = changedPaths.size > 0 && [...changedPaths].every((path) => isSelfWrite(path));
+		if (onlyOwnSaves && sameSession(shown, this.session)) {
 			this.updateTimerText();
+			void this.sections.isCurrent(nextSession.path).then((current) => {
+				if (!current) this.rebuildQueue.request();
+			});
 			return;
 		}
 
@@ -212,12 +247,21 @@ export class RunPanel {
 
 	// ---- Rebuild ------------------------------------------------------------
 
-	private async ensureBody(path: string, force = false): Promise<void> {
-		if (!force && this.bodyPath === path) return;
-		const file = this.view.app.vault.getFileByPath(path);
-		if (!(file instanceof TFile)) return;
-		this.bodyText = await this.view.app.vault.cachedRead(file);
-		this.bodyPath = path;
+	/** The open session's note was renamed: same session, same clock. */
+	private followRename(from: string, session: SessionModel): void {
+		this.session = session;
+		const move = <T>(map: Map<string, T>): void => {
+			const value = map.get(from);
+			if (value !== undefined) map.set(session.path, value);
+		};
+		move(this.elapsedStart);
+		move(this.sectionStates);
+		move(this.logDrafts);
+	}
+
+	private async readBody(path: string): Promise<string> {
+		const file = findNote(this.view.app, path);
+		return file ? this.view.app.vault.cachedRead(file) : "";
 	}
 
 	private async doFullRebuildNow(sessionSwitched: boolean): Promise<void> {
@@ -236,8 +280,14 @@ export class RunPanel {
 		// Land pending pinned writes BEFORE the body re-read — otherwise the
 		// rebuilt Notes textarea re-seeds from a disk body older than what
 		// was just typed.
-		await this.pending.readSettled(() => this.ensureBody(session.path, true));
+		this.sections.retry();
+		let body: string;
+		do {
+			body = await this.pending.readSettled(() => this.readBody(session.path));
+		} while ((await this.view.pointer.settle()) || this.pending.busy);
 		if (this.session?.path !== session.path) return; // switched again mid-await
+		this.bodyText = this.sections.draw(session.path, body);
+		this.bodyPath = session.path;
 		preserveFocus(this.containerEl, () => this.fullRebuild());
 	}
 
@@ -262,9 +312,7 @@ export class RunPanel {
 		const campaign = this.campaign;
 		if (!session || !campaign) return;
 
-		const scenesParsed = parseTaskBulletSection(sectionContent(this.bodyText, "Scenes"));
-		this.scenesMalformed = scenesParsed.malformed;
-		this.sceneRows = scenesParsed.rows.map((row) => ({ ...row }));
+		this.readScenes();
 
 		const shell = this.containerEl.createDiv({ cls: `strong-start-run-shell is-text-${this.textSize}` });
 		this.shellEl = shell;
@@ -330,7 +378,6 @@ export class RunPanel {
 
 	private disposeDom(): void {
 		this.closePopover();
-		this.clearUndo();
 		for (const handle of this.diceToastHandles) this.containerEl.win.clearTimeout(handle);
 		this.diceToastHandles.clear();
 		// Teardown safety net (view close, empty states): fire-and-forget
@@ -660,21 +707,49 @@ export class RunPanel {
 		}
 	}
 
+	/** Take the scenes from the cached note. Returns false if they are the ones
+	 * already held. */
+	private readScenes(): boolean {
+		const { rows, malformed } = parseTaskBulletSection(sectionContent(this.bodyText, "Scenes"));
+		if (malformed === this.scenesMalformed && JSON.stringify(rows) === JSON.stringify(this.sceneRows)) return false;
+		this.sceneRows = rows;
+		this.scenesMalformed = malformed;
+		return true;
+	}
+
+	/** Shows the tick at once, changes that one line in the note, then shows
+	 * what the note says: a scene another device added, or the tick taken back
+	 * if it couldn't be saved. */
 	private async toggleScene(index: number): Promise<void> {
 		const session = this.session;
 		const row = this.sceneRows[index];
 		if (!session || !row) return;
 
-		row.done = !row.done;
+		const scene = taskRef(this.sceneRows, index);
+		const done = !row.done;
+		row.done = done;
 		this.renderScenes();
 
-		const rendered = renderTaskBulletRows(this.sceneRows);
-		await this.pending.track(
+		let gone = false;
+		this.sceneSaves++;
+		const saved = await this.pending.track(
 			tryFileOp(
-				() => updateNoteSection(this.view.app, session.path, "Scenes", () => rendered),
+				() =>
+					updateNoteSection(this.view.app, session.path, "Scenes", (section) => {
+						const ticked = setTaskDone(section, scene, done);
+						gone = ticked === null;
+						return ticked;
+					}),
 				"Couldn't save that scene — check the console for details."
 			)
 		);
+		this.sceneSaves--;
+		this.adoptBody(session.path, "Scenes", saved);
+		if (gone) new Notice("That scene was changed outside this tab, so it wasn't ticked.");
+
+		if (this.sceneSaves > 0) return; // the last one to land shows the result
+		await this.view.pointer.settle();
+		if (this.session?.path === session.path && this.sceneSaves === 0 && this.readScenes()) this.renderScenes();
 	}
 
 	// ---- Secrets (tap-to-peek, mark revealed, transient undo) ------------------
@@ -763,42 +838,67 @@ export class RunPanel {
 		this.renderSecrets();
 	}
 
+	/** The latest copy of a secret decides its state, so a reveal in an older
+	 * session has to reach the sessions after it as well. */
 	private async markRevealed(id: string): Promise<void> {
 		const session = this.session;
-		if (!session) return;
+		// A second click would find nothing left to change, and leave Undo with
+		// nothing to take back.
+		if (!session || this.revealing.has(id)) return;
 
-		const result = await tryFileOp(
-			() => patchSessionSecrets(this.view.app, session.path, (secrets) => revealSecret(secrets, id)),
-			"Couldn't mark that secret revealed — check the console for details."
+		this.revealing.add(id);
+		const changed = await this.pending.track(
+			tryFileOp(
+				() => patchSecretFrom(this.view.app, this.campaignSessions(), session.path, id, revealSecret),
+				"Couldn't mark that secret revealed — check the console for details."
+			)
 		);
-		if (result === null) return;
+		this.revealing.delete(id);
+		if (changed === null) return;
+		await this.view.pointer.settle();
+		if (this.session?.path !== session.path) return;
 
 		this.peekedSecretId = null;
-		this.session = { ...session, secrets: revealSecret(session.secrets, id) };
+		this.session = { ...this.session, secrets: revealSecret(this.session.secrets, id) };
 		this.flipSecretId = id;
-		this.showUndoFor(id);
+		this.showUndoFor(id, changed);
 		this.renderSecrets();
 	}
 
+	/** Undo right after a reveal takes back exactly what it changed; "Hide"
+	 * later on hides the secret from this session onwards. */
 	private async undoReveal(id: string): Promise<void> {
 		const session = this.session;
 		if (!session) return;
 
+		const revealedIn = this.undoVisibleForId === id ? this.revealedIn : null;
 		this.clearUndo();
 
-		const result = await tryFileOp(
-			() => patchSessionSecrets(this.view.app, session.path, (secrets) => unrevealSecret(secrets, id)),
-			"Couldn't undo that reveal — check the console for details."
+		const result = await this.pending.track(
+			tryFileOp(
+				() =>
+					revealedIn
+						? patchSecretIn(this.view.app, revealedIn, id, unrevealSecret)
+						: patchSecretFrom(this.view.app, this.campaignSessions(), session.path, id, unrevealSecret),
+				"Couldn't undo that reveal — check the console for details."
+			)
 		);
 		if (result === null) return;
+		await this.view.pointer.settle();
+		if (this.session?.path !== session.path) return;
 
-		this.session = { ...session, secrets: unrevealSecret(session.secrets, id) };
+		this.session = { ...this.session, secrets: unrevealSecret(this.session.secrets, id) };
 		this.renderSecrets();
 	}
 
-	private showUndoFor(id: string): void {
+	private campaignSessions(): SessionModel[] {
+		return this.campaign ? (this.view.plugin.store?.sessionsOf(this.campaign.path) ?? []) : [];
+	}
+
+	private showUndoFor(id: string, revealedIn: string[]): void {
 		this.clearUndo();
 		this.undoVisibleForId = id;
+		this.revealedIn = revealedIn;
 		// Torn down by `clearUndo` (next reveal, or `disposeDom`) — not
 		// `registerInterval`, whose contract is setInterval handles and whose
 		// entries would pile up one per reveal until the view closes.
@@ -806,7 +906,7 @@ export class RunPanel {
 			this.undoTimeoutHandle = null;
 			if (this.undoVisibleForId === id) {
 				this.undoVisibleForId = null;
-				this.renderSecrets();
+				this.view.pointer.whenFree(() => this.renderSecrets());
 			}
 		}, UNDO_WINDOW_MS);
 	}
@@ -956,7 +1056,9 @@ export class RunPanel {
 			registerDomEvent: (el, type, cb) => this.reg(el, type, cb),
 			registerDebounce: (debouncer) => this.pending.add(debouncer),
 			appendLog: (path, text) => this.pending.track(this.appendLog(path, text)),
-			writeSectionAt: (path, heading, content) => this.pending.track(this.writeSectionAt(path, heading, content)),
+			writeSectionAt: async (path, heading, content) => void (await this.sections.save(path, heading, content)),
+			logDraft: () => this.logDrafts.get(this.session?.path ?? "") ?? "",
+			setLogDraft: (path, text) => void this.logDrafts.set(currentPath(this.view.app, path), text),
 			paneState: () => ({ open: plugin.ui.runBottomOpen ?? false, tab: plugin.ui.runBottomTab ?? "log" }),
 			setPaneState: (next) => {
 				if (next.open !== undefined) plugin.ui.runBottomOpen = next.open;
@@ -977,22 +1079,18 @@ export class RunPanel {
 				),
 			"Couldn't save that log entry — check the console for details."
 		);
-		this.adoptBody(path, saved);
+		this.adoptBody(path, "Log", saved);
 		return saved !== null;
 	}
 
-	/** Keep the cached body in step with this panel's own writes — the self-
-	 * write soft path never re-reads it. */
-	private adoptBody(path: string, body: string | null): void {
-		if (body !== null && this.bodyPath === path) this.bodyText = body;
-	}
-
-	private async writeSectionAt(path: string, heading: string, content: string): Promise<void> {
-		const saved = await tryFileOp(
-			() => updateNoteSection(this.view.app, path, heading, () => content),
-			"Couldn't save that section — check the console for details."
-		);
-		this.adoptBody(path, saved);
+	/** Keep the cached body in step with a section this panel changed and has
+	 * already redrawn — the self-write soft path never re-reads it. A write
+	 * that worked also means notes that couldn't be saved before can go in now. */
+	private adoptBody(path: string, heading: string, body: string | null): void {
+		if (body === null) return;
+		if (this.bodyPath !== null && isSameNote(this.view.app, this.bodyPath, path)) this.bodyText = body;
+		this.sections.redrawn(path, heading, body);
+		this.sections.retry(path);
 	}
 
 	// ---- End session ------------------------------------------------------
@@ -1001,52 +1099,56 @@ export class RunPanel {
 		const tallies = deriveRunTallies(session, this.sceneRows);
 		// Carry-forward lands in the next NEW session: max existing number + 1
 		// (not session.session + 1 — the GM may be re-running an older session).
-		const store = this.view.plugin.store;
-		const all = store && this.campaign ? store.sessionsOf(this.campaign.path) : [session];
+		const all = [session, ...this.campaignSessions()];
 		const nextSessionNumber = Math.max(...all.map((s) => s.session)) + 1;
+		const added = new Map<string, AddedText>();
 		new EndSessionModal(this.view.app, {
 			tallies,
 			nextSessionNumber,
-			onSubmit: (recapText, stars, wishes) => this.handleEndSession(session, recapText, stars, wishes),
+			onSubmit: (recapText, stars, wishes) => this.handleEndSession(session, added, recapText, stars, wishes),
 		}).open();
 	}
 
-	private async handleEndSession(session: SessionModel, recapText: string, stars: string, wishes: string): Promise<void> {
-		const file = this.view.app.vault.getFileByPath(session.path);
-		if (!(file instanceof TFile)) return;
-
+	/** Returns false when something couldn't be saved: the dialog stays open
+	 * with what was typed. `added` is what its earlier tries did get into the
+	 * note, so that the next one replaces that instead of repeating it. */
+	private async handleEndSession(
+		session: SessionModel,
+		added: Map<string, AddedText>,
+		recapText: string,
+		stars: string,
+		wishes: string
+	): Promise<boolean> {
 		// The dialog starts out empty, so what the note already has under these
 		// headings (an earlier recap, say) is added to, never replaced.
-		const addTo = (heading: string, text: string): Promise<string | null> =>
-			updateNoteSection(this.view.app, file.path, heading, (current) => (current.length > 0 ? `${current}\n\n${text}` : text));
+		const addTo = async (heading: string, text: string): Promise<void> => {
+			const earlier = added.get(heading);
+			if (text === (earlier?.text ?? "")) return;
+			let before = "";
+			const saved = await updateNoteSection(this.view.app, session.path, heading, (current) => {
+				before = current === earlier?.section ? earlier.before : current;
+				return [before, text].filter((part) => part.length > 0).join("\n\n");
+			});
+			added.set(heading, { text, before, section: sectionContent(saved, heading) });
+		};
 
-		const done = beginSelfWrite(file.path);
-		try {
-			const result = await tryFileOp(async () => {
-				if (recapText.length > 0) await addTo("Recap", recapText);
-				// Stars & wishes land in their OWN section, not the recap — the
-				// player-recap export shares `## Recap` verbatim, and table
-				// feedback is the GM's working material, not story-so-far.
-				if (stars.length > 0 || wishes.length > 0) {
-					const feedback = [
-						stars.length > 0 ? `**Stars:** ${stars}` : null,
-						wishes.length > 0 ? `**Wishes:** ${wishes}` : null,
-					]
-						.filter((line): line is string => line !== null)
-						.join("\n\n");
-					await addTo("Stars and wishes", feedback);
-				}
-				await writeLazyFrontmatter(
-					this.view.app,
-					file,
-					writeSessionFm({ ...toSessionFm(session), status: "played" })
-				);
-			}, "Couldn't end the session — check the console for details.");
-			if (result === null) return;
-		} finally {
-			done();
-		}
+		const result = await tryFileOp(async () => {
+			await addTo("Recap", recapText);
+			// Stars & wishes land in their OWN section, not the recap — the
+			// player-recap export shares `## Recap` verbatim, and table
+			// feedback is the GM's working material, not story-so-far.
+			const feedback = [
+				stars.length > 0 ? `**Stars:** ${stars}` : null,
+				wishes.length > 0 ? `**Wishes:** ${wishes}` : null,
+			]
+				.filter((line): line is string => line !== null)
+				.join("\n\n");
+			await addTo("Stars and wishes", feedback);
+			return patchSession(this.view.app, session.path, (fm) => ({ ...fm, status: "played" }));
+		}, "Couldn't end the session — check the console for details.");
+		if (result === null) return false;
 
 		this.view.setMode("home");
+		return true;
 	}
 }

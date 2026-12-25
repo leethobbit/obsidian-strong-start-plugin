@@ -46,6 +46,16 @@ export class PendingWrites {
 		this.editors = [];
 	}
 
+	/** Read the note with none of the panel's saves half done. Leaves unsaved
+	 * keystrokes alone. */
+	async readBetweenSaves<T>(read: () => Promise<T>): Promise<T> {
+		for (;;) {
+			while (this.busy) await Promise.all(this.inFlight);
+			const value = await read();
+			if (!this.busy) return value;
+		}
+	}
+
 	/** Read the note once every keystroke is in it, reading again if more was
 	 * typed meanwhile. */
 	async readSettled<T>(read: () => Promise<T>): Promise<T> {

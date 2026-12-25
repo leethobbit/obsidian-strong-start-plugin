@@ -1,7 +1,7 @@
 // Obsidian glue — the 5e Monster Builder modal (M18). Clones the entity
 // editor's shape (src/views/home/entity-editor-modal.ts): snapshot before
-// open, edit in isolation, stale-mtime one-warning-then-overwrite, rename on
-// save. This modal is the SINGLE editor for `type: monster` notes — they
+// open, edit in isolation, write only what changed, one warning before
+// overwriting text that also changed on disk, rename on save. This modal is the SINGLE editor for `type: monster` notes — they
 // deliberately don't join `EntityKind` (a twelve-field 5e form doesn't belong
 // in the shared editor's switch).
 //
@@ -10,15 +10,17 @@
 // button (pure `replaceSection` on the textarea value — nothing auto-writes).
 
 import { TFile, Notice, type App } from "obsidian";
+import { findNote } from "../lib/find-note";
 import { FormModal } from "../lib/form-modal";
 import { dropdownField, textField } from "../lib/form-fields";
 import { tryFileOp } from "../lib/notify";
-import { writeLazyFrontmatter, asLazy } from "../lib/frontmatter";
-import { replaceBody, stripFrontmatter } from "../lib/body-split";
+import { asLazy, patchLazyFrontmatter, withEdits } from "../lib/frontmatter";
+import { writeNoteBody } from "../lib/note-sections";
+import { stripFrontmatter } from "../lib/body-split";
 import { replaceSection } from "../lib/sections";
 import { ABILITY_IDS, MONSTER_FEATURES, MONSTER_ROLES } from "../content/monster-builder";
 import { GENERAL_USE_MONSTERS } from "../content/monster-builder-presets";
-import { readMonsterFm, writeMonsterFm, type MonsterBuildFields, type MonsterFm } from "./monster-schema";
+import { MONSTER_CODEC, readMonsterFm, type MonsterBuildFields, type MonsterFm } from "./monster-schema";
 import {
 	baselineBuildFor,
 	crLabel,
@@ -40,8 +42,6 @@ import type { CampaignModel } from "../campaigns/types";
 interface MonsterSnapshot {
 	name: string;
 	body: string;
-	campaignLink: string;
-	mtime: number;
 	fm: MonsterFm;
 }
 
@@ -81,8 +81,6 @@ export async function openMonsterBuilder(app: App, options: MonsterBuilderOption
 		snapshot = {
 			name: file.basename,
 			body: stripFrontmatter(raw),
-			campaignLink: fm.campaign,
-			mtime: file.stat.mtime,
 			fm,
 		};
 	}
@@ -93,6 +91,7 @@ export async function openMonsterBuilder(app: App, options: MonsterBuilderOption
 const DEFAULT_CR = 1;
 
 class MonsterBuilderModal extends FormModal {
+	protected readonly guardsDraft = true;
 	private name: string;
 	private body: string;
 	private build: MonsterBuildFields;
@@ -113,6 +112,11 @@ class MonsterBuilderModal extends FormModal {
 		this.build = snapshot
 			? { ...snapshot.fm }
 			: (baselineBuildFor(DEFAULT_CR) as MonsterBuildFields);
+	}
+
+	/** The form redraws itself, so its fields say less than what it holds. */
+	protected draftState(): unknown {
+		return [this.name, this.body, this.build, this.presetBody];
 	}
 
 	protected render(): void {
@@ -444,13 +448,9 @@ class MonsterBuilderModal extends FormModal {
 
 	private async openNoteAndClose(): Promise<void> {
 		const path = this.options.existingPath;
-		const file = path ? this.app.vault.getFileByPath(path) : null;
-		this.close();
-		if (file instanceof TFile) await this.app.workspace.getLeaf(true).openFile(file);
-	}
-
-	private fm(campaignLink: string): MonsterFm {
-		return { ...this.build, campaign: campaignLink };
+		const file = path ? findNote(this.app, path) : null;
+		if (!(await this.closeUnlessKept())) return;
+		if (file) await this.app.workspace.getLeaf(true).openFile(file);
 	}
 
 	private normalizedBody(): string {
@@ -471,7 +471,7 @@ class MonsterBuilderModal extends FormModal {
 			);
 			if (!saved) return;
 			new Notice(`Saved ${name}.`);
-			this.close();
+			this.finish();
 			return;
 		}
 
@@ -481,31 +481,36 @@ class MonsterBuilderModal extends FormModal {
 		);
 		if (!created) return;
 		new Notice(`Created ${created.basename}.`);
-		this.close();
+		this.finish();
 		await this.options.onSaved?.(created, created.basename);
 	}
 
 	private async saveExisting(path: string, name: string, snapshot: MonsterSnapshot): Promise<boolean> {
-		let file = this.app.vault.getFileByPath(path);
-		if (!(file instanceof TFile)) {
+		// Found by whatever it is called now: an earlier try may have renamed it.
+		let file = findNote(this.app, path);
+		if (!file) {
 			new Notice("That note couldn't be found — it may have been moved or deleted.");
 			return false;
 		}
 
-		if (file.stat.mtime !== snapshot.mtime && !this.staleConfirmed) {
+		const bodyEdited = this.body !== snapshot.body;
+		if (bodyEdited && !this.staleConfirmed && stripFrontmatter(await this.app.vault.read(file)) !== snapshot.body) {
 			this.staleConfirmed = true;
-			new Notice("This note changed on disk while you were editing — saving again will overwrite it.");
+			new Notice("This note's text changed on disk while you were editing — saving again will overwrite it.");
 			return false;
 		}
 
-		if (name !== file.basename) {
+		if (name !== snapshot.name && name !== file.basename) {
 			const renamed = await renameEntityNote(this.app, file.path, name);
 			if (!renamed) return false;
 			file = renamed;
 		}
 
-		await writeLazyFrontmatter(this.app, file, writeMonsterFm(this.fm(snapshot.campaignLink)));
-		await this.app.vault.process(file, (raw) => replaceBody(raw, this.normalizedBody()));
+		await patchLazyFrontmatter(this.app, file.path, MONSTER_CODEC, (fm) => {
+			const { campaign } = snapshot.fm; // not in the form
+			return withEdits(fm, snapshot.fm, { ...this.build, campaign });
+		});
+		if (bodyEdited) await writeNoteBody(this.app, file, this.normalizedBody());
 		return true;
 	}
 
@@ -519,7 +524,7 @@ class MonsterBuilderModal extends FormModal {
 			this.app,
 			this.options.campaign,
 			name,
-			this.fm(`[[${this.options.campaign.name}]]`),
+			{ ...this.build, campaign: `[[${this.options.campaign.name}]]` },
 			body
 		);
 	}

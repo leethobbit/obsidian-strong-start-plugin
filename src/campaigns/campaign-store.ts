@@ -124,7 +124,14 @@ export class CampaignStore extends Component {
 	}
 
 	private notify(changedPaths: Set<string>): void {
-		for (const cb of this.subscribers) cb(changedPaths);
+		for (const cb of this.subscribers) {
+			// One panel failing to draw must not leave the others out of date.
+			try {
+				cb(changedPaths);
+			} catch (error) {
+				console.error("Strong Start: a panel couldn't take in a note change", error);
+			}
+		}
 	}
 
 	campaigns(): CampaignModel[] {
@@ -259,8 +266,7 @@ export class CampaignStore extends Component {
 
 	/** The campaign's session-zero note (`type: session-zero`), if one exists —
 	 * SCHEMA.md: one per campaign. Read by run mode's safety card (M6,
-	 * `lines`/`veils` only) and the Home / Session zero panel (M9, the full
-	 * model including `done` + `path` for `patchSessionZero`). */
+	 * `lines`/`veils` only) and the Home / Session zero panel (M9). */
 	sessionZeroOf(campaignPath: string): SessionZeroModel | null {
 		for (const note of this.index.values()) {
 			if (note.type !== "session-zero") continue;

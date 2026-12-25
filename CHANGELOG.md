@@ -7,6 +7,36 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ## [Unreleased]
 
+### Fixed
+
+**Changes made elsewhere are kept**
+
+- The plugin now saves only what you changed, on top of what the note says at that moment. Several screens used to write back their own remembered copy, which could undo an edit made on another device, in a split pane or by hand. This covers session zero, prep secrets, NPC, location and monster links, step ticks, End session, campaign settings, and the entity and monster editors.
+- If a section you are typing in also changes on another device, the two are merged line by line. When both sides rewrote the same line, both versions are kept and you are told.
+- An edit from elsewhere that lands right after one of your own saves now shows up. The board used to take it for its own save and ignore it.
+- Session zero: adding a line, veil or tick no longer erases safety lines that arrived from another device.
+- Run mode: ticking a scene changes only that line. Scenes added elsewhere stay, and so do your bullet style and indented notes.
+- Session zero: switching campaigns while typing can't put one campaign's text into another campaign's note. Two campaigns kept in one folder each get their own session zero note.
+- Entity and monster editors: the note's text is only written if you edited it, and you are warned if it also changed on disk.
+
+**Secrets**
+
+- Revealing, hiding, retiring or restoring a secret in an older session now sticks. If a later session held a copy of that secret, the change was ignored everywhere except the older note.
+- Run mode: double-clicking "Mark revealed" no longer breaks Undo.
+- Secrets ledger: if a reveal can't be saved, the dialog stays open with your note in it.
+
+**Typing and clicking**
+
+- Escape, a click outside the dialog, or Cancel now asks before discarding unsaved work in the entity, monster and table editors, End session and the campaign wizard.
+- The first click after typing works. Saving the text used to redraw the button under the mouse, so the click did nothing.
+- If a save fails, what you typed stays on screen and is saved with your next edit. This now covers prep text, pitch, house rules, session zero and the system field.
+- End session: trying again after a failed save no longer adds the recap twice.
+- If creating a session, campaign, character or table note fails, no half-made note is left behind.
+- Renaming or moving the open session note keeps Prep and Run on that session, along with the last thing you typed. They used to jump to the newest session.
+- A half-typed log line, secret, line, veil or link survives a refresh.
+- Entity and monster editors: you can save after the note was renamed elsewhere, and the new name is kept.
+- Generators: sending a quest to the Scenes step keeps a scene's indented bullets with it instead of making each one a scene.
+
 ## [0.6.2] - 2026-12-24
 
 ### Fixed

@@ -1,4 +1,5 @@
-import type { App, TFile } from "obsidian";
+import { getFrontMatterInfo, parseYaml, stringifyYaml, type App, type TFile } from "obsidian";
+import { findNote } from "./find-note";
 
 /**
  * Read the plugin's namespaced frontmatter object leniently from a
@@ -41,87 +42,105 @@ function pruneValue(raw: unknown): unknown {
 	return raw;
 }
 
+/** `asLazy` for a note's text as just read: `metadataCache` can still be a
+ * moment behind the file. */
+export function lazyFromText(text: string): Record<string, unknown> | null {
+	const info = getFrontMatterInfo(text);
+	if (!info.exists) return null;
+	try {
+		return asLazy(parseYaml(info.frontmatter));
+	} catch {
+		return null; // not valid YAML: Obsidian reads no properties from it either
+	}
+}
+
+/** Create a note with the plugin's data in it (`value` from the type's
+ * `write*Fm`, pruned). One write, so a failure leaves no half-made note behind
+ * for the next try to trip over. */
+export function createLazyNote(app: App, path: string, value: Record<string, unknown>, body: string): Promise<TFile> {
+	return app.vault.create(path, `---\n${stringifyYaml({ lazyCampaign: pruneEmpty(value) })}---\n${body}`);
+}
+
+/** One note type's reader and writer (`*-schema.ts`). */
+export interface LazyCodec<T> {
+	type: string;
+	read: (fm: unknown) => T | null;
+	write: (model: T) => Record<string, unknown>;
+}
+
 /**
- * Forward-compatibility seam for SCHEMA.md 1.0's additive-only promise: merge
- * any sibling key under the file's CURRENT `lazyCampaign` object that this
- * write doesn't own back into the payload it's about to write, so a field a
- * newer plugin version added (and this version has never heard of) survives
- * being written by an older codec instead of being silently deleted.
+ * Apply one edit to the note's current plugin data. Only the fields the edit
+ * changed are written; everything else stays exactly as it is in the file,
+ * including values the reader can't make sense of. `change` must derive its
+ * result from its argument (add this line), never return a copy held elsewhere.
  *
- * The owned/unknown line is drawn from `ownedKeys` — every key the calling
- * codec's `write*Fm` can ever emit, taken from the UNPRUNED payload (every
- * `write*Fm` in this codebase emits all of its fields unconditionally, using
- * `?? ""`/`?? false`-style defaults, specifically so this set is always
- * complete — see AGENTS.md "Adding or changing a frontmatter field"). A key
- * in `ownedKeys` is never copied from `existing`, even if `pruned` dropped it
- * ("cleared = deleted" for known fields) — only keys the codec has never
- * heard of pass through untouched.
+ * `defaults` fills in what the reader can't do without when the note lacks it
+ * (a campaign link). Returns the note's new model, or null (nothing written)
+ * when the data is unreadable or belongs to another note type.
  */
-export function mergeUnknownKeys(
-	pruned: Record<string, unknown>,
-	existing: unknown,
-	ownedKeys: ReadonlySet<string>
-): Record<string, unknown> {
-	if (typeof existing !== "object" || existing === null || Array.isArray(existing)) return pruned;
-	const merged = { ...pruned };
-	for (const [key, value] of Object.entries(existing as Record<string, unknown>)) {
-		if (!ownedKeys.has(key)) merged[key] = value;
+export function applyLazyPatch<T>(
+	frontmatter: Record<string, unknown>,
+	codec: LazyCodec<T>,
+	change: (model: T) => T,
+	defaults?: Record<string, unknown>
+): T | null {
+	const current = asLazy(frontmatter) ?? {};
+	if (typeof current.type === "string" && current.type !== codec.type) return null;
+
+	let source = current;
+	let model = codec.read(source);
+	if (model === null && defaults) {
+		source = { ...current, ...defaults };
+		model = codec.read(source);
 	}
-	return merged;
-}
+	if (model === null) return null;
 
-/**
- * The full write-side rule (prune + unknown-key merge + delete-when-empty),
- * pulled out of the `processFrontMatter` callback so it's covered by a plain
- * unit test against a fake `frontmatter` object — no `App`/`TFile` needed.
- */
-export function applyLazyWrite(frontmatter: Record<string, unknown>, value: Record<string, unknown>): void {
-	const ownedKeys = new Set(Object.keys(value));
-	const pruned = pruneEmpty(value);
-	const merged = mergeUnknownKeys(pruned, frontmatter.lazyCampaign, ownedKeys);
-	if (Object.keys(merged).length === 0) {
-		delete frontmatter.lazyCampaign;
-	} else {
-		frontmatter.lazyCampaign = merged;
+	const next = change(model);
+	const before = codec.write(model);
+	const patched: Record<string, unknown> = { ...source, type: codec.type };
+	for (const [key, value] of Object.entries(codec.write(next))) {
+		if (JSON.stringify(value) === JSON.stringify(before[key])) continue;
+		const pruned = pruneValue(value);
+		if (pruned === undefined) delete patched[key];
+		else patched[key] = pruned;
 	}
+	frontmatter.lazyCampaign = patched;
+	return next;
 }
 
 /**
- * Write the plugin's namespaced frontmatter through `processFrontMatter`,
- * pruning falsey/empty leaves first and preserving unknown sibling keys
- * (`mergeUnknownKeys`). If pruning (plus any surviving unknown keys) leaves
- * nothing, the whole `lazyCampaign` key is deleted rather than assigned as
- * `{}`.
+ * The one way to change the plugin's data in an existing note
+ * (`applyLazyPatch` on the file as it is at write time, never on
+ * `metadataCache` or a panel's model, which can both be behind it). Returns
+ * the note's new model. Throws when the note is gone or unreadable, so wrap
+ * the call in `tryFileOp`: an edit that wasn't saved must say so.
  */
-export async function writeLazyFrontmatter(
+export async function patchLazyFrontmatter<T>(
 	app: App,
-	file: TFile,
-	value: Record<string, unknown>
-): Promise<void> {
+	path: string,
+	codec: LazyCodec<T>,
+	change: (model: T) => T,
+	defaults?: Record<string, unknown>
+): Promise<T> {
+	const file = findNote(app, path);
+	if (!file) throw new Error(`Note not found: ${path}`);
+
+	const result: { saved: T | null } = { saved: null };
 	await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-		applyLazyWrite(frontmatter, value);
+		result.saved = applyLazyPatch(frontmatter, codec, change, defaults);
 	});
+	if (result.saved === null) throw new Error(`No readable ${codec.type} data in ${file.path}`);
+	return result.saved;
 }
 
 /**
- * Read-modify-write form for callers that need to mutate based on the note's
- * OWN current state rather than a value they already have in hand (M4 fix):
- * `mutate` receives the file's actual current `lazyCampaign` object (as
- * handed to the `processFrontMatter` callback, never `metadataCache`, which
- * can lag a just-completed write) run through `asLazy`, and returns the next
- * canonical write payload (typically the codec's `write*Fm(...)` of a
- * reader+mutate result). Returning `null` aborts the write (e.g. the codec
- * couldn't make sense of the current state). Same pruning + unknown-key
- * passthrough as `writeLazyFrontmatter`.
+ * What a form changed, applied to the note's current model: a field the form
+ * left as it opened with (`before`) keeps whatever the note has now, and one
+ * that is gone from `after` is cleared.
  */
-export async function mutateLazyFrontmatter(
-	app: App,
-	file: TFile,
-	mutate: (current: Record<string, unknown> | null) => Record<string, unknown> | null
-): Promise<void> {
-	await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-		const next = mutate(asLazy(frontmatter));
-		if (next === null) return;
-		applyLazyWrite(frontmatter, next);
-	});
+export function withEdits<T extends object>(current: T, before: Partial<T>, after: Partial<T>): T {
+	const changed = [...Object.keys(before), ...Object.keys(after)]
+		.map((key) => key as keyof T)
+		.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+	return { ...current, ...Object.fromEntries(changed.map((key) => [key, after[key]])) };
 }

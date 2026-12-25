@@ -1,20 +1,18 @@
 // Obsidian glue for the Generators subtab's "Send to prep"/"Save as note"
 // actions (src/views/tables/generators-panel.ts) — reuses the same write
 // paths the prep board's step editors go through (self-write marking,
-// managed-section helpers, `mutateLazyFrontmatter`) so a generator insert
+// managed-section helpers, `patchSession`) so a generator insert
 // looks identical to a GM typing it in by hand. Kept separate from the pure
 // `generators/*.ts` modules per AGENTS.md's purity split.
 
 import { normalizePath, TFile, type App } from "obsidian";
 import { addLink } from "../sessions/link-list";
-import { parseBulletSection, renderBulletRows } from "../sessions/bullet-list";
+import { appendBullet, parseTaskBulletSection } from "../sessions/bullet-list";
 import { updateNoteSection } from "../lib/note-sections";
 import { replaceSection } from "../lib/sections";
-import { mutateLazyFrontmatter } from "../lib/frontmatter";
-import { beginSelfWrite } from "../lib/self-write";
 import { toSafeFilename } from "../lib/slug";
 import { createLocationNote, createNpcNote, createQuestNote } from "../roster/entity-files";
-import { readSessionFm, toSessionFm, writeSessionFm } from "../sessions/session-schema";
+import { patchSession } from "../sessions/session-files";
 import { bulletsForLines, renderMarkdown } from "./types";
 import type { CampaignModel } from "../campaigns/types";
 import type { SessionModel } from "../sessions/types";
@@ -35,21 +33,7 @@ export async function appendSessionLink(
 	fmKey: LinkStepKey,
 	value: string
 ): Promise<void> {
-	const file = app.vault.getFileByPath(session.path);
-	if (!(file instanceof TFile)) throw new Error("Session note not found.");
-
-	const done = beginSelfWrite(file.path);
-	try {
-		// Read-modify-write against the note's CURRENT state — the store model
-		// in hand can lag a write that landed moments ago (e.g. two quick
-		// "Send to prep" clicks), and writing it back wholesale would revert it.
-		await mutateLazyFrontmatter(app, file, (current) => {
-			const fm = readSessionFm(current) ?? toSessionFm(session);
-			return writeSessionFm({ ...fm, [fmKey]: addLink(fm[fmKey], value) });
-		});
-	} finally {
-		done();
-	}
+	await patchSession(app, session.path, (fm) => ({ ...fm, [fmKey]: addLink(fm[fmKey], value) }));
 }
 
 /** Append one bullet row to a managed body section (Scenes/Rewards). Returns
@@ -57,17 +41,13 @@ export async function appendSessionLink(
  * the row parser can't safely round-trip (mirrors `list-section-editor.ts`'s
  * malformed-section guard) — the caller shows an "open the note" notice. */
 export async function appendSessionBullet(app: App, session: SessionModel, heading: string, text: string): Promise<boolean> {
-	const file = app.vault.getFileByPath(session.path);
-	if (!(file instanceof TFile)) throw new Error("Session note not found.");
-
 	let appended = true;
-	await updateNoteSection(app, file.path, heading, (current) => {
-		const parsed = parseBulletSection(current);
-		if (parsed.malformed) {
+	await updateNoteSection(app, session.path, heading, (current) => {
+		if (parseTaskBulletSection(current).malformed) {
 			appended = false;
 			return null;
 		}
-		return renderBulletRows([...parsed.rows, text]);
+		return appendBullet(current, text);
 	});
 	return appended;
 }
