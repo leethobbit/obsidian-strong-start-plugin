@@ -7,6 +7,8 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-24
+
 ### Fixed
 
 **Lost or misplaced notes**
