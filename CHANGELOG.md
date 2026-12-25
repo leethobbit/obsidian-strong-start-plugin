@@ -15,6 +15,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - If a section you are typing in also changes on another device, the two are merged line by line. When both sides rewrote the same line, both versions are kept and you are told.
 - An edit from elsewhere that lands right after one of your own saves now shows up. The board used to take it for its own save and ignore it.
 - Session zero: adding a line, veil or tick no longer erases safety lines that arrived from another device.
+- Session zero: if the note itself arrives from another device while you are typing, your text is added to it. It used to replace what the note said.
 - Run mode: ticking a scene changes only that line. Scenes added elsewhere stay, and so do your bullet style and indented notes.
 - Session zero: switching campaigns while typing can't put one campaign's text into another campaign's note. Two campaigns kept in one folder each get their own session zero note.
 - Entity and monster editors: the note's text is only written if you edited it, and you are warned if it also changed on disk.
@@ -22,7 +23,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 **Secrets**
 
 - Revealing, hiding, retiring or restoring a secret in an older session now sticks. If a later session held a copy of that secret, the change was ignored everywhere except the older note.
-- Run mode: double-clicking "Mark revealed" no longer breaks Undo.
+- Run mode: double-clicking "Mark revealed" no longer breaks Undo. Undo takes back the reveal in every session it changed, even if saving it took two tries, and leaves other reveals alone.
 - Secrets ledger: if a reveal can't be saved, the dialog stays open with your note in it.
 
 **Typing and clicking**

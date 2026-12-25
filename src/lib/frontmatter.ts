@@ -96,14 +96,21 @@ export function applyLazyPatch<T>(
 	if (model === null) return null;
 
 	const next = change(model);
-	const before = codec.write(model);
+	const after = Object.entries(codec.write(next));
 	const patched: Record<string, unknown> = { ...source, type: codec.type };
-	for (const [key, value] of Object.entries(codec.write(next))) {
-		if (JSON.stringify(value) === JSON.stringify(before[key])) continue;
-		const pruned = pruneValue(value);
-		if (pruned === undefined) delete patched[key];
-		else patched[key] = pruned;
-	}
+	const writeWhereNot = (known: Record<string, unknown>): void => {
+		for (const [key, value] of after) {
+			if (JSON.stringify(value) === JSON.stringify(known[key])) continue;
+			const pruned = pruneValue(value);
+			if (pruned === undefined) delete patched[key];
+			else patched[key] = pruned;
+		}
+	};
+	writeWhereNot(codec.write(model));
+	// A field the note lacks can read as something that depends on another one
+	// (a monster's AC on its CR), so the edit may have changed that as well.
+	const reread = codec.read(patched);
+	if (reread !== null) writeWhereNot(codec.write(reread));
 	frontmatter.lazyCampaign = patched;
 	return next;
 }

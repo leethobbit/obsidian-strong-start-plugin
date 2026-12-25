@@ -67,4 +67,18 @@ describe("patchSecretFrom", () => {
 		await expect(patchSecretFrom(vault.app, known, S(1), "s-1", revealSecret)).rejects.toThrow("Note not found");
 		expect(row(1)).toEqual(secret());
 	});
+
+	it("still tells what it changed before it failed, so undo after a second try covers both", async () => {
+		const { vault, sessions, row } = campaign([secret()], [secret()]);
+		const known = sessions();
+		const changed: string[] = [];
+		vault.state.failFor = S(1);
+		await expect(patchSecretFrom(vault.app, known, S(1), "s-1", revealSecret, changed)).rejects.toThrow("locked");
+		expect(changed).toEqual([S(2)]);
+
+		vault.state.failFor = null;
+		expect(await patchSecretFrom(vault.app, known, S(1), "s-1", revealSecret, changed)).toEqual([S(2), S(1)]);
+		await patchSecretIn(vault.app, changed, "s-1", unrevealSecret);
+		expect([row(1), row(2)]).toEqual([secret(), secret()]);
+	});
 });

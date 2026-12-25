@@ -9,7 +9,7 @@ type Lazy = Record<string, unknown>;
  * frontmatter is JSON, which is also valid YAML. */
 export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>) {
 	const files = new Map<string, { file: TFile; text: string }>();
-	const state = { failWrites: false, writes: 0 };
+	const state = { failWrites: false, failFor: null as string | null, writes: 0 };
 
 	const put = (path: string, lazy: Lazy | undefined, body = ""): TFile => {
 		const file = new TFile(path);
@@ -26,7 +26,7 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 	const frontmatter = (text: string): Record<string, unknown> => JSON.parse(NOTE_RE.exec(text)?.[1] ?? "{}");
 	const write = async (file: TFile, change: (text: string) => string): Promise<string> => {
 		await Promise.resolve();
-		if (state.failWrites) throw new Error("locked");
+		if (state.failWrites || state.failFor === file.path) throw new Error("locked");
 		const note = entry(file);
 		note.text = change(note.text);
 		state.writes++;

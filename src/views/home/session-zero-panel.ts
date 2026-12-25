@@ -63,6 +63,9 @@ export class SessionZeroPanel {
 	/** The session-zero note's own content (M17: `## Expectations` /
 	 * `## Logistics` editors) — empty until the note exists. */
 	private zeroBody = "";
+	/** The path `zeroBody` was read from, or where the note will be created.
+	 * Editors save there: the note can turn up elsewhere before the redraw. */
+	private zeroBodyPath: string | null = null;
 	private roster: PcModel[] = [];
 	private editingExpectations = false;
 	private editingLogistics = false;
@@ -176,6 +179,7 @@ export class SessionZeroPanel {
 		} while ((await this.view.pointer.settle()) || this.pending.busy);
 		if (this.campaign?.path !== campaign.path) return; // switched again mid-await
 		this.zeroBody = this.sections.draw(zeroPath, zeroBody);
+		this.zeroBodyPath = zeroPath;
 		this.fm = sessionZeroFrom(zeroBody, campaign);
 		this.rebuild();
 	}
@@ -277,8 +281,7 @@ export class SessionZeroPanel {
 
 			// The note this text belongs to, whatever is on screen by the time
 			// it is saved.
-			const store = this.view.plugin.store;
-			const path = store ? sessionZeroPath(this.view.app, campaign, store) : null;
+			const path = this.zeroBodyPath;
 			const debouncedWrite = debounce(() => this.writeZeroSection(campaign, path, options.heading, textarea.value), 800, true);
 			this.pending.add(debouncedWrite);
 			this.view.registerDomEvent(textarea, "input", () => debouncedWrite());

@@ -105,20 +105,24 @@ export async function patchSession(app: App, path: string, change: (fm: SessionF
 export type SecretChange = (secrets: readonly Secret[], id: string) => Secret[];
 
 /** Apply `change` to secret `id` in the notes at `paths`. Returns the paths
- * where it made a difference, which is what undoing it has to touch. */
+ * where it made a difference, which is what undoing it has to touch. They are
+ * added to `changed` one by one: a caller that passes its own list still knows
+ * what was changed before a failure, and can pass it again to the next try. */
 export async function patchSecretIn(
 	app: App,
 	paths: readonly string[],
 	id: string,
-	change: SecretChange
+	change: SecretChange,
+	changed: string[] = []
 ): Promise<string[]> {
-	const changed: string[] = [];
 	for (const path of paths) {
+		let differs = false;
 		await patchSession(app, path, (fm) => {
 			const secrets = change(fm.secrets, id);
-			if (JSON.stringify(secrets) !== JSON.stringify(fm.secrets)) changed.push(path);
+			differs = JSON.stringify(secrets) !== JSON.stringify(fm.secrets);
 			return { ...fm, secrets };
 		});
+		if (differs && !changed.includes(path)) changed.push(path);
 	}
 	return changed;
 }
@@ -131,7 +135,8 @@ export function patchSecretFrom(
 	sessions: readonly SessionModel[],
 	path: string,
 	id: string,
-	change: SecretChange
+	change: SecretChange,
+	changed?: string[]
 ): Promise<string[]> {
-	return patchSecretIn(app, [...laterCopies(sessions, currentPath(app, path), id), path], id, change);
+	return patchSecretIn(app, [...laterCopies(sessions, currentPath(app, path), id), path], id, change, changed);
 }

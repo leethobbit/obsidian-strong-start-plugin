@@ -173,6 +173,25 @@ describe("SectionSaver", () => {
 		expect(notes(await saved)).toBe("old, typed more\nfrom my phone");
 	});
 
+	it("saves into the note that turned up elsewhere, for one that wasn't there when it was drawn", async () => {
+		const { vault, saver, settled } = setup();
+		saver.draw("new/zero.md", "");
+		const file = await vault.app.vault.create("synced/zero.md", "## Notes\nfrom my tablet\n");
+		const prepare = async () => file;
+
+		vault.state.failWrites = true;
+		await saver.save("new/zero.md", "Notes", "mine", prepare);
+		expect(notes(saver.draw("synced/zero.md", vault.body("synced/zero.md")))).toBe("mine");
+		vault.state.failWrites = false;
+		saver.retry();
+		await settled();
+		expect(notes(vault.body("synced/zero.md"))).toBe("from my tablet\n\nmine");
+
+		await saver.save("new/zero.md", "Notes", "mine, more", prepare);
+		expect(notes(vault.body("synced/zero.md"))).toBe("from my tablet\n\nmine, more");
+		expect(vault.text("new/zero.md")).toBeNull();
+	});
+
 	it("knows whether the note still says what the panel shows", async () => {
 		const { vault, saver, outside } = setup();
 		await saver.save("s.md", "Notes", "new");

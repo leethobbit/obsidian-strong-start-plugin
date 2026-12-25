@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyLazyPatch, patchLazyFrontmatter, withEdits } from "../src/lib/frontmatter";
+import { MONSTER_CODEC } from "../src/dnd5e/monster-schema";
 import { NPC_CODEC } from "../src/roster/entity-schema";
 import { SESSION_CODEC } from "../src/sessions/session-schema";
 import { fakeVault } from "./support/fake-vault";
@@ -47,6 +48,22 @@ describe("applyLazyPatch", () => {
 		expect(linked.lazyCampaign.campaign).toBe("[[Old]]");
 
 		expect(applyLazyPatch({}, NPC_CODEC, (fm) => fm)).toBeNull();
+	});
+
+	it("writes a field the note lacks when the edit changes what it would read as", () => {
+		const monster = (extra: Record<string, unknown>) => ({
+			lazyCampaign: { type: "monster", campaign: "[[Camp]]", cr: 1, ...extra } as Record<string, unknown>,
+		});
+		// AC 12 comes from the table for CR 1; CR 2 would make it 13.
+		const note = monster({ hp: 40, abilities: "strong" });
+		const next = applyLazyPatch(note, MONSTER_CODEC, (fm) => ({ ...fm, cr: 2 }));
+		expect(next?.ac).toBe(12);
+		expect(MONSTER_CODEC.read(note.lazyCampaign)).toEqual(next);
+		expect(note.lazyCampaign).toMatchObject({ cr: 2, ac: 12, hp: 40, abilities: "strong" });
+
+		const untouched = monster({});
+		applyLazyPatch(untouched, MONSTER_CODEC, (fm) => ({ ...fm, flavor: "Large fiend" }));
+		expect(untouched.lazyCampaign).toEqual({ type: "monster", campaign: "[[Camp]]", cr: 1, flavor: "Large fiend" });
 	});
 });
 

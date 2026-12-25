@@ -97,6 +97,9 @@ export class RunPanel {
 	/** The sessions the reveal on offer for Undo changed. */
 	private revealedIn: string[] = [];
 	private readonly revealing = new Set<string>();
+	/** By secret, the sessions changed by a reveal that then failed: they
+	 * belong to the Undo of the next try. */
+	private readonly halfRevealed = new Map<string, string[]>();
 	private undoTimeoutHandle: number | null = null;
 	/** Pending dice-toast leave/remove timeouts — cleared in `disposeDom`. */
 	private readonly diceToastHandles = new Set<number>();
@@ -271,6 +274,7 @@ export class RunPanel {
 		if (sessionSwitched) {
 			this.peekedSecretId = null;
 			this.clearUndo();
+			this.halfRevealed.clear();
 			this.closePopover();
 			this.glancePane.resetForSession();
 			this.expandedScenes.clear();
@@ -808,10 +812,11 @@ export class RunPanel {
 		}
 
 		if (revealed && this.undoVisibleForId === secret.id) {
+			const revealedIn = this.revealedIn;
 			const undoBtn = card.createEl("button", { cls: "strong-start-run-secret-undo", text: "Undo" });
 			scope.registerDomEvent(undoBtn, "click", (evt) => {
 				evt.stopPropagation();
-				void this.undoReveal(secret.id);
+				void this.unreveal(secret.id, revealedIn);
 			});
 		}
 
@@ -828,7 +833,7 @@ export class RunPanel {
 			setIcon(hideBtn, "eye-off");
 			scope.registerDomEvent(hideBtn, "click", (evt) => {
 				evt.stopPropagation();
-				void this.undoReveal(secret.id);
+				void this.unreveal(secret.id, null);
 			});
 		}
 	}
@@ -843,36 +848,43 @@ export class RunPanel {
 	private async markRevealed(id: string): Promise<void> {
 		const session = this.session;
 		// A second click would find nothing left to change, and leave Undo with
-		// nothing to take back.
+		// nothing to take back. It can come as late as the redraw, which waits
+		// for the mouse.
 		if (!session || this.revealing.has(id)) return;
 
 		this.revealing.add(id);
-		const changed = await this.pending.track(
-			tryFileOp(
-				() => patchSecretFrom(this.view.app, this.campaignSessions(), session.path, id, revealSecret),
-				"Couldn't mark that secret revealed — check the console for details."
-			)
-		);
-		this.revealing.delete(id);
-		if (changed === null) return;
-		await this.view.pointer.settle();
-		if (this.session?.path !== session.path) return;
+		try {
+			const changed = this.halfRevealed.get(id) ?? [];
+			const saved = await this.pending.track(
+				tryFileOp(
+					() => patchSecretFrom(this.view.app, this.campaignSessions(), session.path, id, revealSecret, changed),
+					"Couldn't mark that secret revealed — check the console for details."
+				)
+			);
+			if (saved !== null) this.halfRevealed.delete(id);
+			else if (this.session?.path === session.path) this.halfRevealed.set(id, changed);
+			if (saved === null) return;
+			await this.view.pointer.settle();
+			if (this.session?.path !== session.path) return;
 
-		this.peekedSecretId = null;
-		this.session = { ...this.session, secrets: revealSecret(this.session.secrets, id) };
-		this.flipSecretId = id;
-		this.showUndoFor(id, changed);
-		this.renderSecrets();
+			this.peekedSecretId = null;
+			this.session = { ...this.session, secrets: revealSecret(this.session.secrets, id) };
+			this.flipSecretId = id;
+			// Nothing to undo if another device had revealed it already.
+			if (saved.length > 0) this.showUndoFor(id, saved);
+			this.renderSecrets();
+		} finally {
+			this.revealing.delete(id);
+		}
 	}
 
-	/** Undo right after a reveal takes back exactly what it changed; "Hide"
-	 * later on hides the secret from this session onwards. */
-	private async undoReveal(id: string): Promise<void> {
+	/** Undo right after a reveal takes back exactly what it changed
+	 * (`revealedIn`); "Hide" later on (null) hides the secret from this session
+	 * onwards. Which of the two is fixed when the button is drawn, so a second
+	 * click, or one just as Undo runs out, never does more than it says. */
+	private async unreveal(id: string, revealedIn: readonly string[] | null): Promise<void> {
 		const session = this.session;
 		if (!session) return;
-
-		const revealedIn = this.undoVisibleForId === id ? this.revealedIn : null;
-		this.clearUndo();
 
 		const result = await this.pending.track(
 			tryFileOp(
@@ -887,6 +899,7 @@ export class RunPanel {
 		await this.view.pointer.settle();
 		if (this.session?.path !== session.path) return;
 
+		if (this.undoVisibleForId === id) this.clearUndo();
 		this.session = { ...this.session, secrets: unrevealSecret(this.session.secrets, id) };
 		this.renderSecrets();
 	}

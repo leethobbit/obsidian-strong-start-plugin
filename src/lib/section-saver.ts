@@ -7,8 +7,8 @@
 // Text whose save failed exists nowhere but in its editor: it is kept here, put
 // back by `draw`, and saved again by `retry` and after the next save that works.
 
-import { Notice, type App } from "obsidian";
-import { findNote, isSameNote } from "./find-note";
+import { Notice, type App, type TFile } from "obsidian";
+import { findNote, isSameNote, noteRenamed } from "./find-note";
 import { mergeLines } from "./merge-lines";
 import { updateNoteSection } from "./note-sections";
 import { tryFileOp } from "./notify";
@@ -19,8 +19,8 @@ interface TypedSection {
 	path: string;
 	heading: string;
 	text: string;
-	/** Runs before the write, for a note that may not exist yet. */
-	prepare?: () => Promise<unknown>;
+	/** Finds or creates the note, if there was none when the editor was drawn. */
+	prepare?: () => Promise<TFile>;
 	failed: boolean;
 }
 
@@ -84,7 +84,7 @@ export class SectionSaver {
 
 	/** Resolves to the note as it now stands, or null when the save failed (the
 	 * Notice has been shown). */
-	async save(path: string, heading: string, text: string, prepare?: () => Promise<unknown>): Promise<string | null> {
+	async save(path: string, heading: string, text: string, prepare?: () => Promise<TFile>): Promise<string | null> {
 		const saved = await this.write({ path, heading, text, prepare, failed: false });
 		if (saved !== null) this.retry(path);
 		return saved;
@@ -114,7 +114,10 @@ export class SectionSaver {
 		let merged = false;
 		let conflict = false;
 		const saved = await tryFileOp(async () => {
-			await section.prepare?.();
+			const note = await section.prepare?.();
+			// Another device can have made the note, and somewhere else than
+			// this one would have: from here on `path` stands for that note.
+			if (note && !findNote(this.app, path)) noteRenamed(path, note.path);
 			return updateNoteSection(this.app, path, heading, (current) => {
 				const shown = this.shown(path, heading);
 				merged = shown !== null && shown !== current;
