@@ -1,11 +1,11 @@
 import { Notice, setIcon } from "obsidian";
-import { createNextSession } from "../../sessions/session-files";
 import { STEPS } from "../../sessions/steps";
 import { openSecrets, type DerivedSecret } from "../../sessions/carryover";
 import { tryFileOp } from "../../lib/notify";
 import { sectionContent } from "../../lib/sections";
-import { readCampaignBody, updateCampaignSection } from "../../campaigns/campaign-files";
-import { parseFronts, toggleFrontPortent } from "../../campaigns/fronts";
+import { readCampaignBody } from "../../campaigns/campaign-files";
+import { updateNoteSection } from "../../lib/note-sections";
+import { parseFronts, togglePortentByText, type FrontRef } from "../../campaigns/fronts";
 import { renderEmptyState, renderEmptyStateAction } from "../panel-kit";
 import { featureEnabled } from "../../features";
 import { SESSION_ZERO_CHECKLIST } from "../../content/session-zero";
@@ -140,7 +140,7 @@ export class DashboardPanel {
 		}
 
 		const list = card.createDiv({ cls: "strong-start-fronts-card-list" });
-		fronts.forEach((front) => {
+		fronts.forEach((front, index) => {
 			const row = list.createDiv({ cls: "strong-start-fronts-card-row" });
 			row.createSpan({ cls: "strong-start-fronts-card-name", text: front.name });
 
@@ -155,7 +155,7 @@ export class DashboardPanel {
 					cls: `strong-start-fronts-pip${portent.done ? " is-done" : ""}`,
 					attr: { type: "button", "aria-label": portent.text, title: portent.text },
 				});
-				this.view.registerDomEvent(pip, "click", () => this.toggleFront(campaign, front.name, portent.text, requestRerender));
+				this.view.registerDomEvent(pip, "click", () => this.toggleFront(campaign, { index, name: front.name }, portent.text, requestRerender));
 			});
 		});
 	}
@@ -169,16 +169,15 @@ export class DashboardPanel {
 	 * positional indices from a stale render can land on the wrong pip.
 	 * Serialized through `frontsWriteQueue`: two quick taps otherwise
 	 * interleave their read-modify-write cycles. */
-	private toggleFront(campaign: CampaignModel, frontName: string, portentText: string, requestRerender: () => void): void {
+	private toggleFront(campaign: CampaignModel, front: FrontRef, portentText: string, requestRerender: () => void): void {
 		const task = async (): Promise<void> => {
-			const fresh = await updateCampaignSection(this.view.app, campaign.path, FRONTS_HEADING, (raw) => {
-				const fronts = parseFronts(raw);
-				const frontIndex = fronts.findIndex((f) => f.name === frontName);
-				if (frontIndex === -1) return raw;
-				const portentIndex = fronts[frontIndex].portents.findIndex((p) => p.text === portentText);
-				if (portentIndex === -1) return raw;
-				return toggleFrontPortent(raw, frontIndex, portentIndex);
-			});
+			const fresh = await tryFileOp(
+				() =>
+					updateNoteSection(this.view.app, campaign.path, FRONTS_HEADING, (raw) =>
+						togglePortentByText(raw, front, portentText)
+					),
+				"Couldn't save that change — check the console for details."
+			);
 			if (fresh === null) return;
 			if (this.frontsBodyPath === campaign.path) {
 				this.frontsBody = fresh;
@@ -283,16 +282,7 @@ export class DashboardPanel {
 	/** "Prep session N+1" (latest session already played) — create the next
 	 * session and jump straight to the board, rather than the raw note. */
 	private async prepNextSession(campaign: CampaignModel): Promise<void> {
-		const plugin = this.view.plugin;
-		const store = plugin.store;
-		if (!store) return;
-
-		const file = await tryFileOp(
-			() => createNextSession(this.view.app, plugin.settings, campaign, store),
-			"Couldn't create the session note — check the console for details."
-		);
-		if (!file) return;
-		this.view.setMode("prep");
+		if (await this.view.plugin.createSession(campaign)) this.view.setMode("prep");
 	}
 
 	private async openSessionNote(path: string): Promise<void> {

@@ -1,5 +1,7 @@
 import { Component, debounce, MarkdownRenderer, Notice, setIcon, TFile, type App } from "obsidian";
 import { renderCollapsibleSection, renderEmptyState, renderEmptyStateAction, SectionState } from "../panel-kit";
+import { updateNoteSection } from "../../lib/note-sections";
+import { PendingWrites } from "../../lib/pending-writes";
 import { replaceSection, sectionContent } from "../../lib/sections";
 import { readCampaignBody } from "../../campaigns/campaign-files";
 import { DeferredRebuildQueue, preserveFocus } from "../../lib/focus-preserve";
@@ -8,7 +10,7 @@ import { writeLazyFrontmatter } from "../../lib/frontmatter";
 import { tryFileOp } from "../../lib/notify";
 import { FormModal } from "../../lib/form-modal";
 import { textField } from "../../lib/form-fields";
-import { ensureSessionZeroNote, readSessionZeroBody, writeSessionZeroSection } from "../../checklist/session-zero-files";
+import { ensureSessionZeroNote, findSessionZeroNote, readSessionZeroBody } from "../../checklist/session-zero-files";
 import { writeSessionZeroFm, type SessionZeroFm } from "../../checklist/session-zero-schema";
 import { createPcNote } from "../../roster/entity-files";
 import { featureEnabled } from "../../features";
@@ -61,7 +63,7 @@ export class SessionZeroPanel {
 	private readonly sectionState = new SectionState();
 	private pitchMdComponent: Component | null = null;
 	private mdComponents: Component[] = [];
-	private debouncers: Array<{ cancel(): void; run(): unknown }> = [];
+	private readonly pending = new PendingWrites();
 	private rebuildQueue: DeferredRebuildQueue | null = null;
 
 	constructor(private readonly view: LazyCampaignView) {}
@@ -125,14 +127,24 @@ export class SessionZeroPanel {
 		if (!campaign) return;
 
 		const existing = store?.sessionZeroOf(campaign.path) ?? null;
-		this.zeroPath = existing?.path ?? null;
+		this.zeroPath = (store && findSessionZeroNote(this.view.app, campaign, store))?.path ?? null;
 		this.fm = existing ? { campaign: existing.campaign, done: existing.done, lines: existing.lines, veils: existing.veils } : emptyFm(campaign);
 		this.roster = store?.pcsOf(campaign.path) ?? [];
 
-		this.pitchBody = await readCampaignBody(this.view.app, campaign.path);
-		this.zeroBody = this.zeroPath ? await readSessionZeroBody(this.view.app, this.zeroPath) : "";
-		if (this.campaign?.path !== campaign.path) return; // switched again mid-await
+		await this.refreshBodies(campaign);
+	}
 
+	/** Redraw from the notes' text, with whatever has been typed saved first —
+	 * an editor reseeded with older text would save that over it. */
+	private async refreshBodies(campaign: CampaignModel): Promise<void> {
+		await this.pending.readSettled(async () => {
+			const pitchBody = await readCampaignBody(this.view.app, campaign.path);
+			const zeroBody = this.zeroPath ? await readSessionZeroBody(this.view.app, this.zeroPath) : "";
+			if (this.campaign?.path !== campaign.path) return;
+			this.pitchBody = pitchBody;
+			this.zeroBody = zeroBody;
+		});
+		if (this.campaign?.path !== campaign.path) return; // switched again mid-await
 		this.rebuild();
 	}
 
@@ -167,12 +179,7 @@ export class SessionZeroPanel {
 		}
 		for (const component of this.mdComponents) this.view.removeChild(component);
 		this.mdComponents = [];
-		// FLUSH, don't drop — a pending debounced write holds real keystrokes
-		// (typing then switching tabs within the idle window); every write is
-		// pinned to the zero note captured at render time (foundation-panel's
-		// identical policy).
-		for (const debouncer of this.debouncers) debouncer.run();
-		this.debouncers = [];
+		this.pending.release();
 	}
 
 	// ---- Pitch & expectations -------------------------------------------------
@@ -237,15 +244,14 @@ export class SessionZeroPanel {
 			textarea.value = content;
 
 			const debouncedWrite = debounce(() => void this.writeZeroSection(campaign, options.heading, textarea.value), 800, true);
-			this.debouncers.push(debouncedWrite);
+			this.pending.add(debouncedWrite);
 			this.view.registerDomEvent(textarea, "input", () => debouncedWrite());
 			this.view.registerDomEvent(textarea, "blur", () => debouncedWrite.run());
 
 			const doneBtn = mount.createEl("button", { cls: "mod-cta", text: "Done" });
 			this.view.registerDomEvent(doneBtn, "click", () => {
-				debouncedWrite.run();
 				options.setEditing(false);
-				this.rebuild();
+				void this.refreshBodies(campaign);
 			});
 			return;
 		}
@@ -270,24 +276,21 @@ export class SessionZeroPanel {
 		void MarkdownRenderer.render(this.view.app, content, proseEl, this.zeroPath ?? campaign.path, component);
 	}
 
-	/** Ensure-then-write for a zero-note body section; keeps the in-memory
-	 * `zeroBody` in sync so mid-edit rebuilds don't need a vault re-read. */
-	private async writeZeroSection(campaign: CampaignModel, heading: string, content: string): Promise<void> {
-		const store = this.view.plugin.store;
-		if (!store) return;
+	private writeZeroSection(campaign: CampaignModel, heading: string, content: string): Promise<void> {
+		return this.pending.track(this.saveZeroSection(campaign, heading, content));
+	}
 
-		if (!this.zeroPath) {
-			const file = await tryFileOp(
-				() => ensureSessionZeroNote(this.view.app, campaign, store),
-				"Couldn't create the session zero note — check the console for details."
-			);
-			if (!file) return;
-			this.zeroPath = file.path;
-			this.zeroBody = await readSessionZeroBody(this.view.app, this.zeroPath);
-		}
-
-		await writeSessionZeroSection(this.view.app, this.zeroPath, heading, content);
-		this.zeroBody = replaceSection(this.zeroBody, heading, content);
+	/** Ensure-then-write for a zero-note body section. The cached body changes
+	 * first, and synchronously: ticking a checklist item redraws every editor
+	 * from it without waiting for the write. */
+	private async saveZeroSection(campaign: CampaignModel, heading: string, content: string): Promise<void> {
+		await tryFileOp(async () => {
+			this.zeroBody = replaceSection(this.zeroBody, heading, content);
+			const store = this.view.plugin.store;
+			if (!store) return;
+			this.zeroPath ??= (await ensureSessionZeroNote(this.view.app, campaign, store)).path;
+			await updateNoteSection(this.view.app, this.zeroPath, heading, () => content);
+		}, "Couldn't save that change — check the console for details.");
 	}
 
 	// ---- Safety tools -----------------------------------------------------

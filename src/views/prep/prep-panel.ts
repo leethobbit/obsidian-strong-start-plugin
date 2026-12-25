@@ -1,12 +1,14 @@
 import { Component, DropdownComponent, Menu, Notice, setIcon, TFile } from "obsidian";
-import { renderEmptyStateAction, RenderScopes } from "../panel-kit";
+import { renderEmptyState, renderEmptyStateAction, RenderScopes } from "../panel-kit";
 import { STEPS, type StepDef } from "../../sessions/steps";
-import { createNextSession } from "../../sessions/session-files";
-import { toSessionFm, writeSessionFm, type SessionFm } from "../../sessions/session-schema";
+import { selectSession } from "../../sessions/session-select";
+import { readSessionFm, toSessionFm, writeSessionFm, type SessionFm } from "../../sessions/session-schema";
 import { parseBulletSection } from "../../sessions/bullet-list";
 import { buildSessionSheet } from "../../sessions/session-sheet";
 import { sectionContent, replaceSection } from "../../lib/sections";
-import { writeLazyFrontmatter } from "../../lib/frontmatter";
+import { mutateLazyFrontmatter } from "../../lib/frontmatter";
+import { updateNoteSection } from "../../lib/note-sections";
+import { PendingWrites } from "../../lib/pending-writes";
 import { beginSelfWrite, isSelfWrite } from "../../lib/self-write";
 import { DeferredRebuildQueue, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
@@ -51,7 +53,9 @@ export class PrepPanel {
 
 	private readonly rebuildQueue: DeferredRebuildQueue;
 	private suggesters: Array<{ close(): void }> = [];
-	private debouncers: Array<{ cancel(): void; run(): unknown }> = [];
+	private readonly pending = new PendingWrites();
+	/** The just-created session this panel is waiting to see indexed. */
+	private awaitingPath: string | null = null;
 	/** Per-render listener scopes (panel-kit): each region's re-render frees
 	 * the previous render's listeners instead of pinning the old DOM tree on
 	 * the view's cleanup list — the master list re-renders after every write. */
@@ -142,7 +146,20 @@ export class PrepPanel {
 		const sessions = store ? store.sessionsOf(campaign.path) : [];
 		this.sessions = sessions;
 
-		if (sessions.length === 0) {
+		const created = plugin.createdSession?.campaignPath === campaign.path ? plugin.createdSession.path : undefined;
+		const selection = selectSession(sessions, {
+			remembered: plugin.ui.lastSessionPath,
+			created,
+			current: this.session?.path,
+		});
+
+		if (selection.kind === "waiting") {
+			this.renderWaiting(created ?? "");
+			return;
+		}
+		this.awaitingPath = null;
+
+		if (selection.kind === "none") {
 			this.session = null;
 			this.disposeTransient();
 			this.containerEl.empty();
@@ -160,13 +177,9 @@ export class PrepPanel {
 		// a divergence means another surface (e.g. the dashboard's "Continue
 		// prep" card) deliberately re-pointed it, and prep must follow instead
 		// of keeping whatever older session its dropdown last had open.
-		const remembered = plugin.ui.lastSessionPath;
-		const rememberedSession = remembered ? sessions.find((s) => s.path === remembered) : undefined;
-		const sessionInvalid = !this.session || !sessions.some((s) => s.path === this.session?.path);
-		const divergedFromShared = rememberedSession !== undefined && this.session?.path !== rememberedSession.path;
-		const sessionSwitched = campaignChanged || sessionInvalid || divergedFromShared;
+		const sessionSwitched = campaignChanged || this.session?.path !== selection.session.path;
 		if (sessionSwitched) {
-			this.setSession(rememberedSession ?? sessions[0]);
+			this.setSession(selection.session);
 			this.activeStepId = STEPS[0].id;
 			this.phoneDetailOpen = false;
 		}
@@ -179,10 +192,7 @@ export class PrepPanel {
 			// notifications; e.g. an entity rename updating this session's
 			// npc wikilinks from the World tab). Re-point it at the store's
 			// current model for the same path before rebuilding.
-			if (!sessionSwitched && this.session) {
-				const currentPath = this.session.path;
-				this.session = sessions.find((s) => s.path === currentPath) ?? this.session;
-			}
+			if (!sessionSwitched) this.adoptIndexedSession(sessions);
 			void this.doFullRebuildNow();
 			return;
 		}
@@ -195,8 +205,7 @@ export class PrepPanel {
 			// summaries, toolbar progress), but never rebuild the active
 			// step's own workspace DOM — it's already showing what was just
 			// typed (the self-write "soft path").
-			const fresh = sessions.find((s) => s.path === path);
-			if (fresh) this.session = fresh;
+			this.adoptIndexedSession(sessions, changedPaths);
 			this.renderMasterList();
 			this.renderToolbar();
 			return;
@@ -208,8 +217,40 @@ export class PrepPanel {
 		// Characters/Locations/NPCs steps don't have their own path to
 		// check against `changedPaths`). Either way: defer while the user is
 		// mid-edit, rebuild immediately otherwise.
-		this.session = sessions.find((s) => s.path === path) ?? this.session;
+		this.adoptIndexedSession(sessions, changedPaths);
 		this.rebuildQueue.request();
+	}
+
+	/** Take the store's copy of the open session — unless one of our own saves
+	 * is still on its way into the index, which makes the store's copy the
+	 * older one (a chip just turned into a link would turn back). */
+	private adoptIndexedSession(sessions: readonly SessionModel[], changedPaths?: ReadonlySet<string>): void {
+		const path = this.session?.path;
+		if (path === undefined || this.pending.busy) return;
+		if (isSelfWrite(path) && !changedPaths?.has(path)) return;
+		this.session = sessions.find((s) => s.path === path) ?? this.session;
+	}
+
+	/** Shown for the moment between creating a session note and the store
+	 * indexing it; the store's notification re-renders the panel. Gives up
+	 * after a few seconds so a note the store never files under this campaign
+	 * can't lock the board. */
+	private renderWaiting(path: string): void {
+		if (this.awaitingPath === path) return;
+		this.awaitingPath = path;
+		this.session = null;
+		this.disposeTransient();
+		this.containerEl.empty();
+		renderEmptyState(this.containerEl, "Opening the new session…");
+		this.containerEl.win.setTimeout(() => {
+			if (this.awaitingPath !== path) return;
+			this.awaitingPath = null;
+			// Hidden panels get no notifications, so this proves nothing then.
+			if (!this.containerEl.isShown()) return;
+			this.view.plugin.createdSession = null;
+			new Notice(`The new session didn't show up on the board. Its note is ${path}.`);
+			this.render();
+		}, 5000);
 	}
 
 	private handleKeydown(evt: KeyboardEvent): void {
@@ -249,7 +290,10 @@ export class PrepPanel {
 	private async doFullRebuildNow(): Promise<void> {
 		const session = this.session;
 		if (!session) return;
-		await this.ensureBody(session.path, true);
+		// Everything typed so far must be in the note BEFORE it is read back:
+		// the rebuild seeds the editors from what this read returns, and the
+		// next keystroke saves the whole editor.
+		await this.pending.readSettled(() => this.ensureBody(session.path, true));
 		if (this.session?.path !== session.path) return; // switched again while awaiting
 		preserveFocus(this.containerEl, () => this.fullRebuild());
 	}
@@ -301,31 +345,13 @@ export class PrepPanel {
 	private disposeTransient(): void {
 		for (const suggest of this.suggesters) suggest.close();
 		this.suggesters = [];
-		// FLUSH, don't drop — a pending debounced write holds real keystrokes
-		// (typing then immediately switching sessions or closing the view).
-		// Safe to run late: every write is pinned to the session path it was
-		// editing, and the section diff guard no-ops clean flushes.
-		for (const debouncer of this.debouncers) debouncer.run();
-		this.debouncers = [];
+		this.pending.release();
 	}
 
 	private async createAndSwitchSession(campaign: CampaignModel): Promise<void> {
-		const plugin = this.view.plugin;
-		const store = plugin.store;
-		if (!store) return;
-
-		const file = await tryFileOp(
-			() => createNextSession(this.view.app, plugin.settings, campaign, store),
-			"Couldn't create the session note — check the console for details."
-		);
-		if (!file) return;
-
-		const sessions = store.sessionsOf(campaign.path);
-		const created = sessions.find((s) => s.path === file.path);
-		this.sessions = sessions;
-		this.setSession(created ?? sessions[0] ?? null);
-		this.activeStepId = STEPS[0].id;
-		if (this.session) await this.doFullRebuildNow();
+		// Either way the dropdown must stop showing "New session…".
+		await this.view.plugin.createSession(campaign);
+		this.render();
 	}
 
 	/** Sets the open session and syncs `plugin.ui.lastSessionPath` — the
@@ -470,9 +496,12 @@ export class PrepPanel {
 		const session = this.session;
 		if (!session) return;
 		const isDone = session.stepsDone.includes(stepId);
-		const nextStepsDone = isDone ? session.stepsDone.filter((s) => s !== stepId) : [...session.stepsDone, stepId];
-		await this.patchFrontmatterFor(session.path, (fm) => ({ ...fm, stepsDone: nextStepsDone }));
-		this.maybeCelebrateLazyPrep(session.path, nextStepsDone);
+		const toggle = (steps: readonly string[]): string[] => {
+			const others = steps.filter((s) => s !== stepId);
+			return isDone ? others : [...others, stepId];
+		};
+		await this.patchFrontmatterFor(session.path, (fm) => ({ ...fm, stepsDone: toggle(fm.stepsDone) }));
+		this.maybeCelebrateLazyPrep(session.path, toggle(session.stepsDone));
 		this.renderMasterList();
 		this.renderToolbar();
 	}
@@ -498,6 +527,9 @@ export class PrepPanel {
 	// ---- Workspace --------------------------------------------------------
 
 	private renderWorkspace(): void {
+		// The editors about to go may hold keystrokes; saving them updates
+		// `bodyText` at once, so the new ones start from what was typed.
+		this.pending.flush();
 		this.workspaceScope = this.renderScopes.next("workspace");
 		this.workspaceEl.empty();
 		const session = this.session;
@@ -579,7 +611,7 @@ export class PrepPanel {
 			writeSection: (heading, content) => this.writeSectionAt(session.path, heading, content),
 			openNote: (path) => this.openNote(path),
 			registerDomEvent: this.registerDomEvent,
-			registerDebounce: (d) => this.debouncers.push(d),
+			registerDebounce: (d) => this.pending.add(d),
 			registerSuggest: (s) => this.suggesters.push(s),
 			requestSoftRefresh: () => {
 				this.renderMasterList();
@@ -598,21 +630,26 @@ export class PrepPanel {
 	 * async rebuild hasn't flushed/cancelled it yet), and resolving the target
 	 * late wrote one session's prose into another session's note.
 	 */
-	private async patchFrontmatterFor(path: string, mutate: (fm: SessionFm) => SessionFm): Promise<void> {
-		// Freshest model for that path (soft-path updates land on
-		// `this.session`), but never a *different* session's model.
-		const session = this.session?.path === path ? this.session : this.sessions.find((s) => s.path === path);
-		if (!session) return;
-		const file = this.view.app.vault.getFileByPath(path);
-		if (!(file instanceof TFile)) return;
+	private patchFrontmatterFor(path: string, mutate: (fm: SessionFm) => SessionFm): Promise<void> {
+		return this.pending.track(this.savePatch(path, mutate));
+	}
 
-		const next = mutate(toSessionFm(session));
-		if (this.session?.path === path) this.session = { ...session, ...next };
+	/** Shows the change at once, then applies it to the note as it is on disk —
+	 * the model on screen can be behind it, and writing that back would undo
+	 * whatever landed in between. */
+	private async savePatch(path: string, mutate: (fm: SessionFm) => SessionFm): Promise<void> {
+		const shown = this.session?.path === path ? this.session : this.sessions.find((s) => s.path === path);
+		const file = this.view.app.vault.getFileByPath(path);
+		if (!shown || !(file instanceof TFile)) return;
+		if (this.session?.path === path) this.session = { ...shown, ...mutate(toSessionFm(shown)) };
 
 		const done = beginSelfWrite(file.path);
 		try {
 			await tryFileOp(
-				() => writeLazyFrontmatter(this.view.app, file, writeSessionFm(next)),
+				() =>
+					mutateLazyFrontmatter(this.view.app, file, (current) =>
+						writeSessionFm(mutate(readSessionFm(current) ?? toSessionFm(shown)))
+					),
 				"Couldn't save that change — check the console for details."
 			);
 		} finally {
@@ -620,31 +657,19 @@ export class PrepPanel {
 		}
 	}
 
-	private async writeSectionAt(path: string, heading: string, content: string): Promise<void> {
-		const file = this.view.app.vault.getFileByPath(path);
-		if (!(file instanceof TFile)) return;
+	private writeSectionAt(path: string, heading: string, content: string): Promise<void> {
+		return this.pending.track(this.saveSection(path, heading, content));
+	}
 
-		const done = beginSelfWrite(file.path);
-		try {
-			await tryFileOp(async () => {
-				await this.view.app.vault.process(file, (body) => {
-					// Section-level diff guard: skip the write entirely if
-					// nothing actually changed, preventing write loops.
-					if (sectionContent(body, heading) === content.replace(/\s+$/, "")) return body;
-					return replaceSection(body, heading, content);
-				});
-			}, "Couldn't save that section — check the console for details.");
-			// Body-only writes never produce a store notification, so nothing
-			// else refreshes `bodyText` before the next renderWorkspace — a
-			// stale copy here re-renders (and then re-persists) pre-edit prose.
-			// A late flush for a previous session must not poison the body of
-			// the one now on screen (same guard as foundation-panel).
-			if (this.bodyPath === path) {
-				this.bodyText = replaceSection(this.bodyText, heading, content);
-			}
-		} finally {
-			done();
-		}
+	private async saveSection(path: string, heading: string, content: string): Promise<void> {
+		await tryFileOp(async () => {
+			// The cached body first, and synchronously: body-only writes never
+			// produce a store notification, so nothing else refreshes it before
+			// the next renderWorkspace. A late flush for a previous session must
+			// not touch the body of the one now on screen.
+			if (this.bodyPath === path) this.bodyText = replaceSection(this.bodyText, heading, content);
+			await updateNoteSection(this.view.app, path, heading, () => content);
+		}, "Couldn't save that section — check the console for details.");
 	}
 
 	private async openNote(path: string): Promise<void> {

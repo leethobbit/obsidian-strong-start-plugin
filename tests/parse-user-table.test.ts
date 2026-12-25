@@ -4,7 +4,9 @@ import {
 	parseWeightedLines,
 	renderTableBody,
 	renderWeightedLines,
+	replaceTableRows,
 } from "../src/tables/parse-user-table";
+import { createRng } from "../src/lib/rng";
 import type { TableRow } from "../src/tables/types";
 
 describe("parseUserTableBody — die-range markdown table", () => {
@@ -168,5 +170,177 @@ describe("parseWeightedLines / renderWeightedLines", () => {
 	it("round-trips through renderWeightedLines for bullet-representable rows", () => {
 		const rows: TableRow[] = [{ text: "one" }, { text: "two", weight: 5 }];
 		expect(parseWeightedLines(renderWeightedLines(rows))).toEqual(rows);
+	});
+});
+
+describe("replaceTableRows", () => {
+	const edit = (body: string, change: (lines: string[]) => string[]) =>
+		replaceTableRows(body, parseWeightedLines(change(renderWeightedLines(parseUserTableBody(body)).split("\n")).join("\n")));
+
+	const BULLETS = [
+		"# Rumors",
+		"",
+		"Heard at the *Bent Oar*. Roll when they buy a round.",
+		"",
+		"* 2x The mill is haunted",
+		"    only at night",
+		"- The reeve owes money",
+		"- A wolf wears a collar",
+		"",
+		"## Used already",
+		"The bridge one. ![[map.png]]",
+	].join("\n");
+
+	const DICE = [
+		"# Encounters",
+		"",
+		"Forest road, by day.",
+		"",
+		"| d6 | Encounter | Where |",
+		"|:--|---|---|",
+		"| 1-3 | Wolves | Ford |",
+		"| 4–5 | Bandits | Bridge |",
+		"| 6 | [[Hag\\|The hag]] | Hollow |",
+		"",
+		"- Not an entry: reroll repeats.",
+	].join("\n");
+
+	it("returns the same text when nothing was edited", () => {
+		for (const body of [BULLETS, DICE, "", "Just prose.", BULLETS.replace(/\n/g, "\r\n")]) {
+			expect(edit(body, (lines) => lines)).toBe(body);
+		}
+	});
+
+	it("changes only the edited bullet", () => {
+		expect(edit(BULLETS, (l) => [l[0], "The reeve is dead", l[2]])).toBe(
+			BULLETS.replace("- The reeve owes money", "- The reeve is dead")
+		);
+	});
+
+	it("adds and removes bullets in place, keeping the prose around them", () => {
+		expect(edit(BULLETS, (l) => [...l, "3x Fog"])).toBe(
+			BULLETS.replace("- A wolf wears a collar", "- A wolf wears a collar\n- 3x Fog")
+		);
+		expect(edit(BULLETS, (l) => [l[0], l[2]])).toBe(BULLETS.replace("- The reeve owes money\n", ""));
+		expect(edit(BULLETS, (l) => ["First", ...l])).toBe(BULLETS.replace("* 2x The mill", "- First\n* 2x The mill"));
+	});
+
+	it("keeps a die table a die table, with its extra columns", () => {
+		expect(edit(DICE, (l) => [l[0], l[1].replace("Bandits", "Toll-takers"), l[2]])).toBe(
+			DICE.replace("| 4–5 | Bandits | Bridge |", "| 4–5 | Toll-takers | Bridge |")
+		);
+	});
+
+	it("renumbers a die table when a weight changes or a row comes or goes", () => {
+		const added = edit(DICE, (l) => [l[0], "2x Rain", ...l.slice(1)]) ?? "";
+		expect(added).toContain("| 1-3 | Wolves | Ford |\n| 4-5 | Rain |\n| 6-7 | Bandits | Bridge |\n| 8 | [[Hag\\|The hag]] | Hollow |");
+		expect(parseUserTableBody(added).map((r) => r.weight)).toEqual([3, 2, 2, 1]);
+		expect(added).toContain("- Not an entry: reroll repeats.");
+	});
+
+	it("reads and writes a pipe inside a cell", () => {
+		expect(parseUserTableBody(DICE)[2].text).toBe("[[Hag|The hag]] — Hollow");
+		const linked = edit(DICE, (l) => [l[0].replace("Wolves", "[[Wolf|Wolves]]"), l[1], l[2]]) ?? "";
+		expect(linked).toContain("| 1-3 | [[Wolf\\|Wolves]] | Ford |");
+		expect(parseUserTableBody(linked)[0].text).toBe("[[Wolf|Wolves]] — Ford");
+	});
+
+	it("refuses a disabled row in a die table, which has no way to say it", () => {
+		expect(edit(DICE, (l) => [l[0].replace("3x", "0x"), l[1], l[2]])).toBeNull();
+	});
+
+	const HOARD = [
+		"| d6 | Loot |",
+		"|----|------|",
+		"| 1 | 3x healing potions |",
+		"| 2 | 10 x 10 ft rug |",
+		"| 3 | A cursed ring |",
+		"| 4 | |",
+		"| 5 | |",
+		"| 6 | The crown |",
+	].join("\n");
+
+	it("keeps blank rows and cells that look like a weight", () => {
+		expect(edit(HOARD, (l) => l)).toBe(HOARD);
+		expect(edit(HOARD, (l) => l.map((line) => line.replace("crown", "tiara")))).toBe(HOARD.replace("crown", "tiara"));
+		expect(edit(HOARD, (l) => l.map((line) => line.replace("healing", "mana")))).toBe(HOARD.replace("healing", "mana"));
+	});
+
+	it("counts blank rows when it renumbers", () => {
+		const added = edit(HOARD, (l) => [l[0], "2x Rope", ...l.slice(1)]) ?? "";
+		expect(added.split("\n").slice(2)).toEqual([
+			"| 1 | 3x healing potions |",
+			"| 2-3 | Rope |",
+			"| 4 | 10 x 10 ft rug |",
+			"| 5 | A cursed ring |",
+			"| 6 | |",
+			"| 7 | |",
+			"| 8 | The crown |",
+		]);
+		expect(edit(HOARD, (l) => l.slice(0, 3))).toBe(HOARD.replace("\n| 6 | The crown |", ""));
+	});
+
+	it("leaves the numbers of existing rows alone in a table with gaps", () => {
+		const omens = ["| 2d6 | Omen |", "|--|--|", "| 2 | Comet |", "| 3-6 | Crows |", "| 7 | Nothing |", "| 12 | Eclipse |"].join("\n");
+		expect(edit(omens, (l) => [...l, "Fog"])).toBe(`${omens}\n| 13 | Fog |`);
+		expect(edit(omens, (l) => [...l.slice(0, 3), "2x Fog", l[3]])).toBe(omens.replace("| 12 |", "| 8-9 | Fog |\n| 12 |"));
+		expect(edit(omens, (l) => l.filter((line) => !line.includes("Crows")))).toBe(omens.replace("| 3-6 | Crows |\n", ""));
+	});
+
+	it("keeps text in its own column, and empty cells empty", () => {
+		const npcs = [
+			"| d4 | Who | Notes | Seen |",
+			"|--|--|--|--|",
+			"| 1 | Ann — the smith | owes 5 gp | |",
+			"| 2 | Bo | | inn |",
+			"| 3 | | nobody | |",
+			"| 4 | | | |",
+		].join("\n");
+		expect(parseUserTableBody(npcs).map((r) => r.text)).toEqual(["Ann — the smith — owes 5 gp", "Bo —  — inn", "— nobody", ""]);
+		expect(edit(npcs, (l) => l.map((line) => line.replace("5 gp", "6 gp")))).toBe(npcs.replace("5 gp", "6 gp"));
+		expect(edit(npcs, (l) => l.map((line) => line.replace("Bo", "Bob")))).toBe(npcs.replace("Bo", "Bob"));
+		expect(edit(npcs, (l) => l.map((line) => line.replace("nobody", "somebody")))).toBe(npcs.replace("nobody", "somebody"));
+		expect(edit(npcs, (l) => ["Cy — the cook", ...l])).toContain("| 1 | Cy | the cook |\n| 2 | Ann — the smith | owes 5 gp | |");
+	});
+
+	it("keeps a bullet that starts like a weight, once it is written that way", () => {
+		const out = edit("- one\n- two", (l) => [l[0], "1x 3x healing potions"]) ?? "";
+		expect(out).toBe("- one\n- 1x 3x healing potions");
+		expect(parseUserTableBody(out)[1]).toEqual({ text: "3x healing potions", weight: 1 });
+	});
+
+	it("appends a list to a note that has no rows yet", () => {
+		expect(edit("# Weather\n\nBy season.\n", () => ["Rain", "2x Sun"])).toBe("# Weather\n\nBy season.\n\n- Rain\n- 2x Sun\n");
+	});
+
+	it("holds for random tables and random edits: rows land as typed, other lines stay", () => {
+		const rng = createRng(44);
+		const pick = <T>(items: readonly T[]): T => items[Math.floor(rng() * items.length)];
+		for (let run = 0; run < 1500; run++) {
+			const dice = rng() < 0.5;
+			let at = 1;
+			const lines = ["intro", ""];
+			if (dice) lines.push("| d | Text | Note |", "|---|---|---|");
+			for (let i = 0; i < 6; i++) {
+				if (!dice && rng() < 0.3) lines.push(pick(["prose", "", "  - nested", "## Heading"]));
+				const weight = 1 + Math.floor(rng() * 3);
+				lines.push(dice ? `| ${at}-${at + weight - 1} | t${i} | n${i} |` : `${pick(["-", "*"])} ${weight}x t${i}`);
+				at += weight;
+			}
+			lines.push("", "outro");
+			const body = lines.join("\n");
+			const rows = parseUserTableBody(body);
+			const edited = rows.flatMap((row) => {
+				const roll = rng();
+				if (roll < 0.2) return [];
+				if (roll < 0.4) return [row, { text: `new${run}`, weight: 2 }];
+				return roll < 0.6 ? [{ ...row, text: `${row.text}!` }] : [row];
+			});
+			if (edited.length === 0) continue;
+			const out = replaceTableRows(body, edited) ?? "";
+			expect(parseUserTableBody(out).map((r) => ({ ...r, weight: r.weight ?? 1 }))).toEqual(edited);
+			const prose = (text: string) => text.split("\n").filter((l) => !/^([-*] |\| \d)/.test(l));
+			expect(prose(out)).toEqual(prose(body));
+		}
 	});
 });

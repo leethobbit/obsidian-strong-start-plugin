@@ -1,6 +1,8 @@
 import { Component, MarkdownRenderer, Notice, setIcon, TFile } from "obsidian";
 import { renderEmptyState, renderEmptyStateAction, renderCollapsibleSection, RenderScopes, SectionState } from "../panel-kit";
-import { replaceSection, sectionContent } from "../../lib/sections";
+import { updateNoteSection } from "../../lib/note-sections";
+import { PendingWrites } from "../../lib/pending-writes";
+import { sectionContent } from "../../lib/sections";
 import { parseTaskBulletSection, renderTaskBulletRows, type TaskRow } from "../../sessions/bullet-list";
 import { toSessionFm, writeSessionFm } from "../../sessions/session-schema";
 import { deriveRunTallies } from "../../sessions/run-derive";
@@ -97,7 +99,7 @@ export class RunPanel {
 
 	/** Pending debounced writers (the Notes scratchpad). FLUSHED, never
 	 * dropped — see `flushDebouncers` and prep-panel's identical contract. */
-	private debouncers: Array<{ cancel(): void; run(): unknown }> = [];
+	private readonly pending = new PendingWrites();
 
 	private readonly glancePane: GlancePane;
 
@@ -233,22 +235,10 @@ export class RunPanel {
 
 		// Land pending pinned writes BEFORE the body re-read — otherwise the
 		// rebuilt Notes textarea re-seeds from a disk body older than what
-		// was just typed (the flush is awaitable, so this closes the window
-		// prep's fire-and-forget flush leaves open).
-		await this.flushDebouncers();
-		await this.ensureBody(session.path, true);
+		// was just typed.
+		await this.pending.readSettled(() => this.ensureBody(session.path, true));
 		if (this.session?.path !== session.path) return; // switched again mid-await
 		preserveFocus(this.containerEl, () => this.fullRebuild());
-	}
-
-	/** Run every pending debounced writer and await the writes. Each write is
-	 * pinned to the note it was typed against and diff-guarded, so a late
-	 * flush after a session switch is a safe no-op (prep-panel's contract). */
-	private async flushDebouncers(): Promise<void> {
-		const settled = this.debouncers.map((debouncer) => debouncer.run());
-		this.debouncers = [];
-		const pending = settled.filter((result): result is Promise<unknown> => result instanceof Promise);
-		if (pending.length > 0) await Promise.allSettled(pending);
 	}
 
 	/** Render-time listener registration — routes to the current full
@@ -344,9 +334,8 @@ export class RunPanel {
 		for (const handle of this.diceToastHandles) this.containerEl.win.clearTimeout(handle);
 		this.diceToastHandles.clear();
 		// Teardown safety net (view close, empty states): fire-and-forget
-		// flush. Rebuilds go through `flushDebouncers` first, which awaits.
-		for (const debouncer of this.debouncers) void debouncer.run();
-		this.debouncers = [];
+		// flush. Rebuilds go through `readSettled` first, which awaits.
+		this.pending.release();
 		this.glancePane.dispose();
 		for (const component of this.sceneMdBucket) this.view.removeChild(component);
 		this.sceneMdBucket.length = 0;
@@ -679,21 +668,13 @@ export class RunPanel {
 		row.done = !row.done;
 		this.renderScenes();
 
-		const file = this.view.app.vault.getFileByPath(session.path);
-		if (!(file instanceof TFile)) return;
 		const rendered = renderTaskBulletRows(this.sceneRows);
-
-		const done = beginSelfWrite(file.path);
-		try {
-			await tryFileOp(async () => {
-				await this.view.app.vault.process(file, (body) => {
-					if (sectionContent(body, "Scenes") === rendered) return body;
-					return replaceSection(body, "Scenes", rendered);
-				});
-			}, "Couldn't save that scene — check the console for details.");
-		} finally {
-			done();
-		}
+		await this.pending.track(
+			tryFileOp(
+				() => updateNoteSection(this.view.app, session.path, "Scenes", () => rendered),
+				"Couldn't save that scene — check the console for details."
+			)
+		);
 	}
 
 	// ---- Secrets (tap-to-peek, mark revealed, transient undo) ------------------
@@ -973,9 +954,9 @@ export class RunPanel {
 		const plugin = this.view.plugin;
 		return {
 			registerDomEvent: (el, type, cb) => this.reg(el, type, cb),
-			registerDebounce: (debouncer) => this.debouncers.push(debouncer),
-			appendLog: (path, text) => this.appendLog(path, text),
-			writeSectionAt: (path, heading, content) => this.writeSectionAt(path, heading, content),
+			registerDebounce: (debouncer) => this.pending.add(debouncer),
+			appendLog: (path, text) => this.pending.track(this.appendLog(path, text)),
+			writeSectionAt: (path, heading, content) => this.pending.track(this.writeSectionAt(path, heading, content)),
 			paneState: () => ({ open: plugin.ui.runBottomOpen ?? false, tab: plugin.ui.runBottomTab ?? "log" }),
 			setPaneState: (next) => {
 				if (next.open !== undefined) plugin.ui.runBottomOpen = next.open;
@@ -988,50 +969,30 @@ export class RunPanel {
 	/** Returns false when the write failed (the pane rolls its optimistic
 	 * history row back) — `tryFileOp` has already surfaced the Notice. */
 	private async appendLog(path: string, text: string): Promise<boolean> {
-		const file = this.view.app.vault.getFileByPath(path);
-		if (!(file instanceof TFile)) return false;
-
 		const line = `- ${formatClockTime(new Date())} ${text}`;
-		const done = beginSelfWrite(file.path);
-		try {
-			const ok = await tryFileOp(async () => {
-				await this.view.app.vault.process(file, (body) => {
-					const existing = sectionContent(body, "Log");
-					const next = existing.length > 0 ? `${existing}\n${line}` : line;
-					const updated = replaceSection(body, "Log", next);
-					// Keep the cached body in step — the self-write soft path
-					// never re-reads it (same sync prep-panel does).
-					if (this.bodyPath === path) this.bodyText = updated;
-					return updated;
-				});
-			}, "Couldn't save that log entry — check the console for details.");
-			return ok !== null;
-		} finally {
-			done();
-		}
+		const saved = await tryFileOp(
+			() =>
+				updateNoteSection(this.view.app, path, "Log", (existing) =>
+					existing.length > 0 ? `${existing}\n${line}` : line
+				),
+			"Couldn't save that log entry — check the console for details."
+		);
+		this.adoptBody(path, saved);
+		return saved !== null;
+	}
+
+	/** Keep the cached body in step with this panel's own writes — the self-
+	 * write soft path never re-reads it. */
+	private adoptBody(path: string, body: string | null): void {
+		if (body !== null && this.bodyPath === path) this.bodyText = body;
 	}
 
 	private async writeSectionAt(path: string, heading: string, content: string): Promise<void> {
-		const file = this.view.app.vault.getFileByPath(path);
-		if (!(file instanceof TFile)) return;
-
-		const done = beginSelfWrite(file.path);
-		try {
-			await tryFileOp(async () => {
-				await this.view.app.vault.process(file, (body) => {
-					// Section-level diff guard: skip the write entirely if
-					// nothing actually changed, preventing write loops.
-					if (sectionContent(body, heading) === content.replace(/\s+$/, "")) return body;
-					const updated = replaceSection(body, heading, content);
-					// Keep the cached body in step — the self-write soft path
-					// never re-reads it (same sync prep-panel does).
-					if (this.bodyPath === path) this.bodyText = updated;
-					return updated;
-				});
-			}, "Couldn't save that section — check the console for details.");
-		} finally {
-			done();
-		}
+		const saved = await tryFileOp(
+			() => updateNoteSection(this.view.app, path, heading, () => content),
+			"Couldn't save that section — check the console for details."
+		);
+		this.adoptBody(path, saved);
 	}
 
 	// ---- End session ------------------------------------------------------
@@ -1058,7 +1019,7 @@ export class RunPanel {
 		try {
 			const result = await tryFileOp(async () => {
 				if (recapText.length > 0) {
-					await this.view.app.vault.process(file, (body) => replaceSection(body, "Recap", recapText));
+					await updateNoteSection(this.view.app, file.path, "Recap", () => recapText);
 				}
 				// Stars & wishes land in their OWN section, not the recap — the
 				// player-recap export shares `## Recap` verbatim, and table
@@ -1070,7 +1031,7 @@ export class RunPanel {
 					]
 						.filter((line): line is string => line !== null)
 						.join("\n\n");
-					await this.view.app.vault.process(file, (body) => replaceSection(body, "Stars and wishes", feedback));
+					await updateNoteSection(this.view.app, file.path, "Stars and wishes", () => feedback);
 				}
 				await writeLazyFrontmatter(
 					this.view.app,

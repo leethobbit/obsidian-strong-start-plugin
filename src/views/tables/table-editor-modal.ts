@@ -3,11 +3,18 @@ import { FormModal } from "../../lib/form-modal";
 import { textField } from "../../lib/form-fields";
 import { tryFileOp } from "../../lib/notify";
 import { writeLazyFrontmatter } from "../../lib/frontmatter";
-import { replaceBody } from "../../lib/body-split";
+import { replaceBody, stripFrontmatter } from "../../lib/body-split";
 import { toSafeFilename } from "../../lib/slug";
 import { buildRegistry } from "../../tables/registry";
 import { rollTable } from "../../tables/roll";
-import { parseWeightedLines, renderTableBody, renderWeightedLines } from "../../tables/parse-user-table";
+import {
+	parseUserTableBody,
+	parseWeightedLines,
+	renderTableBody,
+	renderWeightedLines,
+	replaceTableRows,
+	sameRows,
+} from "../../tables/parse-user-table";
 import { writeTableFm } from "../../tables/table-schema";
 import type { RollTable, TableRow } from "../../tables/types";
 import type LazyCampaignPlugin from "../../../main";
@@ -31,12 +38,13 @@ export interface TableEditorTarget {
  * name + one big textarea, a live "dN · N entries" footer, and an in-memory
  * preview roll. Creates `<campaignRoot>/Tables/<Name>.md` (tables are
  * vault-global, not per-campaign — AGENTS.md) with a `lazyCampaign: {type:
- * table}` note; editing an existing one replaces its body in place via
- * `vault.process`, preserving frontmatter.
+ * table}` note; editing an existing one changes only the lines its entries
+ * live on (`replaceTableRows`) — the rest of the note is the GM's.
  */
 export class TableEditorModal extends FormModal {
 	private name: string;
 	private draft: string;
+	private staleConfirmed = false;
 	private footerEl!: HTMLElement;
 	private previewMount!: HTMLElement;
 
@@ -171,12 +179,30 @@ export class TableEditorModal extends FormModal {
 		return file;
 	}
 
-	private async saveExisting(existing: TableEditorTarget, rows: TableRow[]): Promise<true> {
+	/** Returns false when nothing was written (the Notice says why). */
+	private async saveExisting(existing: TableEditorTarget, rows: TableRow[]): Promise<boolean> {
 		const file = this.app.vault.getFileByPath(existing.path);
 		if (!(file instanceof TFile)) {
 			throw new Error(`Table note not found: ${existing.path}`);
 		}
-		await this.app.vault.process(file, (raw) => replaceBody(raw, renderTableBody(existing.name, rows)));
-		return true;
+		let refusal: string | null = null;
+		await this.app.vault.process(file, (raw) => {
+			const body = stripFrontmatter(raw);
+			// The entries changed since the editor opened (sync, split-pane
+			// edit) — one warning, then the next Save wins deliberately.
+			if (!this.staleConfirmed && !sameRows(parseUserTableBody(body), existing.rows)) {
+				this.staleConfirmed = true;
+				refusal = "This table changed on disk while you were editing — saving again will overwrite its entries.";
+				return raw;
+			}
+			const next = replaceTableRows(body, rows);
+			if (next === null) {
+				refusal = "This table uses die ranges, so an entry can't have weight 0. Remove the entry instead.";
+				return raw;
+			}
+			return replaceBody(raw, next);
+		});
+		if (refusal !== null) new Notice(refusal);
+		return refusal === null;
 	}
 }

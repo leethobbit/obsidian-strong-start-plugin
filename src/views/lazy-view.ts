@@ -170,10 +170,11 @@ export class LazyCampaignView extends ItemView {
 	/** Called by the plugin after `refreshRegistry()` rebuilds the table
 	 * registry off a `TableStore` invalidation (M5) — an out-of-band
 	 * re-render for the one panel whose data lives outside the campaign
-	 * store's own notifications. Every other panel already re-renders off
-	 * that store's `subscribe` callback. */
+	 * store's own notifications. Passes an empty change set, not `undefined`:
+	 * that would mean "fresh mount" and rebuild an editor under the GM's
+	 * fingers, where a change set waits until they stop typing. */
 	notifyTablesChanged(): void {
-		this.renderActivePanel();
+		this.renderActivePanel(new Set());
 	}
 
 	/** Single funnel for every "no campaign yet" empty-state CTA outside

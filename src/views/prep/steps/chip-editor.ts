@@ -90,14 +90,19 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 	function commitAdd(value: string): void {
 		const trimmed = value.trim();
 		if (trimmed.length === 0) return;
-		links = addLink(links, trimmed);
 		input.value = "";
-		commit();
+		commit((current) => addLink(current, trimmed));
 		renderChips();
 	}
 
-	function commit(): void {
-		void ctx.patchFrontmatter((fm) => ({ ...fm, [options.fmKey]: links })).then(() => ctx.requestSoftRefresh());
+	/** Every edit is saved as a change to the note's current list, never as
+	 * this editor's copy of it — the copy can be older than the note (a chip
+	 * added from the generators, a rebuild racing "Create note"). */
+	function commit(change: (current: readonly string[]) => string[]): void {
+		links = change(links);
+		void ctx
+			.patchFrontmatter((fm) => ({ ...fm, [options.fmKey]: change(fm[options.fmKey]) }))
+			.then(() => ctx.requestSoftRefresh());
 	}
 
 	function renderChips(): void {
@@ -144,8 +149,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 			});
 			setIcon(removeBtn, "x");
 			ctx.registerDomEvent(removeBtn, "click", () => {
-				links = removeLink(links, raw);
-				commit();
+				commit((current) => removeLink(current, raw));
 				renderChips();
 			});
 		});
@@ -155,9 +159,10 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		if (!options.createNote) return;
 		const created = await options.createNote(plainValue);
 		if (!created) return;
-		links = convertToWikilink(links, plainValue, created.file.basename);
-		commit();
-		renderChips();
+		commit((current) => convertToWikilink(current, plainValue, created.file.basename));
+		// Creating the note may have rebuilt the board while we waited, leaving
+		// this editor's own DOM detached.
+		ctx.requestRerender();
 	}
 
 	renderChips();

@@ -10,6 +10,78 @@
 	flex-shrink: 0;
 }
 
+/* ---- Flat buttons --------------------------------------------------------
+   Obsidian styles every `button:not(.clickable-icon)` (0-1-1), which outranks
+   a lone plugin class (0-1-0): color, background and shadow set on the class
+   are ignored, and the height, centering and nowrap it never resets make long
+   labels run over their neighbors. So restyle through the variables that rule
+   reads — it keeps the app's focus ring — and reset the rest here.
+   Stays above the component rules, which set their own size on top of this. */
+
+.strong-start-rail-button,
+.strong-start-header-menu,
+.strong-start-step-circle,
+.strong-start-icon-button,
+.strong-start-secret-sync-button,
+.strong-start-secret-retired-toggle,
+.strong-start-inspire-pill,
+.strong-start-secrets-chip,
+.strong-start-tables-row,
+.strong-start-tables-row-name,
+.strong-start-tables-subtab,
+.strong-start-collapsible-header,
+.strong-start-run-icon-button,
+.strong-start-run-scene-toggle,
+.strong-start-run-scene-expand,
+.strong-start-run-secret-hide,
+.strong-start-fronts-pip,
+.strong-start-session-zero-check,
+.strong-start-hint-row-close,
+.strong-start-world-quest-toggle,
+.strong-start-bottombar-tab,
+.strong-start-phone-back-button {
+	--text-color: var(--text-muted);
+	--interactive-normal: transparent;
+	--interactive-hover: var(--background-modifier-hover);
+	--input-shadow: none;
+	--input-shadow-hover: none;
+	height: auto;
+}
+
+/* Text rows: wrap from the start edge instead of centering on one line. */
+.strong-start-rail-button,
+.strong-start-collapsible-header,
+.strong-start-run-scene-toggle,
+.strong-start-tables-row,
+.strong-start-tables-row-name {
+	justify-content: flex-start;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	text-align: start;
+	white-space: normal;
+}
+
+.strong-start-run-scene-toggle,
+.strong-start-tables-row,
+.strong-start-tables-row-name {
+	--text-color: var(--text-normal);
+}
+
+.strong-start-tables-row-shadowed,
+.strong-start-hint-row-close {
+	--text-color: var(--text-faint);
+}
+
+.strong-start-inspire-pill,
+.strong-start-secrets-chip {
+	--interactive-normal: var(--background-secondary);
+}
+
+.strong-start-fronts-pip {
+	--interactive-normal: var(--background-modifier-border);
+	--interactive-hover: var(--text-faint);
+}
+
 /* ---- View shell -------------------------------------------------------- */
 
 .strong-start-view {
@@ -231,7 +303,7 @@
 	width: var(--size-4-2);
 	height: var(--size-4-2);
 	background-color: var(--background-modifier-border);
-	border-radius: var(--radius-full);
+	border-radius: 50%;
 }
 
 .strong-start-progress-dot.is-done {
@@ -537,6 +609,10 @@
 	flex: 1 1 auto;
 }
 
+.strong-start-secret-add-row {
+	display: flex;
+}
+
 .strong-start-secret-hourglass {
 	display: flex;
 	flex: 0 0 auto;
@@ -744,30 +820,15 @@
 	margin-top: 0;
 }
 
-/* Row selectors are scoped under the list because Obsidian's own
-   `button:not(.clickable-icon)` (0-1-1) outranks a lone class (0-1-0) — unscoped,
-   the rows render as the app's centered nowrap pills and long names clip. */
-.strong-start-tables-list .strong-start-tables-row {
+.strong-start-tables-row {
 	flex: 0 0 auto;
-	justify-content: flex-start; /* the app's button rule is a centering flexbox */
-	height: auto;
 	padding: var(--size-4-1) var(--size-4-2);
-	overflow-wrap: anywhere;
-	text-align: left;
-	white-space: normal;
-	color: var(--text-normal);
-	background: transparent;
 	border: none;
 	border-radius: var(--radius-m);
-	box-shadow: none;
 	cursor: var(--cursor-link);
 }
 
-.strong-start-tables-list .strong-start-tables-row:hover {
-	background-color: var(--background-modifier-hover);
-}
-
-.strong-start-tables-list .strong-start-tables-row.is-active {
+.strong-start-tables-row.is-active {
 	background-color: var(--background-modifier-active-hover);
 }
 
@@ -823,10 +884,9 @@
 
 /* ---- Tables panel: shadowed core rows ("hidden — replaced by your table") --- */
 
-.strong-start-tables-list .strong-start-tables-row-shadowed {
+.strong-start-tables-row-shadowed {
 	display: flex;
 	flex-wrap: wrap;
-	color: var(--text-faint);
 }
 
 .strong-start-tables-shadowed-label {
@@ -886,20 +946,10 @@
 	background-color: var(--background-modifier-active-hover);
 }
 
-/* Scoped for the same specificity reason as .strong-start-tables-row above. */
-.strong-start-tables-user-row .strong-start-tables-row-name {
+.strong-start-tables-row-name {
 	flex: 1 1 auto;
-	justify-content: flex-start; /* the app's button rule is a centering flexbox */
-	height: auto;
-	min-width: 0;
 	padding: 0;
-	overflow-wrap: anywhere;
-	text-align: left;
-	white-space: normal;
-	color: var(--text-normal);
-	background: transparent;
 	border: none;
-	box-shadow: none;
 	cursor: var(--cursor-link);
 }
 
@@ -967,6 +1017,7 @@
 .strong-start-tables-subtabs {
 	display: flex;
 	flex: 0 0 auto;
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
 	margin-bottom: var(--size-4-1);
 	border-bottom: 1px solid var(--background-modifier-border);
@@ -1026,7 +1077,7 @@
 
 .strong-start-generator-card-label {
 	flex: 1 1 auto;
-	font-weight: var(--font-weight-medium);
+	font-weight: var(--font-medium);
 }
 
 .strong-start-generator-card-result h4 {
@@ -1401,9 +1452,12 @@
 	gap: var(--size-4-2);
 }
 
-/* Container on the shell, not the board — see the prep-board comment. */
+/* Container on the shell, not the board — see the prep-board comment. The
+   closed 5e drawer is parked just past the right edge: clip it, or the whole
+   board scrolls sideways by its width. */
 .strong-start-run-shell {
 	container-type: inline-size;
+	overflow-x: clip;
 }
 
 .strong-start-run-board {
@@ -1511,13 +1565,14 @@
 	gap: var(--size-4-2);
 	min-height: 44px;
 	padding: var(--size-4-1) var(--size-4-2);
-	color: var(--text-normal);
-	text-align: left;
-	background-color: transparent;
+	font-size: inherit; /* a button's own size ignores run mode's text size */
 	border: none;
 	border-radius: var(--radius-m);
-	box-shadow: none;
 	cursor: var(--cursor-link);
+}
+
+.strong-start-run-scene-text {
+	min-width: 0;
 }
 
 /* Keep the scene text clear of the overlaid chevron. `has-detail` is set by
@@ -1979,7 +2034,7 @@
 	padding: 0;
 	background-color: var(--background-modifier-border);
 	border: none;
-	border-radius: var(--radius-full);
+	border-radius: 50%;
 	box-shadow: none;
 	cursor: var(--cursor-link);
 }
@@ -2293,8 +2348,8 @@
 	flex: 0 0 auto;
 	align-items: center;
 	justify-content: center;
-	width: var(--size-4-7);
-	min-height: var(--size-4-7);
+	width: 28px;
+	min-height: 28px;
 	padding: 0;
 }
 
@@ -2356,7 +2411,7 @@
 
 .strong-start-dnd5e-dc-value {
 	font-weight: var(--font-semibold);
-	font-size: var(--font-ui-larger);
+	font-size: var(--font-ui-large);
 }
 
 .strong-start-dnd5e-dc-name {
@@ -2408,12 +2463,17 @@
 	background-color: var(--background-primary);
 	border-left: 1px solid var(--background-modifier-border);
 	box-shadow: var(--shadow-l);
+	/* Hidden, not just off-screen: its controls must leave the tab order. The
+	   delay lets it slide out first. */
+	visibility: hidden;
 	transform: translateX(100%);
-	transition: transform 200ms ease;
+	transition: transform 200ms ease, visibility 0s linear 200ms;
 }
 
 .strong-start-run-dnd5e-drawer.is-open {
+	visibility: visible;
 	transform: translateX(0);
+	transition-delay: 0s;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2818,10 +2878,14 @@ body.is-phone .strong-start-chip .strong-start-chip-edit {
 	min-height: 40px;
 }
 
-/* ---- End-session stars & wishes (M16) ------------------------------------------ */
+/* ---- End-session recap, stars & wishes (M16) ----------------------------------- */
+
+.strong-start-end-session-textarea {
+	width: 100%;
+	resize: vertical;
+}
 
 .strong-start-end-session-feedback {
-	width: 100%;
 	margin-top: var(--size-4-2);
 }
 

@@ -8,7 +8,8 @@
 import { normalizePath, TFile, type App } from "obsidian";
 import { addLink } from "../sessions/link-list";
 import { parseBulletSection, renderBulletRows } from "../sessions/bullet-list";
-import { replaceSection, sectionContent } from "../lib/sections";
+import { updateNoteSection } from "../lib/note-sections";
+import { replaceSection } from "../lib/sections";
 import { mutateLazyFrontmatter } from "../lib/frontmatter";
 import { beginSelfWrite } from "../lib/self-write";
 import { toSafeFilename } from "../lib/slug";
@@ -60,19 +61,14 @@ export async function appendSessionBullet(app: App, session: SessionModel, headi
 	if (!(file instanceof TFile)) throw new Error("Session note not found.");
 
 	let appended = true;
-	const done = beginSelfWrite(file.path);
-	try {
-		await app.vault.process(file, (raw) => {
-			const parsed = parseBulletSection(sectionContent(raw, heading));
-			if (parsed.malformed) {
-				appended = false;
-				return raw;
-			}
-			return replaceSection(raw, heading, renderBulletRows([...parsed.rows, text]));
-		});
-	} finally {
-		done();
-	}
+	await updateNoteSection(app, file.path, heading, (current) => {
+		const parsed = parseBulletSection(current);
+		if (parsed.malformed) {
+			appended = false;
+			return null;
+		}
+		return renderBulletRows([...parsed.rows, text]);
+	});
 	return appended;
 }
 

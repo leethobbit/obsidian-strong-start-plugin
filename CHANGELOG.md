@@ -9,22 +9,38 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ### Fixed
 
-- Prep board: prose typed into a section editor (Scenes, Strong start, Rewards) no longer vanishes from the board — and could previously be erased from the note — after switching steps and back; the panel's cached body now stays in step with its own writes.
-- Dashboard: tapping a grim-portent pip now toggles it against the campaign note's current content instead of a cached copy, so a front or portent added on the Foundation tab (or by hand) is never silently deleted by the tap; the tapped pip is also re-located by name, not position.
+**Lost or misplaced notes**
+
+- Prep board: text you type is saved before the board refreshes. Previously, when another campaign note changed while you were typing (a sync, a split pane, a table edit), text could disappear from the board and then be erased from the note by your next keystrokes.
+- "Prep session N", the Prep dropdown's "New session…" and the New session command now always open the session they just created. Previously the board could open the session before it, so prep went into the wrong note.
+- Table editor: saving a table replaces only its rows. Prose, headings and other tables in a hand-written table note used to be deleted, even if you changed nothing. Die tables stay die tables, with their columns, blank rows and gaps in the numbering. If the note changed on disk while the editor was open, you are now warned before saving over it.
+- Foundation: editing a front changes only the line you edited. Text the plugin doesn't recognize in the Fronts section (an introduction, a table, a second `**Doom:**` line) stays where it is, and an edit made on another device is no longer overwritten. If a save fails, what you typed stays in the field and is saved with your next edit.
+- Typing a line that starts with `## ` in a text box no longer adds another copy of that section to the note on every autosave; it is saved as a `### ` heading. A code fence you leave open is closed when saved, so it can't swallow the sections after it.
+- A `## heading` inside a code fence is no longer mistaken for the start of a new section. As a last safeguard, a save that would change any other section of the note is refused with a message.
+- Session zero: a `Session zero.md` the plugin can't link to its campaign (no plugin frontmatter, or a broken link) shows its text instead of empty editors, whose first save replaced what was there.
+- NPC, location and monster chips, prep step ticks and dashboard portent pips are applied to the note as it is now, not to a remembered copy, so quick or simultaneous changes don't undo each other.
 - Editing a managed note's body outside the plugin (a split-pane hand edit, a sync client) now refreshes open panels; previously only frontmatter changes did, and a stale panel's next write could revert the hand edit.
 - Hand-written or newer-version fields under `lazyCampaign` frontmatter are preserved when the plugin writes a note — previously any field a codec didn't recognize was silently deleted on the first write.
 - A retired (archived) secret hand-edited to an empty text no longer loses its tombstone — which previously let the next carry-over resurrect it.
-- Secrets ledger and session-zero checklist actions now read the note's current state at write time instead of a possibly stale cache, so two quick actions can't undo each other.
-- Managed section edits no longer mistake a `## heading` line inside a code fence for a real section boundary, which could corrupt the fence or write log entries into it.
+- Secrets ledger actions now read the note's current state when they save, so two quick actions can't undo each other.
+- Run mode: a log entry whose save fails is rolled back and its text handed back to the input instead of showing a phantom entry.
+- Custom tables: a disabled (`0x`-weighted) row survives an editor round-trip instead of silently reverting to weight 1; table notes with a BOM or an empty frontmatter block no longer lose their frontmatter when edited through the table editor.
+- Note names strip Obsidian link-breaking characters (`# ^ [ ]`), Windows-reserved names, and trailing dots, so `[[wikilink]]` joins can't silently break.
+- Campaign wizard: double-clicking "Create campaign" no longer creates duplicate campaigns.
+- "Create starter campaign" / "Create demo campaign" refuse to run when the campaign already exists instead of building a half-duplicated folder.
+
+**Layout**
+
+- Run mode: long scenes no longer run across the Secrets column and the sidebar ([#1](https://github.com/leethobbit/obsidian-strong-start-plugin/issues/1)). The same fix removes the grey blocks behind section headers, tabs and icon buttons.
+- Run mode no longer scrolls sideways, and the closed 5e drawer can't be reached with the Tab key.
+- The recap box in End session is full width, and the level +/− buttons are no longer slivers a few pixels wide.
+
+**Other**
+
 - 5e Monster Builder: setting "Attacks per round" away from the table default and back no longer corrupts damage-per-attack at CR 1/8, 9, 16, and 17; the preview title now updates as you type the name.
 - 5e benchmark card: fractional CRs render as 1/8, 1/4, 1/2, and the "single monster may be deadly" line rounds a mixed-level party's average to a real CR instead of printing "CR 3.5".
-- Campaign wizard: double-clicking "Create campaign" no longer creates duplicate campaigns.
 - The ribbon icon and commands now land on the requested tab even when the view was restored with the workspace (deferred views).
-- Custom tables: a disabled (`0x`-weighted) row survives an editor round-trip instead of silently reverting to weight 1; table notes with a BOM or an empty frontmatter block no longer lose their frontmatter when edited through the table editor.
-- Run mode: a log entry whose save fails is rolled back and its text handed back to the input instead of showing a phantom entry; timers (session clock, dice toasts, undo window, prep timer) now run on the view's own window so they keep working in a pop-out window.
-- Note names strip Obsidian link-breaking characters (`# ^ [ ]`), Windows-reserved names, and trailing dots, so `[[wikilink]]` joins can't silently break.
-- Fronts: a hand-added second `**Doom:**` line is preserved instead of dropped on the next full render.
-- "Create starter campaign" / "Create demo campaign" refuse to run when the campaign already exists instead of building a half-duplicated folder.
+- The session clock, dice toasts, undo window and prep timer keep working in a pop-out window.
 - Long sessions no longer accumulate detached UI trees: re-rendered regions (header, prep board, run scenes/secrets, tables) release their old listeners instead of holding them until the view closes.
 - Help panel: the "Reset tips" link is now labeled "Reset tips and welcome" to match what it does.
 

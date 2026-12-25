@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { blankFront, frontFromWizardInput, parseFronts, renderFronts, toggleFrontPortent, type Front } from "../src/campaigns/fronts";
+import { createRng } from "../src/lib/rng";
+import {
+	addFront,
+	blankFront,
+	frontFromWizardInput,
+	parseFronts,
+	removeFront,
+	renameFront,
+	renderFronts,
+	setFrontLine,
+	setFrontPortent,
+	storedFrontLine,
+	toggleFrontPortent,
+	togglePortentByText,
+	type Front,
+} from "../src/campaigns/fronts";
 
 const TWO_FRONTS = [
 	"### Thieves' guild",
@@ -160,6 +175,176 @@ describe("toggleFrontPortent", () => {
 	it("no-ops when the indices don't resolve to a real checkbox", () => {
 		expect(toggleFrontPortent(TWO_FRONTS, 5, 0)).toBe(TWO_FRONTS);
 		expect(toggleFrontPortent(TWO_FRONTS, 0, 99)).toBe(TWO_FRONTS);
+	});
+});
+
+describe("editing a hand-written Fronts section", () => {
+	// Everything here that isn't a name, goal, portent or doom is text the
+	// Foundation cards don't show. No edit may touch it.
+	const HAND_WRITTEN = [
+		"The two of them hate each other. See [[War council]].",
+		"",
+		"| Front | Clock |",
+		"| --- | --- |",
+		"",
+		"### Cult",
+		"",
+		"Wake the drowned god",
+		"* [ ] Bells under the lake",
+		"    seen by [[Mirna]]",
+		"- [x] The priest is gone",
+		"> a quote about the priest",
+		"**Doom:** The tide comes in",
+		"",
+		"Loose paragraph.",
+		"",
+		"### Guild",
+		"Own the docks",
+	].join("\n");
+	const cult = { index: 0, name: "Cult" };
+	const guild = { index: 1, name: "Guild" };
+	const changedLines = (after: string | null) => {
+		const was = HAND_WRITTEN.split("\n");
+		const now = (after ?? "").split("\n");
+		return { gone: was.filter((l) => !now.includes(l)), added: now.filter((l) => !was.includes(l)) };
+	};
+
+	it("changes only the line that was edited", () => {
+		expect(changedLines(renameFront(HAND_WRITTEN, cult, "Deep cult"))).toEqual({ gone: ["### Cult"], added: ["### Deep cult"] });
+		expect(changedLines(setFrontLine(HAND_WRITTEN, cult, "goal", "Wake the drowned god", "Sleep in"))).toEqual({ gone: ["Wake the drowned god"], added: ["Sleep in"] });
+		expect(changedLines(setFrontLine(HAND_WRITTEN, cult, "doom", "The tide comes in", "Rain"))).toEqual({
+			gone: ["**Doom:** The tide comes in"],
+			added: ["**Doom:** Rain"],
+		});
+		expect(changedLines(setFrontPortent(HAND_WRITTEN, cult, 0, "Bells under the lake", "Bells at noon"))).toEqual({
+			gone: ["* [ ] Bells under the lake"],
+			added: ["* [ ] Bells at noon"],
+		});
+	});
+
+	it("adds missing parts where the parser will read them back", () => {
+		let section = setFrontLine(HAND_WRITTEN, guild, "doom", "", "Harbor falls") ?? "";
+		section = setFrontPortent(section, guild, 0, "", "A warehouse burns") ?? "";
+		section = setFrontPortent(section, guild, 1, "", "A clerk vanishes") ?? "";
+		expect(parseFronts(section)[1]).toEqual({
+			name: "Guild",
+			goal: "Own the docks",
+			portents: [
+				{ text: "A warehouse burns", done: false },
+				{ text: "A clerk vanishes", done: false },
+			],
+			doom: "Harbor falls",
+			extra: [],
+		});
+		expect(changedLines(section).gone).toEqual([]);
+	});
+
+	it("clears a field by removing its line", () => {
+		expect(changedLines(setFrontLine(HAND_WRITTEN, cult, "doom", "The tide comes in", " "))).toEqual({ gone: ["**Doom:** The tide comes in"], added: [] });
+		expect(changedLines(setFrontPortent(HAND_WRITTEN, cult, 1, "The priest is gone", ""))).toEqual({
+			gone: ["- [x] The priest is gone"],
+			added: [],
+		});
+	});
+
+	it("finds a front and a portent that moved since the card was drawn", () => {
+		const shifted = HAND_WRITTEN.replace("### Cult", "### Newcomer\n- [ ] Bells under the lake\n\n### Cult");
+		expect(parseFronts(setFrontLine(shifted, cult, "goal", "Wake the drowned god", "x") ?? "").map((f) => f.goal)).toEqual(["", "x", "Own the docks"]);
+		const portents = parseFronts(setFrontPortent(shifted, cult, 1, "Bells under the lake", "Bells") ?? "")[1].portents;
+		expect(portents.map((p) => p.text)).toEqual(["Bells", "The priest is gone"]);
+		expect(parseFronts(togglePortentByText(shifted, cult, "Bells under the lake") ?? "")[1].portents[0].done).toBe(true);
+	});
+
+	it("reports a front that is gone instead of guessing", () => {
+		const gone = { index: 0, name: "Nobody" };
+		expect(renameFront(HAND_WRITTEN, gone, "x")).toBeNull();
+		expect(setFrontLine(HAND_WRITTEN, gone, "goal", "", "x")).toBeNull();
+		expect(setFrontPortent(HAND_WRITTEN, gone, 0, "", "x")).toBeNull();
+		expect(removeFront(HAND_WRITTEN, gone)).toBeNull();
+		expect(togglePortentByText(HAND_WRITTEN, cult, "No such portent")).toBeNull();
+	});
+
+	it("adds and removes a whole front without touching the rest", () => {
+		const added = addFront(HAND_WRITTEN);
+		expect(added.startsWith(HAND_WRITTEN)).toBe(true);
+		expect(parseFronts(added).map((f) => f.name)).toEqual(["Cult", "Guild", "New front"]);
+		expect(addFront("")).toBe("### New front");
+		const removed = removeFront(HAND_WRITTEN, guild) ?? "";
+		expect(HAND_WRITTEN.startsWith(removed)).toBe(true);
+		expect(parseFronts(removed).map((f) => f.name)).toEqual(["Cult"]);
+	});
+
+	it("never takes another line for a goal or doom that was cleared", () => {
+		const note = "### Cult\nWake the god\nMirna is their patron\n- [ ] Bells\n**Doom:** Flood\n**Doom:** The moon cracks";
+		const ref = { index: 0, name: "Cult" };
+		let section = setFrontLine(note, ref, "goal", "Wake the god", "") ?? "";
+		section = setFrontLine(section, ref, "goal", "", "Drown the city") ?? "";
+		section = setFrontLine(section, ref, "doom", "Flood", "") ?? "";
+		section = setFrontLine(section, ref, "doom", "", "Fire") ?? "";
+		expect(section).toBe("### Cult\nDrown the city\nMirna is their patron\n- [ ] Bells\n**Doom:** Fire\n**Doom:** The moon cracks");
+	});
+
+	it("keeps both versions of a goal that was also changed elsewhere", () => {
+		const synced = "### Cult\nFrom the phone";
+		expect(setFrontLine(synced, cult, "goal", "Wake the god", "From the desk")).toBe("### Cult\nFrom the desk\nFrom the phone");
+		expect(setFrontLine(synced, cult, "goal", "Wake the god", "")).toBe(synced);
+	});
+
+	it("puts a cleared portent back where it was, still ticked", () => {
+		const cleared = setFrontPortent(TWO_FRONTS, { index: 0, name: "Thieves' guild" }, 1, "A councilor is caught with stolen goods", "") ?? "";
+		const back = setFrontPortent(cleared, { index: 0, name: "Thieves' guild" }, 1, "", "A councilor flees", true) ?? "";
+		expect(back).toBe(TWO_FRONTS.replace("A councilor is caught with stolen goods", "A councilor flees"));
+	});
+
+	it("never turns a goal into another kind of line", () => {
+		for (const prefix of ["### ", "- [ ] ", "* [x] ", "**Doom:** ", "- [ ] ### "]) {
+			const once = setFrontLine(HAND_WRITTEN, guild, "goal", "Own the docks", `${prefix}Own`) ?? "";
+			const twice = setFrontLine(once, guild, "goal", storedFrontLine(`${prefix}Own`), `${prefix}Own it`) ?? "";
+			expect(parseFronts(twice).map((f) => [f.name, f.goal, f.portents.length])).toEqual([
+				["Cult", "Wake the drowned god", 2],
+				["Guild", "Own it", 0],
+			]);
+			expect(twice.split("\n")).toHaveLength(HAND_WRITTEN.split("\n").length);
+		}
+	});
+
+	it("keeps every other line through random typing, clearing and pausing", () => {
+		const rng = createRng(7);
+		const pick = <T>(items: readonly T[]): T => items[Math.floor(rng() * items.length)];
+		const start = HAND_WRITTEN.replace("**Doom:** The tide comes in", "**Doom:** The tide comes in\n**Doom:** A second one");
+		const others = ["Bells under the lake", "Wake the drowned god", "The tide comes in", "The priest is gone"];
+		const kept = start.split("\n").filter((l) => !others.some((o) => l.includes(o)));
+		for (let run = 0; run < 400; run++) {
+			let section = start;
+			let goal = "Wake the drowned god";
+			let doom = "The tide comes in";
+			const rows = ["Bells under the lake", "The priest is gone", ""];
+			for (let step = 0; step < 8; step++) {
+				const text = pick(["", "", `typed ${run}-${step}`, `- [ ] typed ${run}-${step}`, "### x", "**Doom:** y"]);
+				const target = Math.floor(rng() * 5);
+				if (target === 0) {
+					section = setFrontLine(section, cult, "goal", goal, text) ?? "";
+					goal = storedFrontLine(text);
+				} else if (target === 1) {
+					section = setFrontLine(section, cult, "doom", doom, text) ?? "";
+					doom = storedFrontLine(text);
+				} else {
+					const row = target - 2;
+					const index = rows.slice(0, row).filter((r) => r.length > 0).length;
+					section = setFrontPortent(section, cult, index, rows[row], text) ?? "";
+					rows[row] = text.trim();
+				}
+				const now = section.split("\n");
+				expect(kept.filter((l) => !now.includes(l))).toEqual([]);
+				const front = parseFronts(section)[0];
+				if (goal.length > 0) expect(front.goal).toBe(goal);
+				if (doom.length > 0) expect(front.doom).toBe(doom);
+				expect(front.portents.map((p) => p.text)).toEqual(rows.filter((r) => r.length > 0));
+				expect(now.length).toBe(
+					start.split("\n").length - 4 + [goal, doom, ...rows].filter((r) => r.length > 0).length
+				);
+			}
+		}
 	});
 });
 

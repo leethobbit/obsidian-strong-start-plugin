@@ -48,9 +48,9 @@ Everything the plugin creates is a plain markdown note in your vault — campaig
 
 ## Install
 
-Not yet in the community plugin store. Until then:
+In Obsidian, open **Settings → Community plugins → Browse**, search for **Strong Start**, then install and enable it.
 
-- **BRAT**: add this repository in [BRAT](https://github.com/TfTHacker/obsidian42-brat) as a beta plugin.
+- **Beta versions**: add this repository in [BRAT](https://github.com/TfTHacker/obsidian42-brat).
 - **Manual**: copy `main.js`, `manifest.json`, and `styles.css` from a release into `<vault>/.obsidian/plugins/strong-start/`, then enable it in Community plugins.
 
 ## Data & privacy

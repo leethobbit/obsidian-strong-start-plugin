@@ -35,6 +35,7 @@ jobs:
       - name: Build
         run: |
           npm ci
+          npm test
           # Gate the release on the Obsidian API check (obsidianmd/no-unsupported-api):
           # fail before publishing if any code uses an API newer than minAppVersion.
           npm run lint

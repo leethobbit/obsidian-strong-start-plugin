@@ -26,8 +26,9 @@ export interface StepContext {
 	body: string;
 
 	/** Read-modify-write the session note's frontmatter through the codec,
-	 * wrapped in self-write marking + `tryFileOp`. `mutate` receives the
-	 * current canonical fm shape and returns the next one. */
+	 * wrapped in self-write marking + `tryFileOp`. `mutate` runs twice: on the
+	 * model on screen, then on the note as it is on disk — so derive the result
+	 * from its argument (add this link), don't return a copy held elsewhere. */
 	patchFrontmatter: (mutate: (fm: SessionFm) => SessionFm) => Promise<void>;
 
 	/** Write one managed body section through `sections.ts` + `vault.process`,

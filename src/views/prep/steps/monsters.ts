@@ -8,6 +8,7 @@ import {
 import { openMonsterBuilder } from "../../../dnd5e/monster-builder-modal";
 import { crLabel } from "../../../dnd5e/monster-build";
 import { featureEnabled } from "../../../features";
+import { addLink } from "../../../sessions/link-list";
 import { renderCollapsibleSection, SectionState } from "../../panel-kit";
 import type { StepContext } from "../step-context";
 
@@ -49,7 +50,7 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 			onSaved: async (_file, name) => {
 				// Link the fresh note into this session's monster chips — the
 				// chip array already accepts wikilinks (SCHEMA.md).
-				await ctx.patchFrontmatter((fm) => ({ ...fm, monsters: [...fm.monsters, `[[${name}]]`] }));
+				await ctx.patchFrontmatter((fm) => ({ ...fm, monsters: addLink(fm.monsters, `[[${name}]]`) }));
 				ctx.requestRerender();
 			},
 		});

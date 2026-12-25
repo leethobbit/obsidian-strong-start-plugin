@@ -50,7 +50,9 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | `src/tables/` | Dice + weighted roll engine + `{{...}}` expansion, user-table parser (pure) + table store |
 | `src/content/` | Vendored CC-BY tables/checklists + attribution |
 | `src/views/` | Host view, nav model, panels (home/, prep/, run, secrets, tables), phone shell |
-| `src/lib/sections.ts` | Managed H2 body sections: parse / replace-one / heal |
+| `src/lib/sections.ts` | Managed H2 body sections: parse / replace-one / heal. New managed heading → add it to its note kind in `NOTE_KINDS` |
+| `src/lib/note-sections.ts` | `updateNoteSection`: the only way to change a section of an existing note |
+| `src/lib/pending-writes.ts` | A panel's unsaved keystrokes and in-flight saves; `readSettled` before any re-read that reseeds editors |
 | `src/settings/` | Settings tab + typed settings model |
 | `styles.css` | All plugin CSS (`.strong-start-` prefix, Obsidian CSS variables) |
 
@@ -59,7 +61,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Task | Pattern |
 |------|---------|
 | Read/write entity state | Codec module (`*-schema.ts`) → `processFrontMatter`; never ad-hoc frontmatter edits in panels |
-| Edit note prose programmatically | `src/lib/sections.ts` via `vault.process` — one section at a time |
+| Edit note prose programmatically | `updateNoteSection` (`src/lib/note-sections.ts`) — one section at a time, computed from the content it hands you |
 | Add a rollable table | Core: new module in `src/content/` + registry entry. User-facing: table note with `lazyCampaign.type: table` |
 | Add a prep step behavior | `src/sessions/steps.ts` registry + a renderer in `src/views/prep/steps/` |
 | New dialog | Extend `src/lib/form-modal.ts`, fields from `form-fields.ts` |

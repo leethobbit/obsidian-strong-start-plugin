@@ -2,14 +2,13 @@
 // section (SCHEMA.md: one `### <Front>` per front — a goal line, `- [ ]` grim
 // portents, a doom line). `sections.ts` only knows how to replace a whole H2
 // section, so everything below the `## Fronts` heading is this module's
-// concern; it tolerates hand-edited extra prose per front (preserved
-// verbatim, appended back after the doom line on any full render) and never
-// invents formatting the GM didn't write.
+// concern.
 //
-// Toggling a single portent (`toggleFrontPortent`) deliberately does NOT go
-// through parse-then-render: it flips exactly one `[ ]`/`[x]` character in
-// place on the raw section text, so every other byte — hand-added prose,
-// spacing, a front the parser doesn't fully understand — survives untouched.
+// Editing an existing section never goes through parse-then-render: the
+// `renameFront`/`setFront*`/`addFront`/`removeFront`/`toggle*` functions change single lines
+// of the raw section text, so whatever the parser doesn't model — an intro
+// before the first front, tables, notes, spacing — survives untouched.
+// `renderFronts` is only for fronts that don't exist in a note yet.
 
 export interface FrontPortent {
 	text: string;
@@ -25,9 +24,7 @@ export interface Front {
 	/** Content of a `**Doom:** ...` line, empty string if absent. */
 	doom: string;
 	/** Any other non-blank lines in this front's block, in original order —
-	 * hand-added prose the parser doesn't have a slot for. Preserved verbatim
-	 * on render so a full re-render (add/remove/edit-name front) never drops
-	 * a GM's notes. */
+	 * hand-added prose the parser doesn't have a slot for. */
 	extra: string[];
 }
 
@@ -36,57 +33,180 @@ const TASK_BULLET_RE = /^\s*[-*]\s+\[([ xX])\]\s+(.*)$/;
 const DOOM_RE = /^\*\*Doom:\*\*\s*(.*)$/i;
 const CHECKBOX_RE = /\[([ xX])\]/;
 
+/** Line numbers of one front's parts within the section. */
+interface FrontBlock {
+	name: string;
+	heading: number;
+	goal: number | null;
+	portents: number[];
+	doom: number | null;
+	extra: number[];
+	/** First line after the block: the next front's heading, or the end. */
+	end: number;
+}
+
+function scanFronts(lines: readonly string[]): FrontBlock[] {
+	const blocks: FrontBlock[] = [];
+	lines.forEach((line, i) => {
+		const heading = FRONT_HEADING_RE.exec(line);
+		if (heading) {
+			blocks.push({ name: heading[1].trim(), heading: i, goal: null, portents: [], doom: null, extra: [], end: lines.length });
+			if (blocks.length > 1) blocks[blocks.length - 2].end = i;
+			return;
+		}
+		if (blocks.length === 0 || line.trim().length === 0) return;
+		const block = blocks[blocks.length - 1];
+		if (TASK_BULLET_RE.test(line)) block.portents.push(i);
+		// First doom line wins the slot; a hand-added second one is extra.
+		else if (DOOM_RE.test(line.trim())) {
+			if (block.doom === null) block.doom = i;
+			else block.extra.push(i);
+		} else if (block.goal === null) block.goal = i;
+		else block.extra.push(i);
+	});
+	return blocks;
+}
+
 /** Parse the raw content of a `## Fronts` section into a model. Fronts with
  * no recognizable content are simply empty (`goal: ""`, no portents) rather
  * than dropped — an empty front card still renders in the Foundation panel. */
 export function parseFronts(sectionContent: string): Front[] {
-	const fronts: Front[] = [];
-	let current: Front | null = null;
-
-	for (const line of sectionContent.split("\n")) {
-		const heading = FRONT_HEADING_RE.exec(line);
-		if (heading) {
-			current = { name: heading[1].trim(), goal: "", portents: [], doom: "", extra: [] };
-			fronts.push(current);
-			continue;
-		}
-		if (!current) continue; // stray content before the first `###` — ignore.
-		if (line.trim().length === 0) continue;
-
-		const task = TASK_BULLET_RE.exec(line);
-		if (task) {
-			current.portents.push({ text: task[2].trim(), done: task[1].toLowerCase() === "x" });
-			continue;
-		}
-
-		const doom = DOOM_RE.exec(line.trim());
-		if (doom) {
-			// First doom line wins the model slot; a hand-added second one is
-			// preserved verbatim in `extra` instead of silently replacing it
-			// (a full render would otherwise drop one of them).
-			if (current.doom.length === 0) current.doom = doom[1].trim();
-			else current.extra.push(line.trim());
-			continue;
-		}
-
-		if (current.goal.length === 0) {
-			current.goal = line.trim();
-			continue;
-		}
-
-		current.extra.push(line.trim());
-	}
-
-	return fronts;
+	const lines = sectionContent.split("\n");
+	return scanFronts(lines).map((block) => ({
+		name: block.name,
+		goal: block.goal === null ? "" : lines[block.goal].trim(),
+		portents: block.portents.map((i) => {
+			const task = TASK_BULLET_RE.exec(lines[i]);
+			return { text: task?.[2].trim() ?? "", done: task?.[1].toLowerCase() === "x" };
+		}),
+		doom: block.doom === null ? "" : (DOOM_RE.exec(lines[block.doom].trim())?.[1].trim() ?? ""),
+		extra: block.extra.map((i) => lines[i].trim()),
+	}));
 }
 
-/** Render a fronts model back to `## Fronts` section content. Used for
- * anything that changes a front's shape (add/remove front, edit name/goal/
- * doom, add/remove a portent) — never used for a portent-done toggle, which
- * goes through `toggleFrontPortent` instead to stay byte-preserving. */
+/** Which front an edit is for: its name, and where it stood when the card was
+ * drawn (which only decides between fronts sharing a name). */
+export interface FrontRef {
+	index: number;
+	name: string;
+}
+
+function findFrontIndex(blocks: readonly FrontBlock[], ref: FrontRef): number {
+	return blocks[ref.index]?.name === ref.name ? ref.index : blocks.findIndex((b) => b.name === ref.name);
+}
+
+/** Shared shape of the line edits below: find the front, change its lines.
+ * Returns null when the front is no longer there. */
+function editFront(section: string, ref: FrontRef, edit: (lines: string[], block: FrontBlock) => void): string | null {
+	const lines = section.split("\n");
+	const blocks = scanFronts(lines);
+	const index = findFrontIndex(blocks, ref);
+	if (index === -1) return null;
+	edit(lines, blocks[index]);
+	return lines.join("\n");
+}
+
+function lastOf(...candidates: Array<number | null>): number {
+	return Math.max(...candidates.map((i) => i ?? -1));
+}
+
+/** The name a cleared name field is stored as — a heading can't be empty. */
+export function storedFrontName(value: string): string {
+	return value.trim() || "Untitled front";
+}
+
+/** What a goal or doom field's text is stored as: on one line, without a
+ * marker that would make it a heading, a portent or a doom line instead. */
+export function storedFrontLine(value: string): string {
+	let text = value.trim();
+	for (;;) {
+		const next = text.replace(/^(?:#+\s+|[-*]\s+\[[ xX]\]\s+|\*\*Doom:\*\*\s*)/i, "");
+		if (next === text) return text;
+		text = next;
+	}
+}
+
+export function renameFront(section: string, ref: FrontRef, name: string): string | null {
+	return editFront(section, ref, (lines, block) => {
+		lines[block.heading] = `### ${storedFrontName(name)}`;
+	});
+}
+
+/** Change the goal or doom line that reads `from`; an empty `from` adds one,
+ * an empty `to` removes it. The line is found by its text, never by being
+ * first: once a goal is cleared, the next line of prose is first. A `from`
+ * that is gone was changed elsewhere, and both versions stay. */
+export function setFrontLine(section: string, ref: FrontRef, field: "goal" | "doom", from: string, to: string): string | null {
+	return editFront(section, ref, (lines, block) => {
+		const textAt = (i: number): string | null =>
+			field === "goal" ? lines[i].trim() : (DOOM_RE.exec(lines[i].trim())?.[1].trim() ?? null);
+		const slot = block[field];
+		const candidates = slot === null ? [] : [slot, ...block.extra];
+		const at = from.length === 0 ? undefined : candidates.find((i) => textAt(i) === from);
+		const text = storedFrontLine(to);
+		const line = field === "doom" ? `**Doom:** ${text}` : text;
+		if (at !== undefined) lines.splice(at, 1, ...(text.length > 0 ? [line] : []));
+		else if (text.length > 0) {
+			// Ahead of any other candidate, so the parser reads this one back.
+			const before = field === "goal" ? block.heading + 1 : (slot ?? lastOf(block.heading, block.goal, ...block.portents) + 1);
+			lines.splice(before, 0, line);
+		}
+	});
+}
+
+/** Change the portent that reads `from`, the front's `index`th; an empty
+ * `from` adds one there (`done` says whether it is ticked), an empty `to`
+ * removes it. */
+export function setFrontPortent(
+	section: string,
+	ref: FrontRef,
+	index: number,
+	from: string,
+	to: string,
+	done = false
+): string | null {
+	return editFront(section, ref, (lines, block) => {
+		const textAt = (i: number | undefined): string | null =>
+			i === undefined ? null : (TASK_BULLET_RE.exec(lines[i])?.[2].trim() ?? null);
+		const text = to.trim();
+		const at =
+			from.length === 0
+				? undefined
+				: textAt(block.portents[index]) === from
+					? block.portents[index]
+					: block.portents.find((i) => textAt(i) === from);
+		if (at === undefined) {
+			if (text.length === 0) return;
+			const before = block.portents[index] ?? lastOf(block.heading, block.goal, ...block.portents) + 1;
+			lines.splice(before, 0, `- [${done ? "x" : " "}] ${text}`);
+		} else if (text.length === 0) lines.splice(at, 1);
+		else lines[at] = lines[at].slice(0, lines[at].indexOf("]") + 1) + ` ${text}`;
+	});
+}
+
+/** Flip the portent reading `text` — see `toggleFrontPortent`. Null when the
+ * front or the portent is no longer there. */
+export function togglePortentByText(section: string, ref: FrontRef, text: string): string | null {
+	const fronts = parseFronts(section);
+	const frontIndex = findFrontIndex(scanFronts(section.split("\n")), ref);
+	const portentIndex = fronts[frontIndex]?.portents.findIndex((p) => p.text === text) ?? -1;
+	return portentIndex === -1 ? null : toggleFrontPortent(section, frontIndex, portentIndex);
+}
+
+export function addFront(section: string): string {
+	const existing = section.replace(/\s+$/, "");
+	return existing.length > 0 ? `${existing}\n\n${renderFronts([blankFront()])}` : renderFronts([blankFront()]);
+}
+
+export function removeFront(section: string, ref: FrontRef): string | null {
+	return editFront(section, ref, (lines, block) => void lines.splice(block.heading, block.end - block.heading));
+}
+
+/** Render new fronts as `## Fronts` section content (campaign creation, "Add
+ * front"). Never for saving an edit: it only knows what the model holds. */
 export function renderFronts(fronts: readonly Front[]): string {
 	const blocks = fronts.map((front) => {
-		const lines: string[] = [`### ${front.name || "Untitled front"}`];
+		const lines: string[] = [`### ${storedFrontName(front.name)}`];
 		if (front.goal.trim().length > 0) lines.push(front.goal.trim());
 		for (const portent of front.portents) {
 			if (portent.text.trim().length === 0) continue;

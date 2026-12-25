@@ -55,6 +55,9 @@ export default class LazyCampaignPlugin extends Plugin {
 	settings: LazyCampaignPluginSettings = DEFAULT_SETTINGS;
 	ui: PersistedData["ui"] = { ...DEFAULT_UI };
 	hints: PersistedData["hints"] = { dismissed: [] };
+	/** The session note `createSession` just made, until the store has indexed
+	 * it — see `selectSession`. */
+	createdSession: { path: string; campaignPath: string } | null = null;
 	store: CampaignStore | null = null;
 	/** Parses/caches `type: table` notes into the user half of the rolling
 	 * registry (M5) — `refreshRegistry()` folds it into `tables` alongside
@@ -203,8 +206,14 @@ export default class LazyCampaignPlugin extends Plugin {
 		// Anything that scans the vault or attaches vault file-event listeners
 		// belongs here — vault.on("create") fires per file during startup.
 		this.app.workspace.onLayoutReady(() => {
-			this.store = this.addChild(new CampaignStore(this.app));
-			this.tableStore = this.addChild(new TableStore(this.app, this.store));
+			const store = this.addChild(new CampaignStore(this.app));
+			this.store = store;
+			// Ahead of any view, so none of them waits for a note that is here.
+			store.subscribe(() => {
+				const created = this.createdSession;
+				if (created && store.sessionsOf(created.campaignPath).some((s) => s.path === created.path)) this.createdSession = null;
+			});
+			this.tableStore = this.addChild(new TableStore(this.app, store));
 			this.refreshRegistry();
 
 			this.tableStore.setOnRefresh(() => {
@@ -271,14 +280,27 @@ export default class LazyCampaignPlugin extends Plugin {
 		return remembered ?? campaigns[0] ?? null;
 	}
 
-	async createSessionAndOpen(campaign: CampaignModel): Promise<void> {
+	/** Create the next session note and make it the one every panel shows. The
+	 * store indexes it a moment later; Prep waits for that (`selectSession`). */
+	async createSession(campaign: CampaignModel): Promise<TFile | null> {
 		const store = this.store;
-		if (!store) return;
+		if (!store) return null;
 
 		const file = await tryFileOp(
 			() => createNextSession(this.app, this.settings, campaign, store),
 			"Couldn't create the session note — check the console for details."
 		);
+		if (!file) return null;
+
+		const indexed = store.sessionsOf(campaign.path).some((s) => s.path === file.path);
+		this.createdSession = indexed ? null : { path: file.path, campaignPath: campaign.path };
+		this.ui.lastSessionPath = file.path;
+		void this.persist();
+		return file;
+	}
+
+	async createSessionAndOpen(campaign: CampaignModel): Promise<void> {
+		const file = await this.createSession(campaign);
 		if (!file) return;
 
 		const leaf = this.app.workspace.getLeaf(true);

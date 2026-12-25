@@ -1,12 +1,27 @@
-import { Component, debounce, MarkdownRenderer, setIcon, TFile } from "obsidian";
-import { replaceSection, sectionContent } from "../../lib/sections";
+import { Component, debounce, MarkdownRenderer, Notice, setIcon, TFile } from "obsidian";
+import { updateNoteSection } from "../../lib/note-sections";
+import { PendingWrites } from "../../lib/pending-writes";
+import { sectionContent } from "../../lib/sections";
 import { DeferredRebuildQueue, preserveFocus } from "../../lib/focus-preserve";
 import { beginSelfWrite, isSelfWrite } from "../../lib/self-write";
 import { tryFileOp } from "../../lib/notify";
 import { writeLazyFrontmatter } from "../../lib/frontmatter";
 import { writeCampaignFm } from "../../campaigns/campaign-schema";
-import { readCampaignBody, writeCampaignSection } from "../../campaigns/campaign-files";
-import { blankFront, parseFronts, renderFronts, toggleFrontPortent, type Front } from "../../campaigns/fronts";
+import { readCampaignBody } from "../../campaigns/campaign-files";
+import {
+	addFront,
+	parseFronts,
+	removeFront,
+	renameFront,
+	setFrontLine,
+	setFrontPortent,
+	storedFrontLine,
+	storedFrontName,
+	togglePortentByText,
+	type Front,
+	type FrontPortent,
+	type FrontRef,
+} from "../../campaigns/fronts";
 import { renderHint } from "../../help/hint";
 import { renderEmptyState, renderEmptyStateAction } from "../panel-kit";
 import { renderInspireControl, type RegisterDomEvent } from "../roll-chip";
@@ -23,6 +38,16 @@ const HOUSE_RULES_HEADING = "House rules";
 const PITCH_TABLE_ID = "campaign-pitches";
 const TRUTHS_TABLE_ID = "campaign-truths";
 
+/** What a front-card input edits. */
+interface FrontField {
+	/** The text the note holds for it, i.e. as of the last save that worked. */
+	stored: string;
+	/** How the note will hold what was typed. */
+	storedAs: (value: string) => string;
+	edit: (section: string, from: string, to: string) => string | null;
+	onSaved?: (stored: string) => void;
+}
+
 /**
  * The Home / Foundation sub-tab: a read/edit view of the campaign note's
  * `## Campaign pitch` / `## Six truths` / `## Fronts` body sections, using the
@@ -38,13 +63,16 @@ export class FoundationPanel {
 	private editingPitch = false;
 	private editingHouseRules = false;
 	private fronts: Front[] = [];
-	private rawFrontsSection = "";
 	private confirmingDeleteIndex: number | null = null;
 
 	private pitchMdComponent: Component | null = null;
 	private houseRulesMdComponent: Component | null = null;
-	private debouncers: Array<{ cancel(): void; run(): unknown }> = [];
-	private frontsWriteQueue: Promise<void> = Promise.resolve();
+	private readonly pending = new PendingWrites();
+	private frontsWriteQueue: Promise<unknown> = Promise.resolve();
+	/** Front fields holding text the note couldn't take, as their save calls. */
+	private readonly failedFrontSaves = new Set<() => void>();
+	/** The campaign note the cards on screen were drawn from. */
+	private drawnPath: string | null = null;
 	private rebuildQueue: DeferredRebuildQueue | null = null;
 
 	constructor(private readonly view: LazyCampaignView) {}
@@ -56,6 +84,7 @@ export class FoundationPanel {
 
 		if (container !== this.containerEl) {
 			this.containerEl = container;
+			this.drawnPath = null;
 			this.rebuildQueue = new DeferredRebuildQueue(container, () => void this.doFullRebuildNow());
 			this.rebuildQueue.bind(
 				(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
@@ -67,6 +96,7 @@ export class FoundationPanel {
 
 		if (!campaign) {
 			this.disposeTransient();
+			this.drawnPath = null;
 			container.empty();
 			renderEmptyStateAction(container, this.view, {
 				title: "No campaign yet",
@@ -99,29 +129,29 @@ export class FoundationPanel {
 	}
 
 	private async doFullRebuildNow(): Promise<void> {
-		const campaign = this.campaign;
-		if (!campaign) return;
-
-		this.bodyText = await readCampaignBody(this.view.app, campaign.path);
-		if (this.campaign?.path !== campaign.path) return; // switched again while awaiting
-
-		this.rawFrontsSection = sectionContent(this.bodyText, FRONTS_HEADING);
-		this.fronts = parseFronts(this.rawFrontsSection);
 		this.confirmingDeleteIndex = null;
-
-		this.rebuild();
+		await this.refresh();
 	}
 
-	/** Rebuild the whole sub-tab from current in-memory state, preserving
-	 * whichever editor has focus. Every commit path in this file (pitch edit,
-	 * truths list, front field, portent toggle, add/remove front) ends by
-	 * calling this — safe to call after every edit because of that
-	 * preservation, so no path here needs its own bespoke "skip the rebuild"
-	 * special-casing. */
-	private rebuild(): void {
-		const container = this.containerEl;
+	/** Redraw the sub-tab from the note, preserving whichever editor has
+	 * focus. The one way anything here gets redrawn: whatever has been typed is
+	 * saved before the note is read back, so an editor can't be reseeded with
+	 * older text (which its next keystroke would then save). */
+	private async refresh(): Promise<void> {
 		const campaign = this.campaign;
-		if (!container || !campaign) return;
+		const container = this.containerEl;
+		if (!campaign || !container) return;
+
+		for (const retry of [...this.failedFrontSaves]) retry();
+		const body = await this.pending.readSettled(() => readCampaignBody(this.view.app, campaign.path));
+		if (this.campaign?.path !== campaign.path) return; // switched again while awaiting
+		// Text that couldn't be saved exists only in its field: keep the cards.
+		if (this.failedFrontSaves.size > 0 && this.drawnPath === campaign.path) return;
+
+		this.drawnPath = campaign.path;
+		this.failedFrontSaves.clear();
+		this.bodyText = body;
+		this.fronts = parseFronts(sectionContent(body, FRONTS_HEADING));
 		preserveFocus(container, () => this.fullRebuild(container, campaign));
 	}
 
@@ -145,12 +175,7 @@ export class FoundationPanel {
 	}
 
 	private disposeTransient(): void {
-		// FLUSH, don't drop — a pending debounced write holds real keystrokes
-		// (typing then switching campaigns/tabs within the idle window). Every
-		// write is pinned to the campaign captured at render time, so a late
-		// flush targets the right note.
-		for (const debouncer of this.debouncers) debouncer.run();
-		this.debouncers = [];
+		this.pending.release();
 	}
 
 	/** Generic pass-through kept as an actual generic function (see
@@ -182,7 +207,7 @@ export class FoundationPanel {
 			textarea.value = pitch;
 
 			const debouncedWrite = debounce(() => void this.writeSection(campaign, PITCH_HEADING, textarea.value), 800, true);
-			this.debouncers.push(debouncedWrite);
+			this.pending.add(debouncedWrite);
 			this.view.registerDomEvent(textarea, "input", () => debouncedWrite());
 			this.view.registerDomEvent(textarea, "blur", () => debouncedWrite.run());
 
@@ -202,9 +227,8 @@ export class FoundationPanel {
 
 			const doneBtn = card.createEl("button", { cls: "mod-cta", text: "Done" });
 			this.view.registerDomEvent(doneBtn, "click", () => {
-				debouncedWrite.run();
 				this.editingPitch = false;
-				this.rebuild();
+				void this.refresh();
 			});
 			return;
 		}
@@ -216,7 +240,7 @@ export class FoundationPanel {
 		setIcon(pencil, "pencil");
 		this.view.registerDomEvent(pencil, "click", () => {
 			this.editingPitch = true;
-			this.rebuild();
+			void this.refresh();
 		});
 
 		if (pitch.length === 0) {
@@ -228,7 +252,7 @@ export class FoundationPanel {
 				rollTable: (id) => this.rollTable(id),
 				registerDomEvent: this.registerDomEvent,
 				buttonText: "Need a spark?",
-				onInsert: (text) => void this.writeSection(campaign, PITCH_HEADING, text).then(() => this.rebuild()),
+				onInsert: (text) => void this.writeSection(campaign, PITCH_HEADING, text).then(() => this.refresh()),
 			});
 			return;
 		}
@@ -252,7 +276,7 @@ export class FoundationPanel {
 
 		const ctx: SectionEditorCtx = {
 			registerDomEvent: this.registerDomEvent,
-			registerDebounce: (d) => this.debouncers.push(d),
+			registerDebounce: (d) => this.pending.add(d),
 			writeSection: (heading, content) => this.writeSection(campaign, heading, content),
 			openNote: (path) => this.openNote(path),
 			notePath: campaign.path,
@@ -287,14 +311,13 @@ export class FoundationPanel {
 		}
 
 		const addBtn = card.createEl("button", { text: "Add front" });
-		this.view.registerDomEvent(addBtn, "click", () => {
-			this.fronts = [...this.fronts, blankFront()];
-			this.commitFronts(campaign);
-		});
+		this.view.registerDomEvent(addBtn, "click", () => this.changeFronts(campaign, addFront));
 	}
 
 	private renderFrontCard(container: HTMLElement, campaign: CampaignModel, index: number): void {
 		const front = this.fronts[index];
+		// This card's front, followed through its own renames.
+		const ref: FrontRef = { index, name: front.name };
 		const frontCard = container.createDiv({ cls: "strong-start-front-card" });
 
 		const nameInput = frontCard.createEl("input", {
@@ -303,8 +326,13 @@ export class FoundationPanel {
 			attr: { "data-key": `front-${index}-name`, placeholder: "Front name" },
 		});
 		nameInput.value = front.name;
-		this.bindFrontField(nameInput, campaign, (value) => {
-			this.fronts[index] = { ...this.fronts[index], name: value };
+		this.bindFrontField(nameInput, campaign, {
+			stored: front.name,
+			storedAs: storedFrontName,
+			edit: (section, _from, to) => renameFront(section, ref, to),
+			onSaved: (name) => {
+				ref.name = name;
+			},
 		});
 
 		const goalInput = frontCard.createEl("input", {
@@ -313,16 +341,13 @@ export class FoundationPanel {
 			attr: { "data-key": `front-${index}-goal`, placeholder: "Goal…" },
 		});
 		goalInput.value = front.goal;
-		this.bindFrontField(goalInput, campaign, (value) => {
-			this.fronts[index] = { ...this.fronts[index], goal: value };
+		this.bindFrontField(goalInput, campaign, {
+			stored: front.goal,
+			storedAs: storedFrontLine,
+			edit: (section, from, to) => setFrontLine(section, ref, "goal", from, to),
 		});
 
-		const portentsEl = frontCard.createDiv({ cls: "strong-start-front-portents" });
-		// Every existing portent, plus one trailing empty slot to add another —
-		// never truncates a hand-edited front with more than three.
-		for (let p = 0; p <= front.portents.length; p++) {
-			this.renderPortentRow(portentsEl, campaign, index, p);
-		}
+		this.renderPortents(frontCard, campaign, ref, front.portents);
 
 		const doomInput = frontCard.createEl("input", {
 			type: "text",
@@ -330,110 +355,171 @@ export class FoundationPanel {
 			attr: { "data-key": `front-${index}-doom`, placeholder: "Doom — what happens if this front wins?" },
 		});
 		doomInput.value = front.doom;
-		this.bindFrontField(doomInput, campaign, (value) => {
-			this.fronts[index] = { ...this.fronts[index], doom: value };
+		this.bindFrontField(doomInput, campaign, {
+			stored: front.doom,
+			storedAs: storedFrontLine,
+			edit: (section, from, to) => setFrontLine(section, ref, "doom", from, to),
 		});
 
-		this.renderDeleteControl(frontCard, campaign, index);
+		this.renderDeleteControl(frontCard, campaign, ref);
 	}
 
-	private renderPortentRow(portentsEl: HTMLElement, campaign: CampaignModel, frontIndex: number, portentIndex: number): void {
-		const front = this.fronts[frontIndex];
-		const portent = front.portents[portentIndex] ?? { text: "", done: false };
-		const row = portentsEl.createDiv({ cls: "strong-start-front-portent-row" });
+	/** Every existing portent, plus one trailing empty slot to add another —
+	 * never truncates a hand-edited front with more than three. Rows come and
+	 * go without a redraw: typing in the last one adds the next, and one that
+	 * was emptied stays as a free slot, so no field ever moves under the caret
+	 * or the pointer. */
+	private renderPortents(frontCard: HTMLElement, campaign: CampaignModel, ref: FrontRef, portents: readonly FrontPortent[]): void {
+		const portentsEl = frontCard.createDiv({ cls: "strong-start-front-portents" });
+		const rows: Array<{ input: HTMLInputElement; field: FrontField }> = [];
 
-		const checkbox = row.createEl("button", {
-			cls: `strong-start-fronts-pip${portent.done ? " is-done" : ""}`,
-			attr: { type: "button", "aria-label": portent.done ? "Mark not happened" : "Mark happened" },
-		});
-		this.view.registerDomEvent(checkbox, "click", () => this.togglePortent(campaign, frontIndex, portentIndex));
+		/** Where a row's portent stands in the note: empty slots don't count. */
+		const indexOf = (field: FrontField): number =>
+			rows.slice(0, rows.findIndex((r) => r.field === field)).filter((r) => r.field.stored.length > 0).length;
 
-		const input = row.createEl("input", {
-			type: "text",
-			cls: "strong-start-front-portent-input",
-			attr: { "data-key": `front-${frontIndex}-portent-${portentIndex}`, placeholder: "A grim portent…" },
-		});
-		input.value = portent.text;
-		this.bindFrontField(input, campaign, (value) => {
-			const nextPortents = [...this.fronts[frontIndex].portents];
-			while (nextPortents.length <= portentIndex) nextPortents.push({ text: "", done: false });
-			nextPortents[portentIndex] = { ...nextPortents[portentIndex], text: value };
-			this.fronts[frontIndex] = { ...this.fronts[frontIndex], portents: nextPortents };
-		});
+		/** Keep each row's focus key what a redraw would give it. A redraw drops
+		 * emptied rows, so those have none. */
+		const updateKeys = (): void => {
+			rows.forEach(({ input, field }, i) => {
+				if (field.stored.length > 0 || i === rows.length - 1) {
+					input.setAttribute("data-key", `front-${ref.index}-portent-${indexOf(field)}`);
+				} else input.removeAttribute("data-key");
+			});
+		};
+
+		const addRow = (portent: FrontPortent): void => {
+			const row = portentsEl.createDiv({ cls: "strong-start-front-portent-row" });
+			const checkbox = row.createEl("button", {
+				cls: `strong-start-fronts-pip${portent.done ? " is-done" : ""}`,
+				attr: { type: "button", "aria-label": portent.done ? "Mark not happened" : "Mark happened" },
+			});
+			const input = row.createEl("input", {
+				type: "text",
+				cls: "strong-start-front-portent-input",
+				attr: { placeholder: "A grim portent…" },
+			});
+			input.value = portent.text;
+
+			const field: FrontField = {
+				stored: portent.text,
+				storedAs: (value) => value.trim(),
+				edit: (section, from, to) => setFrontPortent(section, ref, indexOf(field), from, to, portent.done),
+				onSaved: updateKeys,
+			};
+			rows.push({ input, field });
+
+			this.view.registerDomEvent(checkbox, "click", () => {
+				// An empty slot has nothing to tick yet.
+				if (input.value.trim().length === 0) return;
+				this.changeFronts(campaign, (section) => togglePortentByText(section, ref, field.stored));
+			});
+			this.view.registerDomEvent(input, "input", () => {
+				if (rows[rows.length - 1].field !== field || input.value.trim().length === 0) return;
+				addRow({ text: "", done: false });
+				updateKeys();
+			});
+			this.bindFrontField(input, campaign, field);
+		};
+
+		for (const portent of portents) addRow(portent);
+		addRow({ text: "", done: false });
+		updateKeys();
 	}
 
-	private renderDeleteControl(frontCard: HTMLElement, campaign: CampaignModel, index: number): void {
+	private renderDeleteControl(frontCard: HTMLElement, campaign: CampaignModel, ref: FrontRef): void {
 		const actions = frontCard.createDiv({ cls: "strong-start-front-actions" });
 
-		if (this.confirmingDeleteIndex === index) {
+		if (this.confirmingDeleteIndex === ref.index) {
 			actions.createSpan({ cls: "strong-start-hint", text: "Remove this front?" });
 			const confirmBtn = actions.createEl("button", { cls: "mod-warning", text: "Confirm remove" });
 			this.view.registerDomEvent(confirmBtn, "click", () => {
-				this.fronts = this.fronts.filter((_, i) => i !== index);
 				this.confirmingDeleteIndex = null;
-				this.commitFronts(campaign);
+				this.changeFronts(campaign, (section) => removeFront(section, ref));
 			});
 			const cancelBtn = actions.createEl("button", { text: "Cancel" });
 			this.view.registerDomEvent(cancelBtn, "click", () => {
 				this.confirmingDeleteIndex = null;
-				this.rebuild();
+				void this.refresh();
 			});
 			return;
 		}
 
 		const removeBtn = actions.createEl("button", { text: "Remove front" });
 		this.view.registerDomEvent(removeBtn, "click", () => {
-			this.confirmingDeleteIndex = index;
-			this.rebuild();
+			this.confirmingDeleteIndex = ref.index;
+			void this.refresh();
 		});
 	}
 
-	/** Wire a front-card text input to an idle-debounced + blur-flushed commit
-	 * of the whole `## Fronts` section, re-derived from `this.fronts` via
-	 * `renderFronts` — the same pattern every section-backed textarea in this
-	 * plugin uses. Never used for the portent checkbox, which stays on the
-	 * byte-preserving `toggleFrontPortent` path instead. */
-	private bindFrontField(input: HTMLInputElement, campaign: CampaignModel, apply: (value: string) => void): void {
-		const commit = debounce(() => this.commitFronts(campaign), 800, true);
-		this.debouncers.push(commit);
+	/** Wire a front-card text input to an idle-debounced + blur-flushed edit of
+	 * its own line in `## Fronts`. Never redraws the cards: the input already
+	 * shows what was typed. */
+	private bindFrontField(input: HTMLInputElement, campaign: CampaignModel, field: FrontField): void {
+		/** Typed in since the last save that worked. */
+		let unsaved = false;
+		const save = (): void => {
+			commit.cancel();
+			this.failedFrontSaves.delete(save);
+			if (!unsaved) return;
+			unsaved = false;
+			const typed = input.value;
+			void this.saveFronts(campaign, (section) => field.edit(section, field.stored, typed), () => {
+				field.stored = field.storedAs(typed);
+				field.onSaved?.(field.stored);
+			}).then((saved) => {
+				if (saved) return;
+				unsaved = true;
+				this.failedFrontSaves.add(save);
+			});
+		};
+		const commit = debounce(save, 800, true);
+		this.pending.add(commit);
 		this.view.registerDomEvent(input, "input", () => {
-			apply(input.value);
+			unsaved = true;
 			commit();
 		});
-		this.view.registerDomEvent(input, "blur", () => commit.run());
-	}
-
-	/**
-	 * All `## Fronts` writes are serialized through this queue: the field-
-	 * commit path derives its content from `this.fronts` while the portent
-	 * toggle derives from `this.rawFrontsSection`, and letting two writes
-	 * overlap meant whichever read the older snapshot silently reverted the
-	 * other's change (e.g. two quick pip taps, or a pip tap racing a typed
-	 * field's debounce flush). Each queued task now reads the fresh state
-	 * only once its predecessor's write — and state sync — has resolved.
-	 */
-	private enqueueFrontsWrite(task: () => Promise<void>): void {
-		this.frontsWriteQueue = this.frontsWriteQueue.then(task, task);
-	}
-
-	private commitFronts(campaign: CampaignModel): void {
-		this.enqueueFrontsWrite(async () => {
-			const rendered = renderFronts(this.fronts);
-			await this.writeSection(campaign, FRONTS_HEADING, rendered);
-			this.rawFrontsSection = rendered;
-			this.rebuild();
+		this.view.registerDomEvent(input, "blur", () => {
+			// A front always has a name; show the one it is stored under.
+			if (input.value.trim().length === 0) input.value = field.storedAs("");
+			save();
 		});
 	}
 
-	private togglePortent(campaign: CampaignModel, frontIndex: number, portentIndex: number): void {
-		this.enqueueFrontsWrite(async () => {
-			const toggled = toggleFrontPortent(this.rawFrontsSection, frontIndex, portentIndex);
-			if (toggled === this.rawFrontsSection) return;
-			await this.writeSection(campaign, FRONTS_HEADING, toggled);
-			this.rawFrontsSection = toggled;
-			this.fronts = parseFronts(toggled);
-			this.rebuild();
-		});
+	/** Apply one edit to `## Fronts` as it is in the note right now. Serialized,
+	 * because an edit finds its line by what the previous one left there;
+	 * `onSaved` runs before the next one starts. Resolves false when the note
+	 * couldn't be written, true otherwise. */
+	private saveFronts(campaign: CampaignModel, edit: (section: string) => string | null, onSaved?: () => void): Promise<boolean> {
+		const task = async (): Promise<boolean> => {
+			let found = true;
+			const saved = await tryFileOp(async () => {
+				await updateNoteSection(this.view.app, campaign.path, FRONTS_HEADING, (section) => {
+					const next = edit(section);
+					found = next !== null;
+					return next;
+				});
+				return true;
+			}, "Couldn't save that change — check the console for details.");
+			if (!saved) return false;
+			if (!found) {
+				new Notice("That front was changed outside this tab, so your last edit to it wasn't saved.");
+				return true;
+			}
+			onSaved?.();
+			// The note can be written again, so save what couldn't be before.
+			for (const retry of [...this.failedFrontSaves]) retry();
+			return true;
+		};
+		const write = this.frontsWriteQueue.then(task, task);
+		this.frontsWriteQueue = write;
+		return this.pending.track(write);
+	}
+
+	/** `saveFronts` for the buttons, which redraw straight away. */
+	private changeFronts(campaign: CampaignModel, edit: (section: string) => string | null): void {
+		// Fields first: an edit still waiting refers to the cards as drawn.
+		this.pending.flush();
+		void this.saveFronts(campaign, edit).then(() => this.refresh());
 	}
 
 	// ---- Shared helpers ---------------------------------------------------
@@ -462,15 +548,14 @@ export class FoundationPanel {
 				800,
 				true
 			);
-			this.debouncers.push(debouncedWrite);
+			this.pending.add(debouncedWrite);
 			this.view.registerDomEvent(textarea, "input", () => debouncedWrite());
 			this.view.registerDomEvent(textarea, "blur", () => debouncedWrite.run());
 
 			const doneBtn = card.createEl("button", { cls: "mod-cta", text: "Done" });
 			this.view.registerDomEvent(doneBtn, "click", () => {
-				debouncedWrite.run();
 				this.editingHouseRules = false;
-				this.rebuild();
+				void this.refresh();
 			});
 			return;
 		}
@@ -482,7 +567,7 @@ export class FoundationPanel {
 		setIcon(pencil, "pencil");
 		this.view.registerDomEvent(pencil, "click", () => {
 			this.editingHouseRules = true;
-			this.rebuild();
+			void this.refresh();
 		});
 
 		if (rules.length === 0) {
@@ -516,7 +601,7 @@ export class FoundationPanel {
 		input.value = campaign.system ?? "";
 
 		const debouncedWrite = debounce(() => void this.writeSystem(campaign, input.value), 800, true);
-		this.debouncers.push(debouncedWrite);
+		this.pending.add(debouncedWrite);
 		this.view.registerDomEvent(input, "input", () => debouncedWrite());
 		this.view.registerDomEvent(input, "blur", () => debouncedWrite.run());
 	}
@@ -552,12 +637,12 @@ export class FoundationPanel {
 	}
 
 	private async writeSection(campaign: CampaignModel, heading: string, content: string): Promise<void> {
-		await writeCampaignSection(this.view.app, campaign.path, heading, content);
-		// A late flush for a previous campaign must not poison the in-memory
-		// body of the one now on screen.
-		if (this.campaign?.path === campaign.path) {
-			this.bodyText = replaceSection(this.bodyText, heading, content);
-		}
+		await this.pending.track(
+			tryFileOp(
+				() => updateNoteSection(this.view.app, campaign.path, heading, () => content),
+				"Couldn't save that change — check the console for details."
+			)
+		);
 	}
 
 	private async openNote(path: string): Promise<void> {

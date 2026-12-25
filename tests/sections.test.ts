@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { buildScaffold, healSections, parseSections, removeSection, replaceSection, sectionContent } from "../src/lib/sections";
+import {
+	buildScaffold,
+	healSections,
+	MANAGED_HEADINGS,
+	parseSections,
+	removeSection,
+	replaceSection,
+	sectionContent,
+} from "../src/lib/sections";
+import { createRng } from "../src/lib/rng";
+import { campaignBodyScaffold } from "../src/campaigns/campaign-schema";
+import { sessionZeroBodyScaffold } from "../src/checklist/session-zero-schema";
+import { MONSTER_NOTES_HEADING, MONSTER_STAT_BLOCK_HEADING } from "../src/dnd5e/monster-markdown";
+import { sessionBodyScaffold } from "../src/sessions/session-schema";
+import { STEPS } from "../src/sessions/steps";
 
 const SCAFFOLD = "## Campaign pitch\n\n## Six truths\n\n## Fronts\n\n## House rules\n";
 
@@ -39,11 +53,53 @@ describe("parseSections", () => {
 		expect(sections.map((s) => s.heading)).toEqual(["Fronts", "House rules"]);
 	});
 
-	it("treats an unclosed fence as running to end of body", () => {
-		const body = "## Fronts\n```\n## Fake\nstill fenced\n";
-		const sections = parseSections(body);
-		expect(sections.map((s) => s.heading)).toEqual(["Fronts"]);
-		expect(sections[0].content).toBe("```\n## Fake\nstill fenced\n");
+	it("does not let an unclosed fence hide the headings after it", () => {
+		const body = "## Strong start\n```\nhalf-typed\n\n## Scenes\n- one\n\n## Notes\nkeep\n";
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Strong start", "Scenes", "Notes"]);
+	});
+
+	it("does not pair an unclosed fence with a fence in a later section", () => {
+		const body = "## Strong start\n```\nhalf-typed\n\n## Scenes\n- one\n\n## Notes\n```\ncode\n```\nkeep\n";
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Strong start", "Scenes", "Notes"]);
+		const withInfo = "## Strong start\n```\nhalf-typed\n\n## Scenes\n- one\n\n## Notes\n```js\ncode\n```\nkeep\n";
+		expect(parseSections(withInfo).map((s) => s.heading)).toEqual(["Strong start", "Scenes", "Notes"]);
+	});
+
+	it("keeps a fenced sample of a managed heading hidden when the real section exists elsewhere", () => {
+		const body = "## Notes\n```\n## Log\n- sample\n```\n\n## Log\n- 19:00 real\n";
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Notes", "Log"]);
+		expect(sectionContent(body, "Log")).toBe("- 19:00 real");
+	});
+
+	it("keeps a fenced sample of a section this note doesn't have yet", () => {
+		// "Recap" is only added by End session, so its absence says nothing.
+		const body = "## Strong start\nGo\n\n## Notes\nDraft:\n```\n## Recap\nLast time...\n```\nGive Bo the sword.\n\n## Log\n- 19:00 start\n";
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Strong start", "Notes", "Log"]);
+		expect(sectionContent(body, "Notes")).toContain("Give Bo the sword.");
+		expect(replaceSection(body, "Recap", "The mill burned.")).toBe(`${body}\n## Recap\nThe mill burned.\n`);
+	});
+
+	it("keeps a fenced sample of another kind of note", () => {
+		const body = "## Fronts\n\n## House rules\nLog each session like this:\n```\n## Recap\nx\n## Notes\ny\n```\nNo flanking.\n";
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Fronts", "House rules"]);
+		expect(replaceSection(body, "Fronts", "### Cult")).toContain("## Notes\ny\n```\nNo flanking.\n");
+	});
+
+	it("still finds a recap behind a stray opener when the fences don't pair up", () => {
+		for (const later of ["```\ncode\n```", "```js\ncode\n```"]) {
+			const body = `## Log\n- 19:00 start\n\n## Notes\n\`\`\`\nhalf-typed\n\n## Recap\nWe won.\n${later}\n`;
+			expect(parseSections(body).map((s) => s.heading)).toEqual(["Log", "Notes", "Recap"]);
+		}
+	});
+
+	it("does not read an inline code span as a fence opener", () => {
+		const body = "## Strong start\n```boom``` goes the door\n\n## Aside\ntext\n";
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Strong start", "Aside"]);
+	});
+
+	it("does not close a fence on a line that carries an info string", () => {
+		const body = "## Notes\n```\n```js\n## Fake\n```\nafter\n";
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Notes"]);
 	});
 
 	it("still finds a real heading after a properly closed fence", () => {
@@ -113,6 +169,93 @@ describe("replaceSection", () => {
 		const body = "## Pitch\nold\n\n## Truths\n```\n## Fake\ncode\n```\nkept\n";
 		const updated = replaceSection(body, "Pitch", "new");
 		expect(updated).toBe("## Pitch\nnew\n\n## Truths\n```\n## Fake\ncode\n```\nkept\n");
+	});
+});
+
+describe("replaceSection never loses another section", () => {
+	const SESSION = "## Strong start\n\n## Scenes\n- [ ] one\n\n## Rewards\n- gem\n\n## Log\n- 19:00 hi\n\n## Notes\nprivate\n";
+	const others = (body: string, except: string) =>
+		parseSections(body)
+			.filter((s) => s.heading !== except)
+			.map((s) => [s.heading, s.content.trim()]);
+
+	it("keeps every later section when an unclosed fence is autosaved twice", () => {
+		const once = replaceSection(SESSION, "Strong start", "Boom\n```\nhalf");
+		const twice = replaceSection(once, "Strong start", "Boom\n```\nhalf-typed");
+		expect(others(twice, "Strong start")).toEqual(others(SESSION, "Strong start"));
+		expect(sectionContent(twice, "Strong start")).toBe("Boom\n```\nhalf-typed\n```");
+	});
+
+	it("closes the fence it was handed, matching the opener's length and character", () => {
+		expect(replaceSection("", "Notes", "~~~~\ncode")).toBe("## Notes\n~~~~\ncode\n~~~~\n");
+	});
+
+	it("does not add a second section when a hand-written note already has an open fence", () => {
+		let body = "## Strong start\n```\nopen\n\n## Log\n- 19:00 hi\n";
+		for (const line of ["a", "b", "c"]) body = replaceSection(body, "Log", `${sectionContent(body, "Log")}\n- ${line}`);
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Strong start", "Log"]);
+		expect(sectionContent(body, "Log")).toBe("- 19:00 hi\n- a\n- b\n- c");
+		expect(sectionContent(body, "Strong start")).toBe("```\nopen");
+	});
+
+	it("demotes a heading typed into prose instead of splitting the section on every save", () => {
+		let body = SESSION;
+		for (const typed of ["Act\n## Two\nfire", "Act\n## Two\nfire!", "Act\n## Two\nfire!!"]) {
+			body = replaceSection(body, "Strong start", typed);
+		}
+		expect(sectionContent(body, "Strong start")).toBe("Act\n### Two\nfire!!");
+		expect(others(body, "Strong start")).toEqual(others(SESSION, "Strong start"));
+	});
+
+	it("leaves an ordinary heading alone inside a fence, but never writes a managed one there", () => {
+		const body = replaceSection(SESSION, "Notes", "```\n## Sample\n## Recap\n```");
+		expect(sectionContent(body, "Notes")).toBe("```\n## Sample\n### Recap\n```");
+		expect(others(body, "Notes")).toEqual(others(SESSION, "Notes"));
+	});
+
+	it("returns the very same text when nothing changed, including spacing it would not have written", () => {
+		const body = "## Notes\nkeep   \n\n\n\n## Log\n- a\n";
+		expect(replaceSection(body, "Notes", "keep")).toBe(body);
+	});
+
+	it("reads and writes a CRLF note without mixing line endings", () => {
+		const body = "## Notes\r\none\r\ntwo\r\n\r\n## Log\r\n- a\r\n";
+		expect(sectionContent(body, "Notes")).toBe("one\ntwo");
+		expect(replaceSection(body, "Notes", "one\ntwo")).toBe(body);
+		expect(replaceSection(body, "Notes", "one\nthree")).toBe("## Notes\r\none\r\nthree\r\n\r\n## Log\r\n- a\r\n");
+	});
+
+	it("holds for random notes and random edits", () => {
+		const rng = createRng(1912);
+		const pick = <T>(items: readonly T[]): T => items[Math.floor(rng() * items.length)];
+		const LINES = ["prose", "```", "```js", "~~~", "````", "## Aside", "## Log", "## Recap", "- [ ] task", "", "   ```", "```x``` y", "##  ", "### sub"];
+		const text = () => Array.from({ length: Math.floor(rng() * 7) }, () => pick(LINES)).join("\n");
+		for (let run = 0; run < 800; run++) {
+			let body = ["Strong start", "Scenes", "Rewards", "Log", "Notes"].map((h) => `## ${h}\nkeep ${h}\n`).join("\n");
+			for (let edit = 0; edit < 5; edit++) {
+				const heading = pick(["Strong start", "Scenes", "Notes", "Recap"]);
+				const before = others(body, heading);
+				const typed = text();
+				body = replaceSection(body, heading, typed);
+				expect(others(body, heading)).toEqual(before);
+				const stored = sectionContent(body, heading);
+				expect(replaceSection(body, heading, typed)).toBe(body);
+				expect(replaceSection(body, heading, stored)).toBe(body);
+			}
+		}
+	});
+});
+
+describe("MANAGED_HEADINGS", () => {
+	it("covers every heading the plugin scaffolds or edits", () => {
+		const used = [
+			...parseSections(sessionBodyScaffold()),
+			...parseSections(campaignBodyScaffold()),
+			...parseSections(sessionZeroBodyScaffold()),
+		].map((s) => s.heading);
+		used.push(...STEPS.flatMap((step) => (step.sectionHeading ? [step.sectionHeading] : [])));
+		used.push(MONSTER_STAT_BLOCK_HEADING, MONSTER_NOTES_HEADING, "Recap", "Stars and wishes", "Aspects", "Generator notes");
+		expect(used.filter((heading) => !MANAGED_HEADINGS.includes(heading))).toEqual([]);
 	});
 });
 

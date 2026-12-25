@@ -80,23 +80,10 @@ export function mountBottomPane(pane: HTMLElement, host: BottomPaneHost, session
 	});
 	notesArea.value = sectionContent(bodyText, "Notes");
 
-	// Pinned commit chain: `pinnedPath` never follows a session switch, and
-	// every write queues behind the previous one so `run()` can hand the
-	// panel a promise that covers a commit already in flight.
+	// Pinned: `pinnedPath` never follows a session switch.
 	const pinnedPath = sessionPath;
-	let inFlight: Promise<unknown> = Promise.resolve();
-	const commit = (): Promise<unknown> => {
-		inFlight = inFlight.then(() => host.writeSectionAt(pinnedPath, "Notes", notesArea.value));
-		return inFlight;
-	};
-	const debouncedCommit = debounce(() => void commit(), 800, true);
-	host.registerDebounce({
-		cancel: () => debouncedCommit.cancel(),
-		run: () => {
-			debouncedCommit.run();
-			return inFlight;
-		},
-	});
+	const debouncedCommit = debounce(() => void host.writeSectionAt(pinnedPath, "Notes", notesArea.value), 800, true);
+	host.registerDebounce(debouncedCommit);
 	host.registerDomEvent(notesArea, "input", () => debouncedCommit());
 	host.registerDomEvent(notesArea, "blur", () => debouncedCommit.run());
 
