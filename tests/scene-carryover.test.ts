@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
 	autoCarryScenes,
+	bringOverScenes,
 	carryScenesContent,
 	latestSession,
 	sceneCarryEnabled,
-	scenesToBringOver,
 	unplayedScenes,
 } from "../src/sessions/scene-carryover";
 import type { SessionModel } from "../src/sessions/types";
@@ -56,16 +56,24 @@ describe("carryScenesContent", () => {
 	});
 });
 
-describe("scenesToBringOver", () => {
-	it("skips scenes the current list already has, ignoring case and spacing", () => {
-		const rows = scenesToBringOver(body("- [ ] The bridge\n- [ ] Kobold toll\n- [x] Played"), ["  the BRIDGE "]);
-		expect(rows.map((r) => r.text)).toEqual(["Kobold toll"]);
+describe("bringOverScenes", () => {
+	it("skips scenes the list already has, ignoring case and spacing, and leaves those as they are", () => {
+		const prior = body("- [ ] The bridge\n- [ ] Kobold toll\n    2d6 kobolds\n- [x] Played");
+		expect(bringOverScenes("*   the BRIDGE \n    at night\n", prior)).toEqual({
+			section: "*   the BRIDGE \n    at night\n- [ ] Kobold toll\n    2d6 kobolds",
+			added: 1,
+		});
 	});
 
-	it("is empty on a second press", () => {
+	it("adds nothing on a second press", () => {
 		const prior = body("- [ ] The bridge\n- [ ] Kobold toll");
-		const first = scenesToBringOver(prior, []);
-		expect(scenesToBringOver(prior, first.map((r) => r.text))).toEqual([]);
+		const first = bringOverScenes("", prior);
+		expect(first).toEqual({ section: "- [ ] The bridge\n- [ ] Kobold toll", added: 2 });
+		expect(bringOverScenes(first?.section ?? "", prior)).toEqual({ ...first, added: 0 });
+	});
+
+	it("refuses a section that isn't a list", () => {
+		expect(bringOverScenes("Some prose\n- [ ] The bridge", body("- [ ] Kobold toll"))).toBeNull();
 	});
 });
 

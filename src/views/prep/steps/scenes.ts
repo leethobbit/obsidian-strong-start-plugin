@@ -1,7 +1,10 @@
-import { Notice, setIcon, TFile } from "obsidian";
+import { Notice, setIcon } from "obsidian";
 import { renderListSectionEditor } from "./list-section-editor";
 import { sectionEditorCtxFrom } from "./section-editor-ctx";
-import { latestSession, sceneCarryEnabled, scenesToBringOver } from "../../../sessions/scene-carryover";
+import { bringOverScenes, latestSession, sceneCarryEnabled } from "../../../sessions/scene-carryover";
+import { findNote } from "../../../lib/find-note";
+import { tryFileOp } from "../../../lib/notify";
+import type { SessionModel } from "../../../sessions/types";
 import type { StepContext } from "../step-context";
 
 export function renderScenesStep(container: HTMLElement, ctx: StepContext): void {
@@ -27,7 +30,7 @@ export function renderScenesStep(container: HTMLElement, ctx: StepContext): void
 		bringBtn.createSpan({ text: " Bring over unplayed" });
 	}
 
-	const editor = renderListSectionEditor(container, sectionEditorCtxFrom(ctx), ctx.body, {
+	renderListSectionEditor(container, sectionEditorCtxFrom(ctx), ctx.body, {
 		stepId: "scenes",
 		heading: "Scenes",
 		placeholder: "A scene…",
@@ -44,25 +47,28 @@ export function renderScenesStep(container: HTMLElement, ctx: StepContext): void
 		withDetail: true,
 	});
 
-	if (bringBtn && prior) {
-		ctx.registerDomEvent(bringBtn, "click", () => {
-			void (async () => {
-				const file = ctx.app.vault.getFileByPath(prior.path);
-				if (!(file instanceof TFile)) {
-					new Notice(`Couldn't find session ${prior.session}'s note.`);
-					return;
-				}
-				const additions = scenesToBringOver(await ctx.app.vault.read(file), editor.rowTexts());
-				if (additions.length === 0) {
-					new Notice(`No unplayed scenes left to bring over from session ${prior.session}.`);
-					return;
-				}
-				editor.addRows(additions);
-				ctx.requestSoftRefresh();
-				new Notice(
-					`${additions.length} scene${additions.length === 1 ? "" : "s"} brought over from session ${prior.session}.`
-				);
-			})();
-		});
-	}
+	if (bringBtn && prior) ctx.registerDomEvent(bringBtn, "click", () => void bringOver(ctx, prior));
+}
+
+async function bringOver(ctx: StepContext, prior: SessionModel): Promise<void> {
+	const priorBody = await tryFileOp(async () => {
+		const file = findNote(ctx.app, prior.path);
+		if (!file) throw new Error(`Note not found: ${prior.path}`);
+		return ctx.app.vault.read(file);
+	}, `Couldn't read session ${prior.session}'s note.`);
+	if (priorBody === null) return;
+
+	let isList = true;
+	let added = 0;
+	const saved = await ctx.editSection("Scenes", (section) => {
+		const result = bringOverScenes(section, priorBody);
+		isList = result !== null;
+		added = result?.added ?? 0;
+		return result?.section ?? null;
+	});
+	if (!saved) return;
+
+	if (!isList) new Notice("Scenes were edited outside the board. Open the note to fix them first.");
+	else if (added === 0) new Notice(`No unplayed scenes left to bring over from session ${prior.session}.`);
+	else new Notice(`${added} scene${added === 1 ? "" : "s"} brought over from session ${prior.session}.`);
 }

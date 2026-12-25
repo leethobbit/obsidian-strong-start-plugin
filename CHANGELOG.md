@@ -9,7 +9,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ### Added
 
-- Scene carry-over (optional, behind a feature toggle in settings): mark scenes as played while running a session, and bring the unplayed ones into the next session, either when you end a session or from the Scenes step in Prep.
+- Scene carry-over: mark scenes as played in Prep as well as in Run, and use "Bring over unplayed" in the Scenes step to add what the previous session didn't get to. With "Carry unplayed scenes" switched on in settings (it's off by default), every new session starts with those scenes. The whole feature can be switched off too. Thanks to [Kerdude](https://github.com/Kerdude) ([#2](https://github.com/leethobbit/obsidian-strong-start-plugin/pull/2)).
 
 ## [0.7.0] - 2026-12-25
 

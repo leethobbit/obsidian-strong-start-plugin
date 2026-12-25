@@ -75,12 +75,6 @@ export interface ListSectionEditorHandle {
 	 * one-liner directly rather than routing through a text input. Replaces a
 	 * lone empty placeholder row instead of leaving a blank row above it. */
 	addRow(text: string): void;
-	/** Append whole rows (done flag and detail included) and commit — used by
-	 * the Scenes step's "Bring over unplayed". Same lone-empty-row replacement
-	 * as `addRow`. */
-	addRows(newRows: readonly TaskRow[]): void;
-	/** Current row texts, for callers that dedupe before `addRows`. */
-	rowTexts(): string[];
 }
 
 function parse(content: string, taskAware: boolean): { rows: TaskRow[]; malformed: boolean } {
@@ -116,7 +110,7 @@ export function renderListSectionEditor(
 	if (parsed.malformed) {
 		renderMalformedBanner(container, ctx, options.heading);
 		// No rows to append to — the banner's "Open note" is the only affordance.
-		return { addRow: () => {}, addRows: () => {}, rowTexts: () => [] };
+		return { addRow: () => {} };
 	}
 
 	let rows: EditorRow[] = parsed.rows.length > 0 ? parsed.rows : [{ text: "", done: false }];
@@ -150,6 +144,10 @@ export function renderListSectionEditor(
 				});
 				setIcon(doneBtn, row.done ? "check-circle-2" : "circle");
 				doneBtn.disabled = row.text.trim().length === 0;
+				// Typing doesn't redraw the row. (Bubbles up here after the input's own handler.)
+				ctx.registerDomEvent(rowEl, "input", () => {
+					doneBtn.disabled = rows[index].text.trim().length === 0;
+				});
 				ctx.registerDomEvent(doneBtn, "click", () => {
 					rows[index] = { ...rows[index], done: !rows[index].done };
 					focusIndex = null;
@@ -302,18 +300,6 @@ export function renderListSectionEditor(
 			focusIndex = null;
 			rebuildRows();
 			commit();
-		},
-		addRows(newRows: readonly TaskRow[]): void {
-			const additions = newRows.filter((row) => row.text.trim().length > 0).map((row) => ({ ...row }));
-			if (additions.length === 0) return;
-			const kept = rows.length === 1 && rows[0].text.trim().length === 0 ? [] : rows;
-			rows = [...kept, ...additions];
-			focusIndex = null;
-			rebuildRows();
-			commit();
-		},
-		rowTexts(): string[] {
-			return rows.map((row) => row.text);
 		},
 	};
 }

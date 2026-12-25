@@ -5,7 +5,7 @@ const NOTE_RE = /^---\n([\s\S]*?)\n---\n/;
 
 type Lazy = Record<string, unknown>;
 
-/** Notes in memory, behind the five vault calls that saving uses. The
+/** Notes in memory, behind the few vault calls that saving uses. The
  * frontmatter is JSON, which is also valid YAML. */
 export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>) {
 	const files = new Map<string, { file: TFile; text: string }>();
@@ -45,6 +45,8 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 				return put(path, undefined, body);
 			},
 			cachedRead: async (file: TFile) => entry(file).text,
+			read: async (file: TFile) => entry(file).text,
+			getFolderByPath: (path: string) => ({ path }),
 		},
 		fileManager: {
 			processFrontMatter: (file: TFile, change: (fm: Record<string, unknown>) => void) =>

@@ -8,7 +8,7 @@
 // That keeps it simple and means a carried scene the GM deletes stays deleted:
 // there's no older copy for a later carry to resurrect.
 
-import { parseTaskBulletSection, renderTaskBulletRows, type TaskRow } from "./bullet-list";
+import { appendTaskRows, parseTaskBulletSection, renderTaskBulletRows, type TaskRow } from "./bullet-list";
 import { sectionContent } from "../lib/sections";
 import { featureEnabled } from "../features";
 import type { LazyCampaignPluginSettings } from "../settings/settings";
@@ -40,12 +40,16 @@ export function carryScenesContent(priorBody: string): string {
 	return renderTaskBulletRows(unplayedScenes(priorBody));
 }
 
-/** "Bring over unplayed" for an existing session: the prior body's unplayed
- * rows minus any whose text the current list already has (trimmed,
- * case-insensitive), so pressing it twice never duplicates. */
-export function scenesToBringOver(priorBody: string, currentTexts: readonly string[]): TaskRow[] {
-	const have = new Set(currentTexts.map(sceneKey));
-	return unplayedScenes(priorBody).filter((row) => !have.has(sceneKey(row.text)));
+/** "Bring over unplayed" for an existing session: its Scenes section with the
+ * prior body's unplayed rows added, minus any whose text it already has
+ * (trimmed, case-insensitive), so pressing it twice never duplicates. What the
+ * section already says is left as it is. Null when it isn't a list. */
+export function bringOverScenes(section: string, priorBody: string): { section: string; added: number } | null {
+	const { rows, malformed } = parseTaskBulletSection(section);
+	if (malformed) return null;
+	const have = new Set(rows.map((row) => sceneKey(row.text)));
+	const missing = unplayedScenes(priorBody).filter((row) => !have.has(sceneKey(row.text)));
+	return { section: missing.length > 0 ? appendTaskRows(section, missing) : section, added: missing.length };
 }
 
 function sceneKey(text: string): string {

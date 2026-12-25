@@ -197,7 +197,16 @@ export function setTaskDone(section: string, ref: TaskRef, done: boolean): strin
 
 /** Add one bullet at the end of a section, leaving the rest as it is. */
 export function appendBullet(section: string, text: string): string {
-	return section.trim().length === 0 ? `- ${text}` : `${section.trimEnd()}\n- ${text}`;
+	return appendLines(section, `- ${text}`);
+}
+
+/** The same for whole scenes, detail included. */
+export function appendTaskRows(section: string, rows: readonly TaskRow[]): string {
+	return appendLines(section, renderTaskBulletRows(rows));
+}
+
+function appendLines(section: string, lines: string): string {
+	return section.trim().length === 0 ? lines : `${section.trimEnd()}\n${lines}`;
 }
 
 /** Four spaces — enough for Obsidian/CommonMark to treat the block as the
