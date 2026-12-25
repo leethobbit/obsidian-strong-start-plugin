@@ -171,8 +171,9 @@ interface EditedRow {
 
 /** Match the edited rows to the old ones: unchanged rows at both ends match
  * up, and what is left in between pairs off in order. A die table's blank rows
- * can't be shown in the editor, so they are put back behind the row they
- * followed. */
+ * can't be shown in the editor: each goes to the first row added behind the
+ * row it followed (which takes its range, unless it was given a weight), and
+ * stays blank there otherwise. */
 function pairRows(before: readonly TableRow[], after: readonly TableRow[]): EditedRow[] {
 	const shown = before.map((_, i) => i).filter((i) => before[i].text.length > 0);
 	const shorter = Math.min(shown.length, after.length);
@@ -192,7 +193,9 @@ function pairRows(before: readonly TableRow[], after: readonly TableRow[]): Edit
 		edited.forEach(({ source }, j) => {
 			if (source !== null && source < i) behind = j;
 		});
-		edited.splice(behind + 1, 0, { row, source: i });
+		const added = edited[behind + 1];
+		if (added === undefined || added.source !== null) edited.splice(behind + 1, 0, { row, source: i });
+		else edited[behind + 1] = { row: { ...added.row, weight: added.row.weight ?? row.weight }, source: i };
 	});
 	return edited;
 }

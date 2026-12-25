@@ -1015,12 +1015,15 @@ export class RunPanel {
 		const file = this.view.app.vault.getFileByPath(session.path);
 		if (!(file instanceof TFile)) return;
 
+		// The dialog starts out empty, so what the note already has under these
+		// headings (an earlier recap, say) is added to, never replaced.
+		const addTo = (heading: string, text: string): Promise<string | null> =>
+			updateNoteSection(this.view.app, file.path, heading, (current) => (current.length > 0 ? `${current}\n\n${text}` : text));
+
 		const done = beginSelfWrite(file.path);
 		try {
 			const result = await tryFileOp(async () => {
-				if (recapText.length > 0) {
-					await updateNoteSection(this.view.app, file.path, "Recap", () => recapText);
-				}
+				if (recapText.length > 0) await addTo("Recap", recapText);
 				// Stars & wishes land in their OWN section, not the recap — the
 				// player-recap export shares `## Recap` verbatim, and table
 				// feedback is the GM's working material, not story-so-far.
@@ -1031,7 +1034,7 @@ export class RunPanel {
 					]
 						.filter((line): line is string => line !== null)
 						.join("\n\n");
-					await updateNoteSection(this.view.app, file.path, "Stars and wishes", () => feedback);
+					await addTo("Stars and wishes", feedback);
 				}
 				await writeLazyFrontmatter(
 					this.view.app,

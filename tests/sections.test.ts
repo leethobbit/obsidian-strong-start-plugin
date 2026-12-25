@@ -85,6 +85,31 @@ describe("parseSections", () => {
 		expect(replaceSection(body, "Fronts", "### Cult")).toContain("## Notes\ny\n```\nNo flanking.\n");
 	});
 
+	it("keeps a fenced stat block, though a session and a monster note both have Notes", () => {
+		const body = "## Strong start\n\n## Scenes\n\n## Rewards\n\n## Notes\nMill ogre:\n```\n## Stat block\nAC 11\n```\nHe is afraid of bells.\n\n## Log\n";
+		expect(sectionContent(body, "Notes")).toBe("Mill ogre:\n```\n## Stat block\nAC 11\n```\nHe is afraid of bells.");
+	});
+
+	it("keeps a fenced heading that is out of place, even if the note lacks that section", () => {
+		const body = "## Strong start\nRead the letter:\n```\n## Notes\nburn after reading\n```\nThen the bell rings.\n\n## Scenes\n- [ ] a\n\n## Log\n";
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Strong start", "Scenes", "Log"]);
+		expect(replaceSection(body, "Notes", "Jo owes 5 gp")).toBe(`${body}\n## Notes\nJo owes 5 gp\n`);
+	});
+
+	it("does not pair two stray openers in different sections", () => {
+		const body = "## Strong start\n```\nhalf\n\n## Scenes\n- one\n\n## Rewards\n\n## Notes\n```\nmore\n\n## Log\n";
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Strong start", "Scenes", "Rewards", "Notes", "Log"]);
+	});
+
+	it("reads a fence that opens on a list line", () => {
+		const list = "- ```\n  The door hums.\n  ```\n1. ~~~ text\n   left open";
+		const body = `## Log\n\n## Notes\nDraft:\n\`\`\`\n## Recap\nLast time\n\`\`\`\nGive Bo the sword.\n${list}\nBring dice.\n`;
+		expect(parseSections(body).map((s) => s.heading)).toEqual(["Log", "Notes"]);
+		// Nothing to close, and nothing below the item is swallowed.
+		const saved = replaceSection("## Notes\n\n## Log\n- 19:00 start\n", "Notes", list);
+		expect(saved).toBe(`## Notes\n${list}\n\n## Log\n- 19:00 start\n`);
+	});
+
 	it("still finds a recap behind a stray opener when the fences don't pair up", () => {
 		for (const later of ["```\ncode\n```", "```js\ncode\n```"]) {
 			const body = `## Log\n- 19:00 start\n\n## Notes\n\`\`\`\nhalf-typed\n\n## Recap\nWe won.\n${later}\n`;

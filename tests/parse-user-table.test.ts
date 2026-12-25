@@ -280,6 +280,23 @@ describe("replaceTableRows", () => {
 		expect(edit(HOARD, (l) => l.slice(0, 3))).toBe(HOARD.replace("\n| 6 | The crown |", ""));
 	});
 
+	it("fills blank rows before adding new ones", () => {
+		const d6 = ["| d6 | Rumor |", "|--|--|", "| 1 | The mill |", "| 2 | |", "| 3-5 | |", "| 6 | |"].join("\n");
+		expect(edit(d6, (l) => [...l, "The reeve"])).toBe(d6.replace("| 2 | |", "| 2 | The reeve |"));
+		expect(edit(d6, (l) => [...l, "The reeve", "A wolf"])).toBe(
+			d6.replace("| 2 | |", "| 2 | The reeve |").replace("| 3-5 | |", "| 3-5 | A wolf |")
+		);
+		expect(edit(d6, () => ["One", "Two", "Three", "Four", "Five"])?.split("\n").slice(2)).toEqual([
+			"| 1 | One |",
+			"| 2 | Two |",
+			"| 3-5 | Three |",
+			"| 6 | Four |",
+			"| 7 | Five |",
+		]);
+		const blank = d6.replace("The mill ", "");
+		expect(edit(blank, () => ["One", "Two"])).toBe(d6.replace("The mill", "One").replace("| 2 | |", "| 2 | Two |"));
+	});
+
 	it("leaves the numbers of existing rows alone in a table with gaps", () => {
 		const omens = ["| 2d6 | Omen |", "|--|--|", "| 2 | Comet |", "| 3-6 | Crows |", "| 7 | Nothing |", "| 12 | Eclipse |"].join("\n");
 		expect(edit(omens, (l) => [...l, "Fog"])).toBe(`${omens}\n| 13 | Fog |`);

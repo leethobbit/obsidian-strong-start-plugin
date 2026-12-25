@@ -6,9 +6,14 @@
 // writes the note's own style back, so section parsers never see "\r\n" from
 // a note edited outside Obsidian.
 
-/** The H2 sections of each kind of note: those it is created with, and those
- * the plugin adds the first time they are needed. */
-const NOTE_KINDS: ReadonlyArray<{ scaffold: readonly string[]; later: readonly string[] }> = [
+interface NoteKind {
+	/** The H2 sections a note is created with, in order. */
+	scaffold: readonly string[];
+	/** Those the plugin adds the first time they are needed. */
+	later: readonly string[];
+}
+
+const NOTE_KINDS: readonly NoteKind[] = [
 	{ scaffold: ["Campaign pitch", "Six truths", "Fronts", "House rules"], later: [] },
 	{ scaffold: ["Strong start", "Scenes", "Rewards", "Notes", "Log"], later: ["Recap", "Stars and wishes"] },
 	{ scaffold: ["Expectations", "Logistics"], later: [] },
@@ -20,10 +25,16 @@ const NOTE_KINDS: ReadonlyArray<{ scaffold: readonly string[]; later: readonly s
 /** Every H2 the plugin itself scaffolds, reads or writes. */
 export const MANAGED_HEADINGS: readonly string[] = NOTE_KINDS.flatMap((kind) => [...kind.scaffold, ...kind.later]);
 
-const lowerCased = (headings: readonly string[]): ReadonlySet<string> => new Set(headings.map((h) => h.toLowerCase()));
-const MANAGED_KEYS = lowerCased(MANAGED_HEADINGS);
-const LATER_KEYS = lowerCased(NOTE_KINDS.flatMap((kind) => kind.later));
-const KIND_KEYS = NOTE_KINDS.map((kind) => lowerCased([...kind.scaffold, ...kind.later]));
+const KIND_KEYS: readonly NoteKind[] = NOTE_KINDS.map((kind) => ({
+	scaffold: kind.scaffold.map((h) => h.toLowerCase()),
+	later: kind.later.map((h) => h.toLowerCase()),
+}));
+const keysOf = (kind: NoteKind): string[] => [...kind.scaffold, ...kind.later];
+const MANAGED_KEYS: ReadonlySet<string> = new Set(KIND_KEYS.flatMap(keysOf));
+/** Headings that tell what kind of note this is: "Notes" alone doesn't. */
+const TELLTALE_KEYS: ReadonlySet<string> = new Set(
+	Array.from(MANAGED_KEYS).filter((key) => KIND_KEYS.filter((kind) => keysOf(kind).includes(key)).length === 1)
+);
 
 export interface Section {
 	/** Heading text as written, trimmed (original casing preserved). */
@@ -74,6 +85,32 @@ function managedHeadingKey(line: string): string | null {
 	return key !== undefined && MANAGED_KEYS.has(key) ? key : null;
 }
 
+// A fence can also open on the first line of a list item ("- ```").
+const LIST_FENCE_RE = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+((?:`{3,}|~{3,}).*)$/;
+
+/** `lines` with every fence inside a list item blanked out. Such a fence ends
+ * with its item at the latest, so it never hides a heading, but its closing
+ * line looks like the opener of a top-level one. */
+function withoutListFences(lines: readonly string[]): string[] {
+	let topLevel: string | null = null;
+	let inItem: string | null = null;
+	return lines.map((line) => {
+		if (inItem !== null && /^\S/.test(line)) inItem = null;
+		if (inItem !== null) {
+			if (closesFence(line.trim(), inItem)) inItem = null;
+			return "";
+		}
+		if (topLevel !== null) {
+			if (closesFence(line, topLevel)) topLevel = null;
+			return line;
+		}
+		inItem = fenceOpener(LIST_FENCE_RE.exec(line)?.[1] ?? "");
+		if (inItem !== null) return "";
+		topLevel = fenceOpener(line);
+		return line;
+	});
+}
+
 /** Whether pairing fences the CommonMark way leaves the last one open, i.e.
  * the note has a stray opener somewhere. */
 function hasUnpairedFence(lines: readonly string[]): boolean {
@@ -83,6 +120,19 @@ function hasUnpairedFence(lines: readonly string[]): boolean {
 		else if (closesFence(line, opener)) opener = null;
 	}
 	return opener !== null;
+}
+
+/** Whether a scaffolded section found between `before` and `after` is where
+ * notes of this kind have it. "Notes" and "Log" go either way round: notes
+ * from before "Notes" was scaffolded got it at the end. */
+function isInOrder(
+	scaffold: readonly string[],
+	key: string,
+	before: ReadonlyArray<string | null>,
+	after: ReadonlyArray<string | null>
+): boolean {
+	const rank = (k: string | null): number => (k === null ? -1 : scaffold.indexOf(k === "log" ? "notes" : k));
+	return before.every((k) => rank(k) <= rank(key)) && after.every((k) => rank(k) === -1 || rank(k) >= rank(key));
 }
 
 /**
@@ -106,32 +156,39 @@ function findFenceSpans(body: string): Array<{ start: number; end: number }> {
 	}
 
 	const managed = lines.map(managedHeadingKey);
-	const unpaired = hasUnpairedFence(lines);
+	const fenceLines = withoutListFences(lines);
+	const unpaired = hasUnpairedFence(fenceLines);
 
 	/** A managed heading inside the block is a real section, not sample code,
-	 * when it is the note's only copy and this kind of note should have one. A
-	 * section that is only added later may simply not exist yet, so there the
-	 * fences themselves must also look wrong. */
+	 * when it is the note's only copy, this is the kind of note that has one,
+	 * and either the fences look wrong or it is a scaffolded section in its
+	 * usual place. (One that is only added later may simply not exist yet.) */
 	const hidesRealSection = (from: number, to: number, opener: string): boolean => {
-		const outside = new Set(managed.filter((_, i) => i < from || i > to));
-		const secondOpener = lines.slice(from + 1, to).some((line) => {
-			const fence = parseFence(line);
-			return fence !== null && fence.info.length > 0 && fence.marker[0] === opener[0] && fence.marker.length >= opener.length;
-		});
+		const before = managed.slice(0, from);
+		const after = managed.slice(to + 1);
+		const outside = new Set([...before, ...after].filter((k): k is string => k !== null));
+		const looksWrong =
+			unpaired ||
+			fenceLines.slice(from + 1, to).some((line) => {
+				const fence = parseFence(line);
+				return fence !== null && fence.info.length > 0 && fence.marker[0] === opener[0] && fence.marker.length >= opener.length;
+			});
 		return managed.slice(from, to).some((key) => {
 			if (key === null || outside.has(key)) return false;
-			const belongs =
-				KIND_KEYS.some((kind) => kind.has(key) && Array.from(kind).some((k) => outside.has(k))) ||
-				!Array.from(outside).some((k) => k !== null);
-			return belongs && (!LATER_KEYS.has(key) || unpaired || secondOpener);
+			return KIND_KEYS.some((kind) => {
+				const keys = keysOf(kind);
+				if (!keys.includes(key)) return false;
+				if (outside.size > 0 && !keys.some((k) => outside.has(k) && TELLTALE_KEYS.has(k))) return false;
+				return looksWrong || (kind.scaffold.includes(key) && isInOrder(kind.scaffold, key, before, after));
+			});
 		});
 	};
 
 	const spans: Array<{ start: number; end: number }> = [];
 	for (let i = 0; i < lines.length; i++) {
-		const opener = fenceOpener(lines[i]);
+		const opener = fenceOpener(fenceLines[i]);
 		if (opener === null) continue;
-		const close = lines.findIndex((line, j) => j > i && closesFence(line, opener));
+		const close = fenceLines.findIndex((line, j) => j > i && closesFence(line, opener));
 		if (close === -1 || hidesRealSection(i, close, opener)) continue;
 		spans.push({ start: offsets[i], end: Math.min(offsets[close] + lines[close].length + 1, body.length) });
 		i = close;
@@ -148,10 +205,12 @@ function findFenceSpans(body: string): Array<{ start: number; end: number }> {
  */
 function containContent(content: string): string {
 	let opener: string | null = null;
-	const lines = content.split(/\r?\n/).map((line) => {
+	const typed = content.split(/\r?\n/);
+	const fenceLines = withoutListFences(typed);
+	const lines = typed.map((line, i) => {
 		const fenced = opener !== null;
-		if (opener === null) opener = fenceOpener(line);
-		else if (closesFence(line, opener)) opener = null;
+		if (opener === null) opener = fenceOpener(fenceLines[i]);
+		else if (closesFence(fenceLines[i], opener)) opener = null;
 		const demote = fenced ? managedHeadingKey(line) !== null : HEADING_LINE_RE.test(line);
 		return demote ? `#${line}` : line;
 	});
