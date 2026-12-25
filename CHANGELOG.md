@@ -7,6 +7,10 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ## [Unreleased]
 
+### Added
+
+- Scene carry-over (optional, behind a feature toggle in settings): mark scenes as played while running a session, and bring the unplayed ones into the next session, either when you end a session or from the Scenes step in Prep.
+
 ## [0.6.2] - 2026-12-24
 
 ### Fixed
