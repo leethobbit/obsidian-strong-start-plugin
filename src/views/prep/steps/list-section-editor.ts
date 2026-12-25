@@ -39,11 +39,14 @@ export interface ListSectionOptions {
 	heading: string;
 	placeholder: string;
 	hint: string;
-	/** Round-trip `- [ ]`/`- [x]` done flags without ever exposing a done
-	 * checkbox in this editor — it only ever edits row text; run mode owns
-	 * toggling done. Defaults to false: Rewards has no done concept and stays
-	 * on plain `-` bullets (docs/plan.md M6). */
+	/** Round-trip `- [ ]`/`- [x]` done flags. Without `withDoneToggle` the
+	 * editor only edits row text and run mode owns toggling done. Defaults to
+	 * false: Rewards has no done concept and stays on plain `-` bullets
+	 * (docs/plan.md M6). */
 	taskAware?: boolean;
+	/** Per-row played/done toggle, so prep can mark scenes played after the
+	 * fact (scene carry-over keys off it). Requires `taskAware`. Scenes only. */
+	withDoneToggle?: boolean;
 	/** Optional roll affordance shown beside any currently-empty row — the
 	 * uniform suggestion chip (Insert/Reroll/×), never auto-filling
 	 * (AGENTS.md "Rolls never auto-insert"). Foundation's Six truths editor
@@ -101,6 +104,7 @@ export function renderListSectionEditor(
 ): ListSectionEditorHandle {
 	const taskAware = options.taskAware ?? false;
 	const withDetail = (options.withDetail ?? false) && taskAware;
+	const withDoneToggle = (options.withDoneToggle ?? false) && taskAware;
 	const parsed = parse(sectionContent(body, options.heading), taskAware);
 
 	if (parsed.malformed) {
@@ -126,7 +130,31 @@ export function renderListSectionEditor(
 		listEl.empty();
 
 		rows.forEach((row, index) => {
-			const rowEl = listEl.createDiv({ cls: "strong-start-list-row" });
+			const rowEl = listEl.createDiv({
+				cls: `strong-start-list-row${withDoneToggle && row.done ? " is-done" : ""}`,
+			});
+			if (withDoneToggle) {
+				const doneBtn = rowEl.createEl("button", {
+					cls: "strong-start-icon-button strong-start-list-row-done-toggle",
+					attr: {
+						"aria-label": row.done ? "Played — mark unplayed" : "Mark played",
+						"aria-pressed": row.done ? "true" : "false",
+						type: "button",
+					},
+				});
+				setIcon(doneBtn, row.done ? "check-circle-2" : "circle");
+				doneBtn.disabled = row.text.trim().length === 0;
+				// Typing doesn't redraw the row. (Bubbles up here after the input's own handler.)
+				ctx.registerDomEvent(rowEl, "input", () => {
+					doneBtn.disabled = rows[index].text.trim().length === 0;
+				});
+				ctx.registerDomEvent(doneBtn, "click", () => {
+					rows[index] = { ...rows[index], done: !rows[index].done };
+					focusIndex = null;
+					rebuildRows();
+					commit();
+				});
+			}
 			const input = rowEl.createEl("input", {
 				type: "text",
 				cls: "strong-start-list-row-input",

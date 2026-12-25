@@ -43,6 +43,13 @@ export interface StepContext {
 	 * own idle timers before calling this — it always writes immediately. */
 	writeSection: (heading: string, content: string) => Promise<void>;
 
+	/** Change one section from what it says in the note at that moment, then
+	 * redraw the step. For adding to a section without typing in its editor:
+	 * an editor may have been replaced by the time there is something to add.
+	 * `change` returns null to leave the note alone. Resolves to false when the
+	 * save failed (the Notice has been shown). */
+	editSection: (heading: string, change: (section: string) => string | null) => Promise<boolean>;
+
 	/** Open a note in a new tab — shared by roster rows, chip links, and the
 	 * malformed-section banner's "Open note" affordance. */
 	openNote: (path: string) => Promise<void>;

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { patchSecretFrom, patchSecretIn, patchSession } from "../src/sessions/session-files";
+import { createNextSession, patchSecretFrom, patchSecretIn, patchSession } from "../src/sessions/session-files";
 import { archiveLaterCopy, revealSecret, unrevealSecret } from "../src/sessions/secrets-ops";
 import { readSessionFm } from "../src/sessions/session-schema";
 import type { SessionModel } from "../src/sessions/types";
 import { isSelfWrite } from "../src/lib/self-write";
+import { sectionContent } from "../src/lib/sections";
+import { DEFAULT_SETTINGS } from "../src/settings/settings";
+import type { CampaignModel } from "../src/campaigns/types";
+import type { CampaignStore } from "../src/campaigns/campaign-store";
 import { fakeVault } from "./support/fake-vault";
 
 const S = (n: number) => `Sessions/${n}.md`;
@@ -21,6 +25,41 @@ function campaign(...secrets: Array<Array<Record<string, unknown>>>) {
 }
 
 const secret = (extra: Record<string, unknown> = {}) => ({ id: "s-1", text: "The mayor is a doppelganger", ...extra });
+
+describe("createNextSession", () => {
+	const scenes = (list: string) => `## Strong start\n\n## Scenes\n${list}\n\n## Rewards\n\n- A ring\n`;
+	const setup = () => {
+		const session = (n: number) => ({ type: "session", campaign: "[[Camp]]", session: n });
+		const vault = fakeVault({
+			[S(1)]: { lazy: session(1), body: scenes("- [ ] Too old to carry") },
+			[S(2)]: { lazy: session(2), body: scenes("- [x] Played\n- [ ] The bridge\n    Troll wants a toll") },
+		});
+		const store = { sessionsOf: () => [2, 1].map((n) => ({ ...readSessionFm(vault.lazy(S(n)))!, path: S(n) })) };
+		const create = (carryScenes: boolean) =>
+			createNextSession(
+				vault.app,
+				{ ...DEFAULT_SETTINGS, carryScenes },
+				{ path: "Camp.md", name: "Camp" } as CampaignModel,
+				store as unknown as CampaignStore
+			);
+		return { vault, create };
+	};
+
+	it("starts with the latest session's unplayed scenes, in the same write as the rest of the note", async () => {
+		const { vault, create } = setup();
+		const { path } = await create(true);
+		expect(vault.state.writes).toBe(1);
+		expect(sectionContent(vault.body(path), "Scenes")).toBe("- [ ] The bridge\n    Troll wants a toll");
+		expect(sectionContent(vault.body(path), "Rewards")).toBe("");
+		expect(vault.lazy(path)).toMatchObject({ type: "session", session: 3 });
+	});
+
+	it("carries no scenes unless that is switched on", async () => {
+		const { vault, create } = setup();
+		const { path } = await create(false);
+		expect(sectionContent(vault.body(path), "Scenes")).toBe("");
+	});
+});
 
 describe("patchSession", () => {
 	it("changes the note as it is, not a model read earlier, and is marked as our own write", async () => {

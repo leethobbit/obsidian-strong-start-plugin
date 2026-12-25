@@ -7,6 +7,7 @@ import { PendingWrites } from "../../lib/pending-writes";
 import { sectionContent } from "../../lib/sections";
 import { parseTaskBulletSection, setTaskDone, taskRef, type TaskRow } from "../../sessions/bullet-list";
 import { deriveRunTallies } from "../../sessions/run-derive";
+import { autoCarryScenes, latestSession } from "../../sessions/scene-carryover";
 import { revealSecret, unrevealSecret } from "../../sessions/secrets-ops";
 import { sameSession } from "../../sessions/session-schema";
 import { patchSecretFrom, patchSecretIn, patchSession } from "../../sessions/session-files";
@@ -1114,10 +1115,17 @@ export class RunPanel {
 		// (not session.session + 1 — the GM may be re-running an older session).
 		const all = [session, ...this.campaignSessions()];
 		const nextSessionNumber = Math.max(...all.map((s) => s.session)) + 1;
+		// Scenes only carry from the latest session, so re-running an older
+		// one shows no scene notice.
+		const sceneCarryCount =
+			autoCarryScenes(this.view.plugin.settings) && latestSession(all)?.path === session.path
+				? tallies.scenesTotal - tallies.scenesDone
+				: 0;
 		const added = new Map<string, AddedText>();
 		new EndSessionModal(this.view.app, {
 			tallies,
 			nextSessionNumber,
+			sceneCarryCount,
 			onSubmit: (recapText, stars, wishes) => this.handleEndSession(session, added, recapText, stars, wishes),
 		}).open();
 	}

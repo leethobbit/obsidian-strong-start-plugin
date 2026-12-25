@@ -9,6 +9,7 @@ import { parseBulletSection } from "../../sessions/bullet-list";
 import { buildSessionSheet } from "../../sessions/session-sheet";
 import { sectionContent, withSection } from "../../lib/sections";
 import { currentPath, findNote, isSameNote } from "../../lib/find-note";
+import { updateNoteSection } from "../../lib/note-sections";
 import { SectionSaver } from "../../lib/section-saver";
 import { PendingWrites } from "../../lib/pending-writes";
 import { isSelfWrite } from "../../lib/self-write";
@@ -678,6 +679,7 @@ export class PrepPanel {
 			patchFrontmatter: (mutate) => this.patchFrontmatterFor(session.path, mutate),
 			patchLaterCopies: (id, change) => this.patchLaterCopies(session.path, id, change),
 			writeSection: (heading, content) => this.writeSectionAt(session.path, heading, content),
+			editSection: (heading, change) => this.editSectionAt(session.path, heading, change),
 			openNote: (path) => this.openNote(path),
 			registerDomEvent: this.registerDomEvent,
 			registerDebounce: (d) => this.pending.add(d),
@@ -748,6 +750,19 @@ export class PrepPanel {
 		if (this.isBodyOf(path)) this.bodyText = withSection(this.bodyText, heading, content);
 		const saved = await this.sections.save(path, heading, content);
 		if (saved !== null) this.retryFailed(path);
+	}
+
+	private async editSectionAt(path: string, heading: string, change: (section: string) => string | null): Promise<boolean> {
+		// `change` has to see what was typed so far.
+		await this.pending.readSettled(() => Promise.resolve());
+		const saved = await this.pending.track(
+			tryFileOp(
+				() => updateNoteSection(this.view.app, path, heading, change),
+				"Couldn't save that section — check the console for details."
+			)
+		);
+		if (saved !== null) this.rebuildQueue.request();
+		return saved !== null;
 	}
 
 	private async openNote(path: string): Promise<void> {

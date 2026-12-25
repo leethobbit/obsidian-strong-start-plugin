@@ -72,7 +72,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Reveal, hide, retire or restore a secret | `patchSecretFrom` (`session-files.ts`): also reaches later sessions' copies |
 | Save a section the GM types in | `SectionSaver.save` |
 | Create a note with plugin data | `createLazyNote`; entities: `createPcNote` and siblings (`src/roster/entity-files.ts`) |
-| Edit note prose programmatically | `updateNoteSection` (`src/lib/note-sections.ts`) — one section at a time, computed from the content it hands you |
+| Edit note prose programmatically | `updateNoteSection` (`src/lib/note-sections.ts`) — one section at a time, computed from the content it hands you. In a prep step: `ctx.editSection`, which also redraws |
 | Add a rollable table | Core: new module in `src/content/` + registry entry. User-facing: table note with `lazyCampaign.type: table` |
 | Add a prep step behavior | `src/sessions/steps.ts` registry + a renderer in `src/views/prep/steps/` |
 | New dialog | Extend `src/lib/form-modal.ts`, fields from `form-fields.ts`; set `guardsDraft` if closing it could lose real work |
