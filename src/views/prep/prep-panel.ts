@@ -12,6 +12,7 @@ import { currentPath, findNote, isSameNote } from "../../lib/find-note";
 import { updateNoteSection } from "../../lib/note-sections";
 import { SectionSaver } from "../../lib/section-saver";
 import { PendingWrites } from "../../lib/pending-writes";
+import { ActiveTime } from "../../lib/active-time";
 import { isSelfWrite } from "../../lib/self-write";
 import { DeferredRebuildQueue, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
@@ -29,6 +30,8 @@ import type { StepContext } from "./step-context";
 import type { CampaignModel } from "../../campaigns/types";
 import type { SessionModel } from "../../sessions/types";
 import type { LazyCampaignView } from "../lazy-view";
+
+const PREP_TICK_MS = 5000;
 
 /**
  * The Prep board: master (8-step) list + a right-pane workspace per step. See
@@ -75,11 +78,11 @@ export class PrepPanel {
 
 	/** Prep timer (docs/plan.md M13): active prep minutes per session path,
 	 * in-memory only — it counts THIS sitting, not lifetime prep, and a stale
-	 * cross-restart total would make the under-30-minutes toast lie. Ticks only
-	 * accumulate while the panel is actually visible (`isShown()`), so leaving
-	 * the board open in a background tab overnight doesn't read as prep. */
+	 * cross-restart total would make the under-30-minutes toast lie. Only time
+	 * at the board counts: visible, in the window in front, and not left alone
+	 * for minutes (`ActiveTime`). */
 	private readonly prepElapsedMs = new Map<string, number>();
-	private lastTickAt: number | null = null;
+	private readonly activeTime = new ActiveTime(PREP_TICK_MS);
 	private prepTimerEl: HTMLElement | null = null;
 
 	constructor(
@@ -91,12 +94,18 @@ export class PrepPanel {
 		this.rebuildQueue = new DeferredRebuildQueue(containerEl, () => void this.doFullRebuildNow(), view.pointer);
 		this.rebuildQueue.bind(
 			(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
-			(id) => this.view.registerInterval(id)
+			(ms, run) => this.view.every(ms, run)
 		);
 		this.view.registerDomEvent(containerEl, "keydown", (evt) => this.handleKeydown(evt));
-		// Panel's own window, not the main window's global — the tick must
-		// keep firing when the view is popped out (keyboard-watch.ts rule).
-		this.view.registerInterval(containerEl.win.setInterval(() => this.tickPrepTimer(), 5000));
+		this.view.every(PREP_TICK_MS, () => this.tickPrepTimer());
+		// Anywhere in the window: a dialog, or a note open next to the board, is
+		// prep as well.
+		this.view.perWindow((win, scope) => {
+			const onInput = (): void => this.activeTime.input(Date.now());
+			for (const type of ["keydown", "pointerdown", "wheel"] as const) {
+				scope.registerDomEvent(win.document, type, onInput, { capture: true, passive: true });
+			}
+		});
 		this.view.register(() => {
 			this.disposeTransient();
 			this.retryFailed();
@@ -104,12 +113,11 @@ export class PrepPanel {
 	}
 
 	private tickPrepTimer(): void {
-		const now = Date.now();
-		const last = this.lastTickAt ?? now;
-		this.lastTickAt = now;
 		const session = this.session;
-		if (!session || !this.containerEl.isShown()) return;
-		this.prepElapsedMs.set(session.path, (this.prepElapsedMs.get(session.path) ?? 0) + (now - last));
+		const present = session !== null && this.containerEl.isShown() && this.containerEl.doc.hasFocus();
+		const spent = this.activeTime.tick(Date.now(), present);
+		if (!session || spent === 0) return;
+		this.prepElapsedMs.set(session.path, (this.prepElapsedMs.get(session.path) ?? 0) + spent);
 		this.updatePrepTimerText();
 	}
 

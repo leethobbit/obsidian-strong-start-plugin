@@ -34,6 +34,7 @@ import { EndSessionModal } from "./end-session-modal";
 import { mountDicePopover, rollDetail, type DiceConfig } from "./dice-popover";
 import { mountBottomPane, type BottomPaneHost } from "./bottom-pane";
 import { GlancePane } from "./glance-pane";
+import { SafetyCardModal } from "./safety-card-modal";
 import type { CampaignModel } from "../../campaigns/types";
 import type { Secret, SessionModel } from "../../sessions/types";
 import type { LazyCampaignView } from "../lazy-view";
@@ -83,7 +84,6 @@ export class RunPanel {
 	private sceneSaves = 0;
 
 	private textSize: RunTextSize;
-	private readonly elapsedStart = new Map<string, number>();
 	private readonly sectionStates = new Map<string, SectionState>();
 
 	/** Scene rows whose detail block is expanded, keyed by scene TEXT (indices
@@ -101,9 +101,9 @@ export class RunPanel {
 	/** By secret, the sessions changed by a reveal that then failed: they
 	 * belong to the Undo of the next try. */
 	private readonly halfRevealed = new Map<string, string[]>();
-	private undoTimeoutHandle: number | null = null;
-	/** Pending dice-toast leave/remove timeouts — cleared in `disposeDom`. */
-	private readonly diceToastHandles = new Set<number>();
+	private cancelUndoTimer: (() => void) | null = null;
+	/** Cancels the timers of the dice toasts on screen — see `disposeDom`. */
+	private readonly diceToastTimers = new Set<() => void>();
 	/** One-shot card-flip garnish (docs/plan.md M13): set just before the
 	 * re-render that follows a reveal, consumed by that render, then cleared —
 	 * so later re-renders (undo timeout, store notifications) don't replay it. */
@@ -127,6 +127,7 @@ export class RunPanel {
 
 	private shellEl: HTMLElement | null = null;
 	private timerEl: HTMLElement | null = null;
+	private clockBtnEl: HTMLElement | null = null;
 	private scenesListEl: HTMLElement | null = null;
 	private secretsListEl: HTMLElement | null = null;
 
@@ -160,17 +161,31 @@ export class RunPanel {
 		this.rebuildQueue = new DeferredRebuildQueue(containerEl, () => void this.doFullRebuildNow(false), view.pointer);
 		this.rebuildQueue.bind(
 			(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
-			(id) => this.view.registerInterval(id)
+			(ms, run) => this.view.every(ms, run)
 		);
 
-		this.view.registerDomEvent(containerEl.ownerDocument, "click", (evt) => this.handleOutsideClick(evt));
-		this.view.registerDomEvent(containerEl.ownerDocument, "keydown", (evt) => {
-			if (evt.key === "Escape" && this.dnd5eOpen) this.setDnd5eOpen(false);
+		this.view.perWindow((win, scope) => {
+			// The window it is moved to can be the one the players see. Undo goes
+			// too: its timer ends with the old window.
+			this.clearUndo();
+			this.peekedSecretId = null;
+			this.renderSecrets();
+			scope.registerDomEvent(win.document, "click", (evt) => this.handleOutsideClick(evt));
+			scope.registerDomEvent(win.document, "keydown", (evt) => {
+				if (evt.key === "Escape") this.handleEscape();
+			});
 		});
-		// All timers in this class schedule on the panel's own window (not the
-		// main window's global) so they keep working when the view is popped
-		// out — same rule keyboard-watch.ts follows.
-		this.view.registerInterval(containerEl.win.setInterval(() => this.updateTimerText(), 1000));
+		this.view.every(1000, () => {
+			this.updateTimerText();
+			// Another tab in front, by keyboard: no click has turned it back.
+			if (!this.containerEl.isShown()) this.hidePeeked();
+		});
+		const stillHere = (): void => {
+			if (this.session) this.view.plugin.runClocks.touch(this.clockPath(this.session));
+		};
+		for (const type of ["pointerdown", "keydown"] as const) {
+			this.view.registerDomEvent(containerEl, type, stillHere, { capture: true });
+		}
 		this.view.register(() => {
 			this.clearUndo();
 			this.disposeDom();
@@ -181,6 +196,7 @@ export class RunPanel {
 	render(changedPaths?: ReadonlySet<string>): void {
 		const plugin = this.view.plugin;
 		const campaign = plugin.activeCampaign();
+		if (changedPaths === undefined) this.hidePeeked(); // Run was just opened
 
 		if (!campaign) {
 			this.disposeDom();
@@ -251,14 +267,13 @@ export class RunPanel {
 
 	// ---- Rebuild ------------------------------------------------------------
 
-	/** The open session's note was renamed: same session, same clock. */
+	/** The open session's note was renamed: same session. */
 	private followRename(from: string, session: SessionModel): void {
 		this.session = session;
 		const move = <T>(map: Map<string, T>): void => {
 			const value = map.get(from);
 			if (value !== undefined) map.set(session.path, value);
 		};
-		move(this.elapsedStart);
 		move(this.sectionStates);
 		move(this.logDrafts);
 	}
@@ -279,7 +294,6 @@ export class RunPanel {
 			this.closePopover();
 			this.glancePane.resetForSession();
 			this.expandedScenes.clear();
-			if (!this.elapsedStart.has(session.path)) this.elapsedStart.set(session.path, Date.now());
 		}
 
 		// Land pending pinned writes BEFORE the body re-read — otherwise the
@@ -383,8 +397,8 @@ export class RunPanel {
 
 	private disposeDom(): void {
 		this.closePopover();
-		for (const handle of this.diceToastHandles) this.containerEl.win.clearTimeout(handle);
-		this.diceToastHandles.clear();
+		for (const cancel of this.diceToastTimers) cancel();
+		this.diceToastTimers.clear();
 		// Teardown safety net (view close, empty states): fire-and-forget
 		// flush. Rebuilds go through `readSettled` first, which awaits.
 		this.pending.release();
@@ -412,7 +426,13 @@ export class RunPanel {
 			text: ` · ${campaign.name}`,
 		});
 
-		this.timerEl = container.createDiv({ cls: "strong-start-run-timer" });
+		const clock = container.createDiv({ cls: "strong-start-run-timer" });
+		this.clockBtnEl = clock.createEl("button", { cls: "strong-start-run-icon-button", attr: { type: "button" } });
+		this.timerEl = clock.createSpan({ attr: { role: "timer" } });
+		this.reg(clock, "click", () => {
+			if (this.session) this.view.plugin.runClocks.toggle(this.clockPath(this.session));
+			this.updateTimerText();
+		});
 
 		const diceAnchor = container.createDiv({ cls: "strong-start-run-popover-anchor" });
 		const diceBtn = diceAnchor.createEl("button", {
@@ -454,7 +474,11 @@ export class RunPanel {
 			this.dnd5eButtonEl = null;
 		}
 
-		const endBtn = container.createEl("button", {
+		// One item, so that a narrow bar moves both to its second row: the menu
+		// opens to the left, and alone at the start of a row it would open past
+		// the edge.
+		const end = container.createDiv({ cls: "strong-start-run-topbar-end" });
+		const endBtn = end.createEl("button", {
 			cls: "mod-warning strong-start-run-end-button",
 			text: "End session",
 		});
@@ -465,7 +489,7 @@ export class RunPanel {
 			if (this.session) this.openEndSessionModal(this.session);
 		});
 
-		const overflowAnchor = container.createDiv({ cls: "strong-start-run-popover-anchor" });
+		const overflowAnchor = end.createDiv({ cls: "strong-start-run-popover-anchor" });
 		const overflowBtn = overflowAnchor.createEl("button", {
 			cls: "strong-start-run-icon-button",
 			attr: { "aria-label": "More options", type: "button" },
@@ -477,9 +501,32 @@ export class RunPanel {
 	}
 
 	private updateTimerText(): void {
-		if (!this.timerEl || !this.session) return;
-		const start = this.elapsedStart.get(this.session.path);
-		this.timerEl.setText(start === undefined ? "0:00" : formatElapsed(Date.now() - start));
+		const button = this.clockBtnEl;
+		if (!this.timerEl || !button || !this.session) return;
+		const clocks = this.view.plugin.runClocks;
+		const path = this.clockPath(this.session);
+		const time = clocks.time(path);
+		const running = clocks.running(path);
+		this.timerEl.setText(formatElapsed(time));
+
+		const label = running ? "Pause the clock" : time > 0 ? "Resume the clock" : "Start the clock";
+		if (button.getAttribute("aria-label") === label) return;
+		button.setAttribute("aria-label", label);
+		setIcon(button, running ? "pause" : "play");
+	}
+
+	/** Something was done in `session` at the table, so it is on — unless this
+	 * is a look back at one already played. */
+	private startClock(session: SessionModel): void {
+		if (session.status === "played") return;
+		this.view.plugin.runClocks.act(this.clockPath(session));
+		this.updateTimerText();
+	}
+
+	/** A clock moves with its note at once, `session` only when the store has
+	 * indexed the rename. */
+	private clockPath(session: SessionModel): string {
+		return currentPath(this.view.app, session.path);
 	}
 
 	// ---- Popovers (d20 options, overflow menu) --------------------------------
@@ -502,29 +549,24 @@ export class RunPanel {
 	}
 
 	private handleOutsideClick(evt: MouseEvent): void {
-		const target = evt.target as Node;
-		// A click whose target is no longer in the document was handled by one
-		// of our own controls that re-rendered its DOM before this bubble-phase
-		// handler ran (e.g. the 5e drawer's party steppers). `contains()` would
-		// be false for it and wrongly read as "outside" — closing the drawer
-		// out from under the user mid-interaction.
-		if (!target.isConnected) return;
-		const popover = this.activePopover;
-		if (popover && !popover.anchorEl.contains(target) && !popover.popoverEl.contains(target)) {
-			this.closePopover();
-		}
-		if (this.peekedSecretId !== null && this.secretsListEl && !this.secretsListEl.contains(target)) {
-			this.peekedSecretId = null;
-			this.renderSecrets();
-		}
-		if (
-			this.dnd5eOpen &&
-			this.dnd5eDrawerEl &&
-			!this.dnd5eDrawerEl.contains(target) &&
-			!this.dnd5eButtonEl?.contains(target)
-		) {
-			this.setDnd5eOpen(false);
-		}
+		// The path as it was when the click began: one of our own controls may
+		// have replaced its element by now (the 5e drawer's party steppers, the
+		// clock's icon), and `contains()` would call that a click outside.
+		const path = evt.composedPath();
+		const isIn = (el: HTMLElement | null | undefined): boolean => el != null && path.includes(el);
+		if (this.activePopover && !isIn(this.activePopover.anchorEl)) this.closePopover();
+		if (!isIn(this.secretsListEl)) this.hidePeeked();
+		// The drawer is there to be used next to the board, so ticking a scene
+		// or opening an NPC, which redraw what was clicked, leaves it open.
+		const redrawn = !(evt.target as Node).isConnected;
+		if (this.dnd5eOpen && !redrawn && !isIn(this.dnd5eDrawerEl) && !isIn(this.dnd5eButtonEl)) this.setDnd5eOpen(false);
+	}
+
+	/** Closes what is open on top of the board, or turns a peeked secret back. */
+	private handleEscape(): void {
+		this.closePopover();
+		this.hidePeeked();
+		if (this.dnd5eOpen) this.setDnd5eOpen(false);
 	}
 
 	private buildDicePopover(el: HTMLElement): void {
@@ -568,6 +610,15 @@ export class RunPanel {
 		});
 		this.reg(minusBtn, "click", () => this.stepTextSize(-1));
 		this.reg(plusBtn, "click", () => this.stepTextSize(1));
+
+		const session = this.session;
+		if (!session || this.view.plugin.runClocks.time(this.clockPath(session)) === 0) return;
+		const resetBtn = el.createEl("button", { text: "Reset clock", attr: { type: "button" } });
+		this.reg(resetBtn, "click", () => {
+			this.view.plugin.runClocks.reset(this.clockPath(session));
+			this.updateTimerText();
+			this.closePopover();
+		});
 	}
 
 	private stepTextSize(direction: number): void {
@@ -608,20 +659,25 @@ export class RunPanel {
 		toast.createDiv({ cls: "strong-start-run-dice-toast-total", text: display });
 		if (options?.detail) toast.createDiv({ cls: "strong-start-run-dice-toast-detail", text: options.detail });
 
-		// setTimeout handles get their own clearTimeout teardown —
-		// registerInterval's contract is for setInterval handles. Handles are
-		// pooled in `diceToastHandles` and cleared in `disposeDom` rather than
-		// one `view.register` closure per toast, which would grow the view's
-		// cleanup list unbounded over a long session of rolls.
-		const win = this.containerEl.win;
-		const leaveHandle = win.setTimeout(() => toast.addClass("is-leaving"), DICE_TOAST_LEAVE_MS);
-		const removeHandle = win.setTimeout(() => {
+		// Pooled and cleared in `disposeDom` rather than one `view.register`
+		// closure per toast, which would grow the view's cleanup list
+		// unbounded over a long session of rolls.
+		const cancelLeave = this.later(DICE_TOAST_LEAVE_MS, () => toast.addClass("is-leaving"));
+		const cancelRemove = this.later(DICE_TOAST_TOTAL_MS, () => {
 			toast.remove();
-			this.diceToastHandles.delete(leaveHandle);
-			this.diceToastHandles.delete(removeHandle);
-		}, DICE_TOAST_TOTAL_MS);
-		this.diceToastHandles.add(leaveHandle);
-		this.diceToastHandles.add(removeHandle);
+			this.diceToastTimers.delete(cancelLeave);
+			this.diceToastTimers.delete(cancelRemove);
+		});
+		this.diceToastTimers.add(cancelLeave);
+		this.diceToastTimers.add(cancelRemove);
+	}
+
+	/** A timeout in the window the view is in now, which is also the one to
+	 * cancel it in. Returns the cancel. */
+	private later(ms: number, run: () => void): () => void {
+		const win = this.containerEl.win;
+		const handle = win.setTimeout(run, ms);
+		return () => win.clearTimeout(handle);
 	}
 
 	// ---- Strong start (read-aloud, rendered markdown) -------------------------
@@ -734,6 +790,7 @@ export class RunPanel {
 		const done = !row.done;
 		row.done = done;
 		this.renderScenes();
+		if (done) this.startClock(session);
 
 		let gone = false;
 		this.sceneSaves++;
@@ -839,6 +896,12 @@ export class RunPanel {
 		}
 	}
 
+	private hidePeeked(): void {
+		if (this.peekedSecretId === null) return;
+		this.peekedSecretId = null;
+		this.renderSecrets();
+	}
+
 	private handleSecretTap(id: string): void {
 		this.peekedSecretId = this.peekedSecretId === id ? null : id;
 		this.renderSecrets();
@@ -865,6 +928,7 @@ export class RunPanel {
 			if (saved !== null) this.halfRevealed.delete(id);
 			else if (this.session?.path === session.path) this.halfRevealed.set(id, changed);
 			if (saved === null) return;
+			this.startClock(session);
 			await this.view.pointer.settle();
 			if (this.session?.path !== session.path) return;
 
@@ -913,23 +977,19 @@ export class RunPanel {
 		this.clearUndo();
 		this.undoVisibleForId = id;
 		this.revealedIn = revealedIn;
-		// Torn down by `clearUndo` (next reveal, or `disposeDom`) — not
-		// `registerInterval`, whose contract is setInterval handles and whose
-		// entries would pile up one per reveal until the view closes.
-		this.undoTimeoutHandle = this.containerEl.win.setTimeout(() => {
-			this.undoTimeoutHandle = null;
+		// Torn down by `clearUndo` (next reveal, or the view closing).
+		this.cancelUndoTimer = this.later(UNDO_WINDOW_MS, () => {
+			this.cancelUndoTimer = null;
 			if (this.undoVisibleForId === id) {
 				this.undoVisibleForId = null;
 				this.view.pointer.whenFree(() => this.renderSecrets());
 			}
-		}, UNDO_WINDOW_MS);
+		});
 	}
 
 	private clearUndo(): void {
-		if (this.undoTimeoutHandle !== null) {
-			this.containerEl.win.clearTimeout(this.undoTimeoutHandle);
-			this.undoTimeoutHandle = null;
-		}
+		this.cancelUndoTimer?.();
+		this.cancelUndoTimer = null;
 		this.undoVisibleForId = null;
 	}
 
@@ -1031,35 +1091,8 @@ export class RunPanel {
 	// ---- Safety card ------------------------------------------------------
 
 	private openSafetyCard(campaign: CampaignModel): void {
-		const shell = this.shellEl;
-		if (!shell) return;
-
-		const zero = this.view.plugin.store?.sessionZeroOf(campaign.path) ?? null;
-
-		const overlay = shell.createDiv({ cls: "strong-start-run-overlay" });
-		const card = overlay.createDiv({ cls: "strong-start-run-safety-card" });
-		card.createEl("h2", { text: "Safety tools" });
-		card.createEl("p", { text: "Anyone can tap the X. The scene changes, no questions asked." });
-
-		if (zero && (zero.lines.length > 0 || zero.veils.length > 0)) {
-			if (zero.lines.length > 0) {
-				card.createEl("h3", { text: "Lines" });
-				const ul = card.createEl("ul");
-				for (const line of zero.lines) ul.createEl("li", { text: line });
-			}
-			if (zero.veils.length > 0) {
-				card.createEl("h3", { text: "Veils" });
-				const ul = card.createEl("ul");
-				for (const veil of zero.veils) ul.createEl("li", { text: veil });
-			}
-		} else {
-			card.createEl("p", {
-				cls: "strong-start-hint",
-				text: "No lines or veils recorded yet — add them during session zero.",
-			});
-		}
-
-		this.reg(overlay, "click", () => overlay.remove());
+		const zero = this.view.plugin.store?.sessionZeroOf(campaign.path);
+		new SafetyCardModal(this.view.app, zero?.lines ?? [], zero?.veils ?? []).open();
 	}
 
 	// ---- Bottom pane (log history + notes scratchpad) ---------------------------
@@ -1085,6 +1118,7 @@ export class RunPanel {
 	/** Returns false when the write failed (the pane rolls its optimistic
 	 * history row back) — `tryFileOp` has already surfaced the Notice. */
 	private async appendLog(path: string, text: string): Promise<boolean> {
+		if (this.session && isSameNote(this.view.app, this.session.path, path)) this.startClock(this.session);
 		const line = `- ${formatClockTime(new Date())} ${text}`;
 		const saved = await tryFileOp(
 			() =>
@@ -1169,7 +1203,10 @@ export class RunPanel {
 		}, "Couldn't end the session — check the console for details.");
 		if (result === null) return false;
 
-		this.view.setMode("home");
+		this.view.plugin.runClocks.pause(this.clockPath(session));
+		// Not the dashboard: it lists open secrets, and the players are still
+		// at the table.
+		this.view.setMode("home", "sessions");
 		return true;
 	}
 }

@@ -96,7 +96,7 @@ export class FoundationPanel {
 			this.rebuildQueue = new DeferredRebuildQueue(container, () => void this.doFullRebuildNow(), this.view.pointer);
 			this.rebuildQueue.bind(
 				(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
-				(id) => this.view.registerInterval(id)
+				(ms, run) => this.view.every(ms, run)
 			);
 		}
 

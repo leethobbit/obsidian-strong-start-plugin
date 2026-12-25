@@ -1362,11 +1362,20 @@
 }
 
 .strong-start-run-timer {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	cursor: var(--cursor-link);
 }
 
-.strong-start-run-end-button {
+.strong-start-run-topbar-end {
+	display: flex;
+	flex: 0 0 auto;
+	gap: var(--size-4-1);
+	align-items: center;
 	margin-left: auto;
 }
 
@@ -1796,21 +1805,10 @@
 	min-height: 0;
 }
 
-.strong-start-run-overlay {
-	position: absolute;
-	inset: 0;
-	z-index: 10;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	background-color: var(--background-primary);
-	cursor: var(--cursor-link);
-}
-
+/* Shown to the table, so in run mode's type size rather than a dialog's. */
 .strong-start-run-safety-card {
-	max-width: 32em;
-	padding: var(--size-4-6);
-	cursor: default;
+	font-size: 18px;
+	overflow-wrap: anywhere;
 }
 
 .strong-start-run-bottom {
@@ -3083,10 +3081,10 @@ body.is-phone .strong-start-phone-back-header {
 
 /* ---- Phone: run mode (M12) -----------------------------------------------------
    The container query already stacks the board single-column; this compacts
-   the sticky top bar so the timer, dice, safety, and End all fit one row. */
+   the sticky top bar. It wraps: on one row, End and the ⋯ menu end up past
+   the edge of the screen. */
 
 body.is-phone .strong-start-run-topbar {
-	flex-wrap: nowrap;
 	gap: var(--size-4-1);
 }
 

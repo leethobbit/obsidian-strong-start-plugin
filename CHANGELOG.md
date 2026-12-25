@@ -11,7 +11,21 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 - Scene carry-over: mark scenes as played in Prep as well as in Run, and use "Bring over unplayed" in the Scenes step to add what the previous session didn't get to. With "Carry unplayed scenes" switched on in settings (it's off by default), every new session starts with those scenes. The whole feature can be switched off too. Thanks to [Kerdude](https://github.com/Kerdude) ([#2](https://github.com/leethobbit/obsidian-strong-start-plugin/pull/2)).
 
+### Changed
+
+- Run: the session clock no longer starts when you open Run. It starts when you tap it, or when you first tick a scene, reveal a secret or log something. Tap it again to pause. It keeps going when Obsidian restarts, and from one hour on it reads `2h 52m`. "Reset clock" is in the "⋯" menu.
+- Ending a session now opens the list of sessions. The dashboard shows open secrets, and your players may still be looking.
+
 ### Fixed
+
+**At the table**
+
+- A clock left running, for example overnight, no longer counts up to 172 hours: after six hours without a tap or a key in Run, it goes back to the last one and stops there.
+- The prep timer only counts while you are working in the window. It used to add the hours your computer was asleep.
+- A peeked secret turns face-down when you move Strong Start to another window, press Escape, leave Run or switch to another tab. In a separate window, clicking elsewhere works again too.
+- Escape no longer switches from Strong Start to another open tab, which could be the session note with every secret in it.
+- Safety card: Escape closes it, long lists scroll, and it no longer tells players to tap an X that isn't there.
+- On phones, "End session" and the "⋯" menu in Run are no longer off the screen.
 
 **Notes edited by hand**
 

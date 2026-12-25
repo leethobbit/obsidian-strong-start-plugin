@@ -13,10 +13,10 @@ describe("formatElapsed", () => {
 		expect(formatElapsed(59 * 60_000 + 59_000)).toBe("59:59");
 	});
 
-	it("switches to h:mm (no seconds) at the first full hour", () => {
-		expect(formatElapsed(60 * 60_000)).toBe("1:00");
-		expect(formatElapsed(60 * 60_000 + 90_000)).toBe("1:01");
-		expect(formatElapsed(3 * 60 * 60_000 + 5 * 60_000)).toBe("3:05");
+	it("says hours and minutes from the first full hour on", () => {
+		expect(formatElapsed(60 * 60_000)).toBe("1h 0m");
+		expect(formatElapsed(60 * 60_000 + 90_000)).toBe("1h 1m");
+		expect(formatElapsed(2 * 60 * 60_000 + 52 * 60_000)).toBe("2h 52m");
 	});
 
 	it("clamps negative/non-finite input to zero", () => {

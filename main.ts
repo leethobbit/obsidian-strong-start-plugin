@@ -14,6 +14,7 @@ import { buildSessionZeroGuide } from "./src/checklist/guide-export";
 import type { SessionModel } from "./src/sessions/types";
 import { currentPath, noteRenamed } from "./src/lib/find-note";
 import { tryFileOp } from "./src/lib/notify";
+import { readRunClocks, RunClocks, type RunClock } from "./src/lib/run-clock";
 import { createRng } from "./src/lib/rng";
 import { buildRegistry, type TableRegistry } from "./src/tables/registry";
 import { TableStore } from "./src/tables/table-store";
@@ -44,6 +45,8 @@ interface PersistedData {
 		 * (device preference, same tier as `runTextSize`). */
 		runBottomOpen?: boolean;
 		runBottomTab?: "log" | "notes";
+		/** Run mode's session clocks — see `lib/run-clock.ts`. */
+		runClocks?: readonly RunClock[];
 	};
 	hints: {
 		dismissed: string[];
@@ -60,6 +63,8 @@ export default class LazyCampaignPlugin extends Plugin {
 	/** The session note `createSession` just made, until the store has indexed
 	 * it — see `selectSession`. */
 	createdSession: { path: string; campaignPath: string } | null = null;
+	/** How long each session has been played, across restarts. */
+	runClocks = new RunClocks([], () => undefined);
 	store: CampaignStore | null = null;
 	/** Parses/caches `type: table` notes into the user half of the rolling
 	 * registry (M5) — `refreshRegistry()` folds it into `tables` alongside
@@ -151,6 +156,7 @@ export default class LazyCampaignPlugin extends Plugin {
 						"Couldn't create the demo campaign — check the console for details."
 					);
 					if (!created) return;
+					this.runClocks.resetIn(created.file.parent?.path ?? "");
 					this.ui.lastCampaignId = created.id;
 					await this.persist();
 					new Notice("Demo campaign created — delete its folder to remove it.");
@@ -214,6 +220,7 @@ export default class LazyCampaignPlugin extends Plugin {
 				this.app.vault.on("rename", (file, oldPath) => {
 					noteRenamed(oldPath, file.path);
 					if (this.createdSession) this.createdSession.path = currentPath(this.app, this.createdSession.path);
+					this.runClocks.renamed(oldPath, file.path);
 					if (this.ui.lastSessionPath !== oldPath) return;
 					this.ui.lastSessionPath = file.path;
 					void this.persist();
@@ -271,6 +278,7 @@ export default class LazyCampaignPlugin extends Plugin {
 			"Couldn't create the starter campaign — check the console for details."
 		);
 		if (!created) return false;
+		this.runClocks.resetIn(created.file.parent?.path ?? "");
 		this.ui.lastCampaignId = created.id;
 		await this.persist();
 		new Notice("Whitesparrow is ready — session 1 is fully prepped; swap the sample party for your own.");
@@ -307,6 +315,7 @@ export default class LazyCampaignPlugin extends Plugin {
 
 		const indexed = store.sessionsOf(campaign.path).some((s) => s.path === file.path);
 		this.createdSession = indexed ? null : { path: file.path, campaignPath: campaign.path };
+		if (!indexed) this.runClocks.reset(file.path); // one from a deleted session of that name
 		this.ui.lastSessionPath = file.path;
 		void this.persist();
 		return file;
@@ -449,6 +458,10 @@ export default class LazyCampaignPlugin extends Plugin {
 		this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
 		this.ui = { ...DEFAULT_UI, ...data.ui };
 		this.hints = { dismissed: [...(data.hints?.dismissed ?? DEFAULT_HINTS.dismissed)] };
+		this.runClocks = new RunClocks(readRunClocks(this.ui.runClocks), (clocks) => {
+			this.ui.runClocks = clocks;
+			void this.persist();
+		});
 	}
 
 	async persist(): Promise<void> {

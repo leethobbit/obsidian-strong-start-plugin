@@ -87,6 +87,14 @@ export class LazyCampaignView extends ItemView {
 		this.contentEl.empty();
 		this.contentEl.addClass("strong-start-view");
 		this.register(this.pointer.attach(this.contentEl));
+		// Escape in a view like this one means "back to the last note" to
+		// Obsidian, which then shows that tab. At the table that can be the
+		// session note, with every secret in it.
+		this.perWindow((win, scope) => {
+			scope.registerDomEvent(win.document, "keydown", (evt) => {
+				if (evt.key === "Escape" && this.app.workspace.getActiveViewOfType(LazyCampaignView) === this) evt.preventDefault();
+			});
+		});
 
 		this.railEl = this.contentEl.createDiv({ cls: "strong-start-rail" });
 		const main = this.contentEl.createDiv({ cls: "strong-start-main" });
@@ -172,6 +180,32 @@ export class LazyCampaignView extends ItemView {
 	 * changes with it, so re-measure the phone bar's lift. */
 	onResize(): void {
 		this.phone?.alignAboveNavbar();
+	}
+
+	/** For what belongs to a window and not to an element, like a timer or a
+	 * listener on the document: set up now, and again in each window the view
+	 * is moved to ("Move to new window"). What `setUp` registers on `scope` is
+	 * released first. */
+	perWindow(setUp: (win: Window, scope: Component) => void): void {
+		let scope = this.addChild(new Component());
+		setUp(this.contentEl.win, scope);
+		this.register(
+			this.contentEl.onWindowMigrated((win) => {
+				this.removeChild(scope);
+				scope = this.addChild(new Component());
+				setUp(win, scope);
+			})
+		);
+	}
+
+	/** An interval in the view's own window. `registerInterval` is no use for
+	 * that: it always clears in the main window, where the same number can be
+	 * someone else's timer. */
+	every(ms: number, run: () => void): void {
+		this.perWindow((win, scope) => {
+			const id = win.setInterval(run, ms);
+			scope.register(() => win.clearInterval(id));
+		});
 	}
 
 	/** Called by the plugin after `refreshRegistry()` rebuilds the table

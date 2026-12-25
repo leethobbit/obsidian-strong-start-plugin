@@ -107,18 +107,11 @@ export class DeferredRebuildQueue {
 		private readonly safetyMs = 4000
 	) {}
 
-	/** Wire the delegated `focusout` listener and safety interval through the
-	 * caller's own `Component` (`registerDomEvent`/`registerInterval`) so
-	 * teardown is automatic — this class holds no listeners/timers itself
-	 * once `bind` returns them to the caller for registration. */
-	bind(registerFocusOut: (el: HTMLElement, cb: (evt: FocusEvent) => void) => void, registerInterval: (id: number) => number): void {
+	/** Wire the delegated `focusout` listener and the safety tick through the
+	 * view (`registerDomEvent`, `every`), which also cleans them up. */
+	bind(registerFocusOut: (el: HTMLElement, cb: (evt: FocusEvent) => void) => void, every: (ms: number, run: () => void) => void): void {
 		registerFocusOut(this.container, () => this.flushIfIdle());
-		// Schedule on the container's own window (not the main window's
-		// global) so the safety tick keeps firing when the view lives in a
-		// popout — plain DOM, keeping this module `obsidian`-import-free.
-		const win = this.container.ownerDocument.defaultView ?? window;
-		const intervalId = win.setInterval(() => this.flushIfIdle(), this.safetyMs);
-		registerInterval(intervalId);
+		every(this.safetyMs, () => this.flushIfIdle());
 	}
 
 	/** Ask for a rebuild: immediate if nothing is focused, deferred otherwise. */

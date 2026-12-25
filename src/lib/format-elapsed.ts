@@ -1,10 +1,9 @@
-// Pure — no `obsidian` import. Run mode's top-bar elapsed timer and log-bar
-// timestamp formatting (docs/plan.md M6).
+// Pure — no `obsidian` import. The text of run mode's session clock, and the
+// timestamps of its log entries.
 
 /**
- * `mm:ss` under an hour, `h:mm` (seconds dropped) from the first full hour
- * on — a session timer doesn't need second-level precision once it's run
- * that long. Negative/non-finite input clamps to zero.
+ * `m:ss` under an hour, `2h 52m` from the first full hour on: "2:52" could be
+ * either. Negative and non-finite input counts as zero.
  */
 export function formatElapsed(ms: number): string {
 	const totalSeconds = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
@@ -12,9 +11,7 @@ export function formatElapsed(ms: number): string {
 	const minutes = Math.floor((totalSeconds % 3600) / 60);
 	const seconds = totalSeconds % 60;
 
-	if (hours > 0) {
-		return `${hours}:${String(minutes).padStart(2, "0")}`;
-	}
+	if (hours > 0) return `${hours}h ${minutes}m`;
 	return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
