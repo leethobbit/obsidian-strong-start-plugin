@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pruneEmpty } from "../src/lib/frontmatter";
+import { pruneEmpty } from "../src/lib/lazy-list";
 import { readCr, readMonsterFm, writeMonsterFm, type MonsterFm } from "../src/dnd5e/monster-schema";
 
 const FULL: MonsterFm = {

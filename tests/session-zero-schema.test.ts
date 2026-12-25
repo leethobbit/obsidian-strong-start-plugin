@@ -6,7 +6,7 @@ import {
 	SESSION_ZERO_BODY_SECTIONS,
 	type SessionZeroFm,
 } from "../src/checklist/session-zero-schema";
-import { pruneEmpty } from "../src/lib/frontmatter";
+import { pruneEmpty } from "../src/lib/lazy-list";
 
 describe("readSessionZeroFm", () => {
 	it("reads campaign + done/lines/veils", () => {
@@ -41,12 +41,12 @@ describe("readSessionZeroFm", () => {
 		expect(readSessionZeroFm("not an object")).toBeNull();
 	});
 
-	it("filters non-string entries out of done/lines/veils", () => {
+	it("reads numbers as text and skips empty items in done/lines/veils", () => {
 		expect(readSessionZeroFm({ campaign: "[[G]]", done: ["a", 5, null], lines: ["a", 5, null], veils: [1, "b"] })).toEqual({
 			campaign: "[[G]]",
-			done: ["a"],
-			lines: ["a"],
-			veils: ["b"],
+			done: ["a", "5"],
+			lines: ["a", "5"],
+			veils: ["1", "b"],
 		});
 	});
 });

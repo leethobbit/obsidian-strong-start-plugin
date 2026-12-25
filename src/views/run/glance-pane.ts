@@ -19,6 +19,7 @@ import { removeSection, sectionContent } from "../../lib/sections";
 import { stripFrontmatter } from "../../lib/body-split";
 import { displayText, isWikilink, tokenizeWikilinks } from "../../sessions/link-list";
 import { asLazy } from "../../lib/frontmatter";
+import { resolveLink } from "../../lib/note-link";
 import { readNpcFm } from "../../roster/entity-schema";
 import { openEntityEditor, type EntityKind } from "../home/entity-editor-modal";
 import type { CampaignModel } from "../../campaigns/types";
@@ -131,7 +132,7 @@ export class GlancePane {
 
 			if (isWikilink(raw)) {
 				const name = displayText(raw);
-				const dest = this.view.app.metadataCache.getFirstLinkpathDest(name, sourcePath);
+				const dest = resolveLink(this.view.app, raw, sourcePath);
 				if (dest) {
 					this.renderGlanceLink(item, name, dest.path);
 					const role = roleForFile(this.view.app, dest);
@@ -159,7 +160,7 @@ export class GlancePane {
 			for (const token of tokenizeWikilinks(row)) {
 				const dest =
 					token.kind === "link" && token.target
-						? this.view.app.metadataCache.getFirstLinkpathDest(token.target, sourcePath)
+						? resolveLink(this.view.app, token.target, sourcePath)
 						: null;
 				if (dest) this.renderGlanceLink(item, token.display, dest.path);
 				else item.createSpan({ text: token.display });

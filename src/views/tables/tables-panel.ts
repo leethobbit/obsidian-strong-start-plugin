@@ -8,7 +8,6 @@ import {
 	MONSTER_BUILDER_ATTRIBUTION_TEXT,
 	MONSTER_BUILDER_ATTRIBUTION_URL,
 } from "../../content/attribution";
-import { CORE_TABLES } from "../../content";
 import { tryFileOp } from "../../lib/notify";
 import { renderEmptyState, RenderScopes } from "../panel-kit";
 import { renderHint } from "../../help/hint";
@@ -161,8 +160,9 @@ export class TablesPanel {
 	}
 
 	private renderList(listEl: HTMLElement, registry: TableRegistry): void {
+		const coreTables = this.view.plugin.coreTables();
 		for (const category of CATEGORY_ORDER) {
-			const inCategory = CORE_TABLES.filter((t) => t.category === category).sort((a, b) => a.name.localeCompare(b.name));
+			const inCategory = coreTables.filter((t) => t.category === category).sort((a, b) => a.name.localeCompare(b.name));
 			if (inCategory.length === 0) continue;
 
 			listEl.createEl("h4", { cls: "strong-start-tables-category", text: CATEGORY_LABELS[category] });
@@ -246,7 +246,7 @@ export class TablesPanel {
 			this.render();
 		});
 
-		if (CORE_TABLES.some((c) => c.id === table.id)) {
+		if (this.view.plugin.coreTables().some((c) => c.id === table.id)) {
 			row.createSpan({ cls: "strong-start-tables-badge", text: "replaces built-in" });
 		}
 
@@ -278,7 +278,7 @@ export class TablesPanel {
 		}
 
 		if (this.peekingShadowedCore) {
-			const core = CORE_TABLES.find((t) => t.id === selectedId);
+			const core = this.view.plugin.coreTables().find((t) => t.id === selectedId);
 			if (!core) {
 				renderEmptyState(detailEl, "Pick a table, then roll.");
 				return;

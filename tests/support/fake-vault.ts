@@ -1,5 +1,5 @@
 import type { App } from "obsidian";
-import { TFile } from "./obsidian";
+import { TFile, type FakeFolder } from "./obsidian";
 
 const NOTE_RE = /^---\n([\s\S]*?)\n---\n/;
 
@@ -29,10 +29,61 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 		if (state.failWrites || state.failFor === file.path) throw new Error("locked");
 		const note = entry(file);
 		note.text = change(note.text);
+		note.file.stat.mtime++;
 		state.writes++;
 		return note.text;
 	};
 
+	const childrenOf = (folder: string) => {
+		const prefix = folder.length > 0 ? `${folder}/` : "";
+		const inside = [...files.keys()].filter((path) => path.startsWith(prefix)).map((path) => path.slice(prefix.length).split("/")[0]);
+		return [...new Set(inside)].map((name) => ({ name, path: prefix + name }));
+	};
+
+	const onRename: ((file: TFile, from: string) => void)[] = [];
+	const rename = (from: string, to: string): void => {
+		const note = files.get(from);
+		if (!note) throw new Error(`gone: ${from}`);
+		files.delete(from);
+		note.file.path = to;
+		files.set(to, note);
+		for (const callback of onRename) callback(note.file, from);
+	};
+
+	/** Every note a link can lead to, as Obsidian ranks them: one at exactly
+	 * that path, then those in the source's own folder, then by length. */
+	const linkDests = (linkpath: string, sourcePath: string): TFile[] => {
+		const target = `${linkpath}.md`.toLowerCase();
+		const from = sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1);
+		const rank = ({ path }: TFile) => (path.toLowerCase() === target ? 0 : path.startsWith(from) ? 1 : 2);
+		return [...files.values()]
+			.map((note) => note.file)
+			.filter(({ path }) => `/${path.toLowerCase()}`.endsWith(`/${target}`))
+			.sort((a, b) => rank(a) - rank(b) || a.path.length - b.path.length);
+	};
+
+	/** Rename as Obsidian 1.15 does, and update the campaign links: one that now
+	 * leads elsewhere gets the new name of the note it led to before. */
+	const renameFile = async (what: TFile | FakeFolder, to: string): Promise<void> => {
+		const links = [...files.values()].flatMap(({ file, text }) => {
+			const link = (frontmatter(text).lazyCampaign as Lazy | undefined)?.campaign;
+			const linkpath = typeof link === "string" ? /^\[\[([^\]|#]+)/.exec(link)?.[1] : undefined;
+			const dests = linkpath === undefined ? [] : linkDests(linkpath, file.path);
+			return linkpath !== undefined && dests.length > 0 ? [{ file, linkpath, dest: dests[0], paths: dests.map((d) => d.path).join() }] : [];
+		});
+		const inside = what instanceof TFile ? [what.path] : [...files.keys()].filter((path) => path.startsWith(`${what.path}/`));
+		const oldPath = what.path;
+		for (const path of inside) rename(path, to + path.slice(oldPath.length));
+		for (const { file, linkpath, dest, paths } of links) {
+			const now = linkDests(linkpath, file.path);
+			if (now.length > 0 && now.map((d) => d.path).join() === paths) continue;
+			const named = linkDests(dest.basename, file.path);
+			const text = named.length === 1 && named[0] === dest ? dest.basename : `${dest.path.slice(0, -3)}|${dest.basename}`;
+			if (text.split("|")[0] === linkpath) continue;
+			await write(file, (raw) => raw.replace(/"\[\[.*?\]\]"/, () => JSON.stringify(`[[${text}]]`)));
+		}
+	};
+	const stale = new Map<string, Lazy>();
 	const app = {
 		vault: {
 			getFileByPath: (path: string) => files.get(path)?.file ?? null,
@@ -46,9 +97,18 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 			},
 			cachedRead: async (file: TFile) => entry(file).text,
 			read: async (file: TFile) => entry(file).text,
-			getFolderByPath: (path: string) => ({ path }),
+			on: (event: string, callback: (file: TFile, from: string) => void) => {
+				if (event === "rename") onRename.push(callback);
+			},
+			createFolder: async () => {},
+			getMarkdownFiles: () => [...files.values()].map((note) => note.file),
+			getFolderByPath: (path: string) => {
+				const children = childrenOf(path === "/" ? "" : path);
+				return children.length > 0 ? { path, children } : null;
+			},
 		},
 		fileManager: {
+			renameFile,
 			processFrontMatter: (file: TFile, change: (fm: Record<string, unknown>) => void) =>
 				write(file, (text) => {
 					const fm = frontmatter(text);
@@ -57,7 +117,12 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 				}),
 		},
 		metadataCache: {
-			getFileCache: (file: TFile) => ({ frontmatter: frontmatter(entry(file).text) }),
+			on: () => ({}),
+			getFileCache: (file: TFile) => ({
+				frontmatter: stale.has(file.path) ? { lazyCampaign: stale.get(file.path) } : frontmatter(entry(file).text),
+				links: [...entry(file).text.replace(NOTE_RE, "").matchAll(/\[\[([^\]|]+)/g)].map(([, link]) => ({ link })),
+			}),
+			getFirstLinkpathDest: (linkpath: string, sourcePath: string) => linkDests(linkpath, sourcePath)[0] ?? null,
 		},
 	};
 
@@ -67,13 +132,10 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 		text: (path: string) => files.get(path)?.text ?? null,
 		body: (path: string) => (files.get(path)?.text ?? "").replace(NOTE_RE, ""),
 		lazy: (path: string) => frontmatter(files.get(path)?.text ?? "").lazyCampaign as Lazy,
-		rename: (from: string, to: string) => {
-			const note = files.get(from);
-			if (!note) throw new Error(`gone: ${from}`);
-			files.delete(from);
-			note.file.path = to;
-			files.set(to, note);
-		},
+		/** By another program: Obsidian updates no links. */
+		rename,
+		/** Have the metadata cache lag behind the note. */
+		staleCache: (path: string, lazy: Lazy) => stale.set(path, lazy),
 		remove: (path: string) => files.delete(path),
 	};
 }

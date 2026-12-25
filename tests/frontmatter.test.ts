@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createLazyNote, lazyFromText, pruneEmpty } from "../src/lib/frontmatter";
+import { createLazyNote, lazyFromText } from "../src/lib/frontmatter";
+import { pruneEmpty } from "../src/lib/lazy-list";
 import { fakeVault } from "./support/fake-vault";
 
 // pruneEmpty is the pure heart of "cleared = deleted" (SCHEMA.md).

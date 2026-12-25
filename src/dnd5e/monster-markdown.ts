@@ -4,8 +4,8 @@
 // plain markdown, no plugin-side rendering required.
 
 import { ABILITY_NAMES } from "../content/monster-builder";
-import type { DerivedMonster } from "./monster-build";
-import { crLabel, statsForCr } from "./monster-build";
+import { crLabel, deriveMonster, statsForCr, type DerivedMonster } from "./monster-build";
+import type { MonsterBuildFields } from "./monster-schema";
 
 const STAT_BLOCK_HEADING = "Stat block";
 const NOTES_HEADING = "Notes";
@@ -40,6 +40,43 @@ export function monsterStatBlockMarkdown(derived: DerivedMonster): string {
 		lines.push("", `***${id}.***`);
 	}
 	return lines.join("\n");
+}
+
+const ARMOR_CLASS = /(\*\*Armor Class:?\*\*:? )(\d+)/i;
+/** With the dice the average came from, which no longer fit another one. */
+const HIT_POINTS = /(\*\*Hit Points:?\*\*:? )(\d+)( \(\d+d\d+[^)]*\))?/i;
+
+/**
+ * The note's stat block after the monster's fields changed from `before` to
+ * `after`. One that is as the builder wrote it is written again. In any other
+ * (a preset's, or one the GM worked on) only armor class and hit points are
+ * replaced; `isBehind` tells that something else in it had to change too.
+ */
+export function retuneStatBlock(
+	current: string,
+	before: MonsterBuildFields,
+	after: MonsterBuildFields
+): { text: string; isBehind: boolean } {
+	const write = (build: MonsterBuildFields): string => monsterStatBlockMarkdown(deriveMonster(build));
+	const text = current.replace(/\r\n/g, "\n").trim();
+	const written = write(after);
+	const isUnchanged = write(before) === written;
+	if (isUnchanged || text === written || text.length === 0) return { text: current, isBehind: false };
+	if (text === write(before)) return { text: written, isBehind: false };
+
+	const replace = (pattern: RegExp, was: number, now: number, from: string): string =>
+		from.replace(pattern, (match, label: string, value: string) =>
+			Number(value) === was && was !== now ? `${label}${now}` : match
+		);
+	const tuned = replace(HIT_POINTS, before.hp, after.hp, replace(ARMOR_CLASS, before.ac, after.ac, current));
+	/** Another number than `now`, or the old one in a place we don't know. */
+	const isOther = (pattern: RegExp, was: number, now: number): boolean => {
+		const found = pattern.exec(tuned);
+		if (found) return Number(found[2]) !== now;
+		return was !== now && new RegExp(`\\b${was}\\b`).test(tuned);
+	};
+	const isRestChanged = write({ ...before, ac: after.ac, hp: after.hp }) !== written;
+	return { text: tuned, isBehind: isRestChanged || isOther(ARMOR_CLASS, before.ac, after.ac) || isOther(HIT_POINTS, before.hp, after.hp) };
 }
 
 /** Fresh note body: a rendered stat block plus an empty freeform notes

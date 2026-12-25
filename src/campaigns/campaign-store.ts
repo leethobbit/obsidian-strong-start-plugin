@@ -1,5 +1,6 @@
 import { Component, TFile, type App } from "obsidian";
 import { asLazy } from "../lib/frontmatter";
+import { campaignAround, campaignNamed } from "./campaign-link";
 import { readCampaignFm } from "./campaign-schema";
 import { readSessionFm } from "../sessions/session-schema";
 import { readLocationFm, readNpcFm, readPcFm, readQuestFm } from "../roster/entity-schema";
@@ -32,6 +33,8 @@ type Subscriber = (changedPaths: Set<string>) => void;
 export class CampaignStore extends Component {
 	private readonly app: App;
 	private readonly index = new Map<string, IndexedNote>();
+	/** Null when it has to be read from the index again. */
+	private campaignPaths: string[] | null = null;
 	private readonly subscribers = new Set<Subscriber>();
 	private initialResolveScanDone = false;
 
@@ -74,7 +77,7 @@ export class CampaignStore extends Component {
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
 				if (!(file instanceof TFile)) return;
-				const hadOld = this.index.delete(oldPath);
+				const hadOld = this.forget(oldPath);
 				const isManaged = this.indexFile(file);
 				if (hadOld || isManaged) this.notify(new Set([oldPath, file.path]));
 			})
@@ -83,7 +86,7 @@ export class CampaignStore extends Component {
 		this.registerEvent(
 			this.app.vault.on("delete", (file) => {
 				if (!(file instanceof TFile)) return;
-				if (this.index.delete(file.path)) this.notify(new Set([file.path]));
+				if (this.forget(file.path)) this.notify(new Set([file.path]));
 			})
 		);
 	}
@@ -106,14 +109,20 @@ export class CampaignStore extends Component {
 		const type = typeof lazy?.type === "string" ? (lazy.type as ManagedType) : null;
 
 		if (!type || !lazy) {
-			return this.index.delete(file.path);
+			return this.forget(file.path);
 		}
 
 		const previous = this.index.get(file.path);
 		const next: IndexedNote = { path: file.path, file, type, fm: lazy };
 		const changed = !previous || previous.type !== next.type || !fmEquals(previous.fm, next.fm);
 		this.index.set(file.path, next);
+		if (changed) this.campaignPaths = null;
 		return changed;
+	}
+
+	private forget(path: string): boolean {
+		this.campaignPaths = null;
+		return this.index.delete(path);
 	}
 
 	subscribe(cb: Subscriber): () => void {
@@ -160,12 +169,9 @@ export class CampaignStore extends Component {
 		const models: SessionModel[] = [];
 		for (const note of this.index.values()) {
 			if (note.type !== "session") continue;
-			const link = typeof note.fm.campaign === "string" ? note.fm.campaign : null;
-			if (!link) continue;
-			const dest = this.resolveWikilink(link, note.path);
-			if (!dest || dest.path !== campaignPath) continue;
 			const fm = readSessionFm(note.fm);
 			if (!fm) continue;
+			if (this.campaignOf(fm.campaign, note.path) !== campaignPath) continue;
 			models.push({ ...fm, path: note.path });
 		}
 		return models.sort((a, b) => b.session - a.session);
@@ -179,8 +185,7 @@ export class CampaignStore extends Component {
 			if (note.type !== "pc") continue;
 			const fm = readPcFm(note.fm);
 			if (!fm) continue;
-			const dest = this.resolveWikilink(fm.campaign, note.path);
-			if (!dest || dest.path !== campaignPath) continue;
+			if (this.campaignOf(fm.campaign, note.path) !== campaignPath) continue;
 			models.push({
 				path: note.path,
 				name: note.file.basename,
@@ -201,8 +206,7 @@ export class CampaignStore extends Component {
 			if (note.type !== "npc") continue;
 			const fm = readNpcFm(note.fm);
 			if (!fm) continue;
-			const dest = this.resolveWikilink(fm.campaign, note.path);
-			if (!dest || dest.path !== campaignPath) continue;
+			if (this.campaignOf(fm.campaign, note.path) !== campaignPath) continue;
 			models.push({
 				path: note.path,
 				name: note.file.basename,
@@ -223,8 +227,7 @@ export class CampaignStore extends Component {
 			if (note.type !== "location") continue;
 			const fm = readLocationFm(note.fm);
 			if (!fm) continue;
-			const dest = this.resolveWikilink(fm.campaign, note.path);
-			if (!dest || dest.path !== campaignPath) continue;
+			if (this.campaignOf(fm.campaign, note.path) !== campaignPath) continue;
 			models.push({ path: note.path, name: note.file.basename, campaign: fm.campaign });
 		}
 		return models.sort((a, b) => a.name.localeCompare(b.name));
@@ -239,8 +242,7 @@ export class CampaignStore extends Component {
 			if (note.type !== "quest") continue;
 			const fm = readQuestFm(note.fm);
 			if (!fm) continue;
-			const dest = this.resolveWikilink(fm.campaign, note.path);
-			if (!dest || dest.path !== campaignPath) continue;
+			if (this.campaignOf(fm.campaign, note.path) !== campaignPath) continue;
 			models.push({ path: note.path, name: note.file.basename, campaign: fm.campaign, status: fm.status });
 		}
 		return models.sort((a, b) =>
@@ -257,8 +259,7 @@ export class CampaignStore extends Component {
 			if (note.type !== "monster") continue;
 			const fm = readMonsterFm(note.fm);
 			if (!fm) continue;
-			const dest = this.resolveWikilink(fm.campaign, note.path);
-			if (!dest || dest.path !== campaignPath) continue;
+			if (this.campaignOf(fm.campaign, note.path) !== campaignPath) continue;
 			models.push({ ...fm, path: note.path, name: note.file.basename });
 		}
 		return models.sort((a, b) => (a.cr === b.cr ? a.name.localeCompare(b.name) : a.cr - b.cr));
@@ -272,8 +273,7 @@ export class CampaignStore extends Component {
 			if (note.type !== "session-zero") continue;
 			const fm = readSessionZeroFm(note.fm);
 			if (!fm) continue;
-			const dest = this.resolveWikilink(fm.campaign, note.path);
-			if (!dest || dest.path !== campaignPath) continue;
+			if (this.campaignOf(fm.campaign, note.path) !== campaignPath) continue;
 			return { ...fm, path: note.path };
 		}
 		return null;
@@ -292,10 +292,20 @@ export class CampaignStore extends Component {
 		return models;
 	}
 
-	private resolveWikilink(raw: string, sourcePath: string): TFile | null {
-		const match = /^\[\[([^\]|]+)/.exec(raw.trim());
-		const linkpath = match ? match[1] : raw.trim();
-		return this.app.metadataCache.getFirstLinkpathDest(linkpath, sourcePath);
+	/** Path of the campaign that the note at `sourcePath` belongs to, going by
+	 * its campaign `link`; by its place in the vault if the link leads to none. */
+	campaignOf(link: string, sourcePath: string): string | null {
+		return this.linkedCampaign(link, sourcePath) ?? campaignAround(this.pathsOfCampaigns(), sourcePath);
+	}
+
+	/** `campaignOf` by the link alone. */
+	linkedCampaign(link: string, sourcePath: string): string | null {
+		return campaignNamed(this.app, this.pathsOfCampaigns(), link, sourcePath);
+	}
+
+	private pathsOfCampaigns(): string[] {
+		this.campaignPaths ??= [...this.index.values()].filter((note) => note.type === "campaign").map((note) => note.path);
+		return this.campaignPaths;
 	}
 }
 

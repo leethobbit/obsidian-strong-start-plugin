@@ -1,5 +1,6 @@
 import { getFrontMatterInfo, parseYaml, stringifyYaml, type App, type TFile } from "obsidian";
 import { findNote } from "./find-note";
+import { patchList, pruneEmpty, pruneValue } from "./lazy-list";
 
 /**
  * Read the plugin's namespaced frontmatter object leniently from a
@@ -12,34 +13,6 @@ export function asLazy(frontmatter: unknown): Record<string, unknown> | null {
 	const value = (frontmatter as Record<string, unknown>).lazyCampaign;
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
 	return value as Record<string, unknown>;
-}
-
-/**
- * "Cleared = deleted" (SCHEMA.md): strip `false`, empty strings, empty arrays
- * and empty plain objects from a canonical write payload before it's assigned
- * under `lazyCampaign`. Recurses into nested objects/arrays — enough for the
- * flat shapes every note type uses.
- */
-export function pruneEmpty(value: Record<string, unknown>): Record<string, unknown> {
-	const result: Record<string, unknown> = {};
-	for (const [key, raw] of Object.entries(value)) {
-		const pruned = pruneValue(raw);
-		if (pruned !== undefined) result[key] = pruned;
-	}
-	return result;
-}
-
-function pruneValue(raw: unknown): unknown {
-	if (raw === false || raw === "" || raw === null || raw === undefined) return undefined;
-	if (Array.isArray(raw)) {
-		const items = raw.map(pruneValue).filter((item) => item !== undefined);
-		return items.length > 0 ? items : undefined;
-	}
-	if (typeof raw === "object") {
-		const pruned = pruneEmpty(raw as Record<string, unknown>);
-		return Object.keys(pruned).length > 0 ? pruned : undefined;
-	}
-	return raw;
 }
 
 /** `asLazy` for a note's text as just read: `metadataCache` can still be a
@@ -70,9 +43,10 @@ export interface LazyCodec<T> {
 
 /**
  * Apply one edit to the note's current plugin data. Only the fields the edit
- * changed are written; everything else stays exactly as it is in the file,
- * including values the reader can't make sense of. `change` must derive its
- * result from its argument (add this line), never return a copy held elsewhere.
+ * changed are written, and in a list only the items it changed (`patchList`);
+ * everything else stays exactly as it is in the file, including what the
+ * reader can't make sense of. `change` must derive its result from its
+ * argument (add this line), never return a copy held elsewhere.
  *
  * `defaults` fills in what the reader can't do without when the note lacks it
  * (a campaign link). Returns the note's new model, or null (nothing written)
@@ -96,21 +70,34 @@ export function applyLazyPatch<T>(
 	if (model === null) return null;
 
 	const next = change(model);
-	const after = Object.entries(codec.write(next));
+	const after = codec.write(next);
 	const patched: Record<string, unknown> = { ...source, type: codec.type };
-	const writeWhereNot = (known: Record<string, unknown>): void => {
-		for (const [key, value] of after) {
-			if (JSON.stringify(value) === JSON.stringify(known[key])) continue;
-			const pruned = pruneValue(value);
-			if (pruned === undefined) delete patched[key];
-			else patched[key] = pruned;
-		}
+	const set = (key: string, value: unknown): void => {
+		if (value === undefined) delete patched[key];
+		else patched[key] = value;
 	};
-	writeWhereNot(codec.write(model));
+	const changedFrom = (known: Record<string, unknown>): string[] =>
+		Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(known[key]));
+	/** What the codec makes of one item of the list `key`. */
+	const readItem = (key: string, item: unknown): unknown => {
+		const alone = codec.read({ ...source, [key]: [item] });
+		return alone === null ? undefined : (codec.write(alone)[key] as unknown[])[0];
+	};
+
+	const before = codec.write(model);
+	for (const key of changedFrom(before)) {
+		const [was, now] = [before[key], after[key]];
+		const isList = Array.isArray(was) && Array.isArray(now);
+		set(key, isList ? patchList(source[key], was, now, (item) => readItem(key, item)) : pruneValue(now));
+	}
 	// A field the note lacks can read as something that depends on another one
 	// (a monster's AC on its CR), so the edit may have changed that as well.
 	const reread = codec.read(patched);
-	if (reread !== null) writeWhereNot(codec.write(reread));
+	for (const key of reread === null ? [] : changedFrom(codec.write(reread))) {
+		// A list can still read differently: a second row with the id of one
+		// that was removed shows up now.
+		if (!Array.isArray(after[key])) set(key, pruneValue(after[key]));
+	}
 	frontmatter.lazyCampaign = patched;
 	return next;
 }

@@ -16,8 +16,8 @@ export function removeLink(links: readonly string[], value: string): string[] {
 /** Convert one plain-string chip to a wikilink once its note exists — the
  * "Create note" affordance in the locations/NPCs steps. No-op if the value
  * isn't present. */
-export function convertToWikilink(links: readonly string[], plainValue: string, noteName: string): string[] {
-	return links.map((link) => (link === plainValue ? `[[${noteName}]]` : link));
+export function convertToWikilink(links: readonly string[], plainValue: string, noteLink: string): string[] {
+	return links.map((link) => (link === plainValue ? noteLink : link));
 }
 
 const WIKILINK_RE = /^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/;
@@ -32,6 +32,14 @@ export function displayText(link: string): string {
 	const match = WIKILINK_RE.exec(link.trim());
 	if (!match) return link;
 	return match[2] ?? match[1];
+}
+
+/** What `metadataCache` can look a wikilink up by, likeliest first: the link
+ * without its alias, then without a heading as well. In that order, because a
+ * note can have a `#` in its name. Plain strings count as links. */
+export function linkTargets(link: string): string[] {
+	const target = (/^\[\[([^\]|]+)/.exec(link.trim())?.[1] ?? link).trim();
+	return [...new Set([target, target.replace(/[#^].*$/, "").trim()])].filter((text) => text.length > 0);
 }
 
 /** One token of mixed prose-and-wikilink text: `display` is what to show

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	notesLost,
 	parseUserTableBody,
 	parseWeightedLines,
 	renderTableBody,
@@ -277,7 +278,7 @@ describe("replaceTableRows", () => {
 			"| 7 | |",
 			"| 8 | The crown |",
 		]);
-		expect(edit(HOARD, (l) => l.slice(0, 3))).toBe(HOARD.replace("\n| 6 | The crown |", ""));
+		expect(edit(HOARD, (l) => l.slice(0, 3))).toBe(HOARD.replace("\n| 6 | The crown |", "").replace("| d6 |", "| d5 |"));
 	});
 
 	it("fills blank rows before adding new ones", () => {
@@ -330,6 +331,89 @@ describe("replaceTableRows", () => {
 		expect(edit("# Weather\n\nBy season.\n", () => ["Rain", "2x Sun"])).toBe("# Weather\n\nBy season.\n\n- Rain\n- 2x Sun\n");
 	});
 
+	it("reads the 00 of percentile dice as 100, and writes it that way", () => {
+		const d100 = "| d100 | Omen |\n|---|---|\n| 01-95 | None |\n| 96-00 | Crows |";
+		expect(parseUserTableBody(d100)).toEqual([{ text: "None", weight: 95 }, { text: "Crows", weight: 5 }]);
+		expect(edit(d100, (l) => [l[0], l[1].replace("Crows", "Ravens")])).toBe(d100.replace("Crows", "Ravens"));
+		expect(edit(d100, (l) => [l[0], "4x Crows", "Ravens"])).toBe(d100.replace("96-00 | Crows |", "96-99 | Crows |\n| 00 | Ravens |"));
+		// "00" at the start of a range would be 0.
+		const last = "| d100 | Loot |\n|---|---|\n| 01-99 | Gem |\n| 00 | Crown |";
+		expect(edit(last, (l) => [l[0], "2x Crown"])).toBe(last.replace("| 00 |", "| 100-101 |").replace("d100", "d101"));
+		expect(parseUserTableBody("| d | |\n|---|---|\n| 01-99 | A |\n| 00 | B |")).toEqual([
+			{ text: "A", weight: 99 },
+			{ text: "B", weight: 1 },
+		]);
+		// Counted from zero, it is a zero.
+		const zero = "| d | |\n|---|---|\n| 00 | A |\n| 01-05 | B |\n| 06-99 | C |";
+		expect(edit(zero, (l) => [l[0], l[1].replace("5x", "6x"), l[2].replace("94x", "93x")])).toBe(
+			zero.replace("01-05", "01-06").replace("06-99", "07-99")
+		);
+		expect(parseUserTableBody(zero.replace("| 00 | A |\n| 01-05", "| 00-05"))).toHaveLength(2);
+	});
+
+	it("renumbers a die table's header along with its rows", () => {
+		expect(edit(DICE, (l) => [...l, "Rain"])).toContain("| d7 | Encounter |");
+		expect(edit(DICE, (l) => l.slice(0, 2))).toContain("| d5 | Encounter |");
+		expect(edit(DICE.replace("| d6 |", "| 1d6 |"), (l) => [...l, "Rain"])).toContain("| 1d7 |");
+		for (const header of ["| Roll |", "| 2d6 |", "| d20 |"]) {
+			expect(edit(DICE.replace("| d6 |", header), (l) => [...l, "Rain"])).toContain(header);
+		}
+	});
+
+	it("moves a bullet's notes along with it", () => {
+		const list = "- One\n    about one\n\n    more about one\n- Two\n- Three\n\t- about three\n\nThe end.";
+		expect(edit(list, (l) => [l[2], l[1], l[0]])).toBe(
+			"- Three\n\t- about three\n- Two\n- One\n    about one\n\n    more about one\n\nThe end."
+		);
+		expect(edit(list, (l) => [l[2], "Four", l[0]])).toContain("- Three\n\t- about three\n- Four\n- One\n    about one");
+		expect(edit(list, (l) => [`${l[0]}!`, l[1], l[2]])).toBe(list.replace("One", "One!"));
+	});
+
+	it("deletes a bullet's notes only along with it, and tells which", () => {
+		const list = "- One\n    about one\n- Two\n- Three\n    about three";
+		const rows = (...texts: string[]) => texts.map((text) => ({ text }));
+		expect(notesLost(list, rows("Two", "Three"))).toEqual(["One"]);
+		expect(edit(list, (l) => l.slice(1))).toBe("- Two\n- Three\n    about three");
+		expect(notesLost(list, rows("One", "Three"))).toEqual([]);
+		expect(notesLost(list, rows("Three", "One", "New"))).toEqual([]);
+		expect(notesLost(list, rows("One, reworded", "Two", "Three"))).toEqual([]);
+		expect(notesLost(DICE, rows("Rain"))).toEqual([]);
+	});
+
+	it("keeps notes with their bullets through random moves, edits and deletions", () => {
+		const rng = createRng(45);
+		for (let run = 0; run < 1500; run++) {
+			const lines = ["intro", ""];
+			const count = 2 + Math.floor(rng() * 5);
+			for (let i = 0; i < count; i++) {
+				if (rng() < 0.2) lines.push("prose");
+				lines.push(`- t${i}`);
+				if (rng() < 0.5) lines.push(`    about t${i}`);
+			}
+			const body = lines.join("\n");
+			const edited = parseUserTableBody(body).flatMap((row) => {
+				const roll = rng();
+				if (roll < 0.15) return [];
+				if (roll < 0.3) return [row, { text: `new${run}` }];
+				return roll < 0.45 ? [{ text: `${row.text}!` }] : [row];
+			});
+			for (let i = edited.length - 1; i > 0 && run % 2 === 0; i--) {
+				const j = Math.floor(rng() * (i + 1));
+				[edited[i], edited[j]] = [edited[j], edited[i]];
+			}
+			if (edited.length === 0) continue;
+			const out = (replaceTableRows(body, edited) ?? "").split("\n");
+			expect(parseUserTableBody(out.join("\n"))).toEqual(edited);
+			expect(out.filter((l) => l === "prose")).toEqual(lines.filter((l) => l === "prose"));
+			const notes = (from: readonly string[]) => from.filter((l) => l.startsWith("    about ")).sort();
+			const lost = notesLost(body, edited).map((text) => `    about ${text}`);
+			expect([...notes(out), ...lost].sort()).toEqual(notes(lines));
+			for (const { text } of edited) {
+				if (lines.includes(`    about ${text}`)) expect(out[out.indexOf(`- ${text}`) + 1]).toBe(`    about ${text}`);
+			}
+		}
+	});
+
 	it("holds for random tables and random edits: rows land as typed, other lines stay", () => {
 		const rng = createRng(44);
 		const pick = <T>(items: readonly T[]): T => items[Math.floor(rng() * items.length)];
@@ -339,7 +423,7 @@ describe("replaceTableRows", () => {
 			const lines = ["intro", ""];
 			if (dice) lines.push("| d | Text | Note |", "|---|---|---|");
 			for (let i = 0; i < 6; i++) {
-				if (!dice && rng() < 0.3) lines.push(pick(["prose", "", "  - nested", "## Heading"]));
+				if (!dice && rng() < 0.3) lines.push(pick(["prose", "", "## Heading"]));
 				const weight = 1 + Math.floor(rng() * 3);
 				lines.push(dice ? `| ${at}-${at + weight - 1} | t${i} | n${i} |` : `${pick(["-", "*"])} ${weight}x t${i}`);
 				at += weight;

@@ -18,6 +18,8 @@ import { sessionBodyScaffold, writeSessionFm, type SessionFm } from "../sessions
 import { replaceSection } from "../lib/sections";
 import { createLazyNote } from "../lib/frontmatter";
 import { newId } from "../lib/id";
+import { parentPath } from "../lib/new-note";
+import { noteLink } from "../lib/note-link";
 import {
 	NIGHT_BLADE_QUEST,
 	NIGHT_BLADE_SESSION,
@@ -30,11 +32,6 @@ import {
 	WHITESPARROW_TRUTHS,
 } from "../content/whitesparrow";
 import type { CampaignModel } from "./types";
-
-function parentPath(filePath: string): string {
-	const idx = filePath.lastIndexOf("/");
-	return idx === -1 ? "" : filePath.slice(0, idx);
-}
 
 function localIsoDate(): string {
 	const now = new Date();
@@ -49,10 +46,10 @@ export async function createStarterCampaign(app: App, campaignRoot: string): Pro
 		fronts: [WHITESPARROW_FRONT],
 	});
 
-	const name = created.file.basename;
+	const link = noteLink(app, created.file);
 	const campaign: CampaignModel = {
 		id: created.id,
-		name,
+		name: created.file.basename,
 		path: created.file.path,
 		system: "5e",
 		status: "active",
@@ -89,7 +86,7 @@ export async function createStarterCampaign(app: App, campaignRoot: string): Pro
 	body = replaceSection(body, "Rewards", adventure.rewards.map((r) => `- ${r}`).join("\n"));
 
 	const fm: SessionFm = {
-		campaign: `[[${name}]]`,
+		campaign: link,
 		session: 1,
 		date: localIsoDate(),
 		status: "prep",

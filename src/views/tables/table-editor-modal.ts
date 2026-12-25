@@ -8,6 +8,7 @@ import { toSafeFilename } from "../../lib/slug";
 import { buildRegistry } from "../../tables/registry";
 import { rollTable } from "../../tables/roll";
 import {
+	notesLost,
 	parseUserTableBody,
 	parseWeightedLines,
 	renderTableBody,
@@ -46,6 +47,8 @@ export class TableEditorModal extends FormModal {
 	private name: string;
 	private draft: string;
 	private staleConfirmed = false;
+	/** Entries the GM has been told will take their notes with them. */
+	private readonly notesConfirmed = new Set<string>();
 	private footerEl!: HTMLElement;
 	private previewMount!: HTMLElement;
 
@@ -192,6 +195,12 @@ export class TableEditorModal extends FormModal {
 			if (!this.staleConfirmed && !sameRows(parseUserTableBody(body), existing.rows)) {
 				this.staleConfirmed = true;
 				refusal = "This table changed on disk while you were editing — saving again will overwrite its entries.";
+				return raw;
+			}
+			const lost = notesLost(body, rows).filter((entry) => !this.notesConfirmed.has(entry));
+			if (lost.length > 0) {
+				lost.forEach((entry) => this.notesConfirmed.add(entry));
+				refusal = `You wrote notes under "${lost.join('", "')}" — saving again will delete them along with the entry.`;
 				return raw;
 			}
 			const next = replaceTableRows(body, rows);

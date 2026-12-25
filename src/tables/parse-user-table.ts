@@ -29,12 +29,20 @@ interface DieRange {
 	end: number;
 }
 
-function parseRange(cell: string): DieRange | null {
-	const match = RANGE_RE.exec(cell.trim());
-	if (!match) return null;
-	const start = Number(match[1]);
-	const end = match[2] !== undefined ? Number(match[2]) : start;
-	return end < start ? null : { start, end };
+/** The ranges in a table's first column, or null if one of them isn't any. The
+ * "00" of percentile dice is 100, unless the numbers start with it. */
+function parseRanges(cells: readonly string[]): DieRange[] | null {
+	const ranges: DieRange[] = [];
+	for (const cell of cells) {
+		const match = RANGE_RE.exec(cell.trim());
+		if (!match) return null;
+		const isSingle = match[2] === undefined;
+		const start = isSingle && match[1] === "00" && ranges.length > 0 ? 100 : Number(match[1]);
+		const end = isSingle ? start : match[2] === "00" ? 100 : Number(match[2]);
+		if (end < start) return null;
+		ranges.push({ start, end });
+	}
+	return ranges;
 }
 
 /** Stands in for an escaped pipe while a row is split (private-use char). */
@@ -106,15 +114,9 @@ function joinCells(cells: readonly string[]): string {
  * candidate table or the bullet list. Ranges needn't be contiguous or
  * complete; each row's weight is just its own range width. */
 function tryDieRangeTable(dataRows: readonly string[][]): TableRow[] | null {
-	if (dataRows.length === 0) return null;
-	const rows: TableRow[] = [];
-	for (const cells of dataRows) {
-		if (cells.length < 2) return null;
-		const range = parseRange(cells[0]);
-		if (range === null) return null;
-		rows.push({ text: joinCells(cells.slice(1)), weight: range.end - range.start + 1 });
-	}
-	return rows;
+	if (dataRows.length === 0 || dataRows.some((cells) => cells.length < 2)) return null;
+	const ranges = parseRanges(dataRows.map((cells) => cells[0]));
+	return ranges?.map(({ start, end }, i) => ({ text: joinCells(dataRows[i].slice(1)), weight: end - start + 1 })) ?? null;
 }
 
 function parseWeightPrefixedLine(raw: string): TableRow {
@@ -162,6 +164,14 @@ export function sameRows(a: readonly TableRow[], b: readonly TableRow[]): boolea
 	return a.length === b.length && a.every((row, i) => sameRow(row, b[i]));
 }
 
+/** The lines that belong to the bullet at `line`: the indented ones behind it,
+ * and blank ones between those. */
+function notesUnder(lines: readonly string[], line: number): string[] {
+	let end = line + 1;
+	for (let i = end; i < lines.length && /^([ \t]|$)/.test(lines[i]); i++) if (lines[i].trim().length > 0) end = i + 1;
+	return lines.slice(line + 1, end);
+}
+
 /** One row of the table being saved, and the old row it continues (null for
  * an added one). */
 interface EditedRow {
@@ -173,8 +183,11 @@ interface EditedRow {
  * up, and what is left in between pairs off in order. A die table's blank rows
  * can't be shown in the editor: each goes to the first row added behind the
  * row it followed (which takes its range, unless it was given a weight), and
- * stays blank there otherwise. */
-function pairRows(before: readonly TableRow[], after: readonly TableRow[]): EditedRow[] {
+ * stays blank there otherwise.
+ *
+ * `canMove`: what is unchanged in between matches up as well, wherever it is
+ * now. Not for a die table, where the numbers stay put and the texts move. */
+function pairRows(before: readonly TableRow[], after: readonly TableRow[], canMove: boolean): EditedRow[] {
 	const shown = before.map((_, i) => i).filter((i) => before[i].text.length > 0);
 	const shorter = Math.min(shown.length, after.length);
 	const same = (i: number, j: number): boolean => sameRow(before[shown[i]], after[j]);
@@ -185,8 +198,24 @@ function pairRows(before: readonly TableRow[], after: readonly TableRow[]): Edit
 
 	const edited = after.map((row, i): EditedRow => {
 		if (i >= after.length - tail) return { row, source: shown[shown.length - (after.length - i)] };
-		return { row, source: i < shown.length - tail ? shown[i] : null };
+		return { row, source: i < head || (!canMove && i < shown.length - tail) ? shown[i] : null };
 	});
+	if (canMove) {
+		const free = shown.slice(head, shown.length - tail);
+		const middle = edited.slice(head, after.length - tail);
+		for (const entry of middle) {
+			const at = free.findIndex((source) => sameRow(before[source], entry.row));
+			if (at !== -1) entry.source = free.splice(at, 1)[0];
+		}
+		// A reworded row is one that is still missing at that place.
+		middle.forEach((entry, i) => {
+			if (entry.source !== null) return;
+			const above = i > 0 ? middle[i - 1].source : -1;
+			const below = middle.slice(i + 1).find(({ source }) => source !== null)?.source ?? before.length;
+			const at = free.findIndex((source) => above !== null && source > above && (below < above || source < below));
+			if (at !== -1) entry.source = free.splice(at, 1)[0];
+		});
+	}
 	before.forEach((row, i) => {
 		if (row.text.length > 0) return;
 		let behind = -1;
@@ -258,21 +287,35 @@ interface OldRows {
 function dieTableLines(old: OldRows, edited: readonly EditedRow[]): string[] | null {
 	if (edited.some(({ row }) => row.weight === 0)) return null;
 	const oldCells = old.lines.map(splitTableRow);
-	const oldRanges = oldCells.map((cells) => parseRange(cells[0])).filter((range): range is DieRange => range !== null);
+	const oldRanges = parseRanges(oldCells.map((cells) => cells[0])) ?? [];
 	const columns = Math.max(...oldCells.map((cells) => cells.length)) - 1;
 	const pad = oldCells.some((cells) => /^0\d/.test(cells[0])) ? 2 : 0;
-	const die = (value: number): string => String(value).padStart(pad, "0");
+	const hundred = oldCells.some((cells, i) => oldRanges[i].end === 100 && !cells[0].endsWith("100")) ? "00" : "100";
+	const die = (value: number): string => (value === 100 ? hundred : String(value).padStart(pad, "0"));
+	// "00" is 100 on its own and at the end of a range, but 0 at its start.
+	const rangeOf = (start: number, end: number): string =>
+		end > start ? `${start === 100 ? "100" : die(start)}-${die(end)}` : die(start);
 
 	return dieRanges(oldRanges, old.rows, edited).map(({ start, end }, i) => {
 		const { row, source } = edited[i];
 		const sameRange = source !== null && oldRanges[source].start === start && oldRanges[source].end === end;
 		const sameText = source !== null && row.text === old.rows[source].text;
 		if (sameRange && sameText) return old.lines[source];
-		const range = sameRange ? oldCells[source][0] : end > start ? `${die(start)}-${die(end)}` : die(start);
+		const range = sameRange ? oldCells[source][0] : rangeOf(start, end);
 		const oldText = source === null ? [] : oldCells[source].slice(1);
 		const cells = (sameText ? oldText : splitCells(row.text, columns, oldText)).map((cell) => cell.split("|").join("\\|"));
 		return `|${[range, ...cells].map((cell) => (cell.length > 0 ? ` ${cell} ` : " ")).join("|")}|`;
 	});
+}
+
+/** `| d6 | Rumor |` over six numbers says how many there are, so it has to
+ * follow when that changes. */
+function dieTableHeader(header: string, oldLines: readonly string[], newLines: readonly string[]): string {
+	const last = (lines: readonly string[]): number =>
+		Math.max(...(parseRanges(lines.map((line) => splitTableRow(line)[0])) ?? []).map((range) => range.end));
+	return header.replace(/^(\s*\|?\s*1?d)(\d+)(?=\s*\|)/i, (match, die: string, size: string) =>
+		Number(size) === last(oldLines) ? `${die}${last(newLines)}` : match
+	);
 }
 
 function bulletLines(old: OldRows, edited: readonly EditedRow[]): string[] {
@@ -286,8 +329,9 @@ function bulletLines(old: OldRows, edited: readonly EditedRow[]): string[] {
  * Save edited `rows` into an existing table note's `body`, changing nothing
  * but the lines the rows live on: prose, headings, other lists, a die table's
  * extra columns and unedited rows keep their exact text. A note with no rows
- * yet gets a bullet list at its end. Returns null when the note's die table
- * can't hold the rows (see `dieTableLines`).
+ * yet gets a bullet list at its end. The indented notes under a bullet move and
+ * go with it (`notesLost`). Returns null when the note's die table can't hold
+ * the rows (see `dieTableLines`).
  */
 export function replaceTableRows(body: string, newRows: readonly TableRow[]): string | null {
 	const lines = body.split(/\r?\n/);
@@ -302,24 +346,28 @@ export function replaceTableRows(body: string, newRows: readonly TableRow[]): st
 	}
 
 	const old = { rows: oldRows, lines: at.map((i) => lines[i]) };
-	const edited = pairRows(oldRows, rows);
+	const edited = pairRows(oldRows, rows, !dieTable);
 	const rendered = dieTable ? dieTableLines(old, edited) : bulletLines(old, edited);
 	if (rendered === null) return null;
 
-	// Where each new line goes: over its own old line, or right behind the row
-	// it was added after (-1: ahead of the first row).
-	const inPlace = new Map<number, string>();
+	// Where each new line goes: to the places of the old rows that are still
+	// there, in order, or right behind the row it was added after (-1: ahead of
+	// the first row).
+	const notes = at.map((line) => (dieTable ? [] : notesUnder(lines, line)));
+	const places = edited.flatMap(({ source }) => (source === null ? [] : [source])).sort((a, b) => a - b);
+	const inPlace = new Map<number, string[]>();
 	const added = new Map<number, string[]>();
 	let previous = -1;
 	rendered.forEach((line, i) => {
 		const source = edited[i].source;
 		if (source === null) added.set(previous, [...(added.get(previous) ?? []), line]);
 		else {
-			inPlace.set(source, line);
-			previous = source;
+			previous = places[inPlace.size];
+			inPlace.set(previous, [line, ...notes[source]]);
 		}
 	});
 
+	if (dieTable) lines[at[0] - 2] = dieTableHeader(lines[at[0] - 2], old.lines, rendered);
 	const out: string[] = [];
 	const rowAt = new Map(at.map((line, row) => [line, row]));
 	for (let i = 0; i < lines.length; i++) {
@@ -329,13 +377,20 @@ export function replaceTableRows(body: string, newRows: readonly TableRow[]): st
 			continue;
 		}
 		if (row === 0) out.push(...(added.get(-1) ?? []));
-		const line = inPlace.get(row);
-		if (line !== undefined) out.push(line);
-		// A bullet's indented lines stay with it.
-		while (!dieTable && /^[ \t]+\S/.test(lines[i + 1] ?? "")) out.push(lines[++i]);
-		out.push(...(added.get(row) ?? []));
+		out.push(...(inPlace.get(row) ?? []), ...(added.get(row) ?? []));
+		i += notes[row].length;
 	}
 	return out.join(eol);
+}
+
+/** The entries `replaceTableRows` would delete along with indented notes under
+ * them, which the table editor doesn't show. */
+export function notesLost(body: string, newRows: readonly TableRow[]): string[] {
+	const lines = body.split(/\r?\n/);
+	const { rows, at, dieTable } = locateRows(lines);
+	if (dieTable) return [];
+	const kept = new Set(pairRows(rows, newRows, true).map(({ source }) => source));
+	return rows.filter((_, i) => !kept.has(i) && notesUnder(lines, at[i]).length > 0).map((row) => row.text);
 }
 
 function renderRow(row: TableRow, prefix: string): string {

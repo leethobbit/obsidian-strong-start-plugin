@@ -1,12 +1,15 @@
 import { Notice, normalizePath, TFile, type App } from "obsidian";
+import { renameNote } from "../campaigns/campaign-link";
 import { currentPath } from "../lib/find-note";
-import { createLazyNote, patchLazyFrontmatter } from "../lib/frontmatter";
+import { createLazyNote, lazyFromText, patchLazyFrontmatter } from "../lib/frontmatter";
+import { ensureFolder, freeNotePath, parentPath } from "../lib/new-note";
+import { campaignLink } from "../lib/note-link";
 import { beginSelfWrite } from "../lib/self-write";
 import { toSafeFilename } from "../lib/slug";
 import { replaceSection } from "../lib/sections";
 import { carryForward, laterCopies } from "./carryover";
 import { autoCarryScenes, carryScenesContent, latestSession } from "./scene-carryover";
-import { SESSION_CODEC, sessionBodyScaffold, writeSessionFm, type SessionFm } from "./session-schema";
+import { readSessionFm, SESSION_CODEC, sessionBodyScaffold, writeSessionFm, type SessionFm } from "./session-schema";
 import type { Secret, SessionModel } from "./types";
 import type { CampaignModel } from "../campaigns/types";
 import type { CampaignStore } from "../campaigns/campaign-store";
@@ -33,9 +36,18 @@ export async function createNextSession(
 	const existing = store.sessionsOf(campaign.path);
 	const nextNumber = existing.length > 0 ? Math.max(...existing.map((s) => s.session)) + 1 : 1;
 
-	const folderPath = normalizePath(`${parentPath(campaign.path)}/Sessions`);
-	if (!app.vault.getFolderByPath(folderPath)) {
-		await app.vault.createFolder(folderPath);
+	const folder = await ensureFolder(app, normalizePath(`${parentPath(campaign.path)}/Sessions`));
+	const name = `Session ${nextNumber}`;
+	const filePath = freeNotePath(app, folder, name, `${name} (${toSafeFilename(campaign.name)})`);
+	if (filePath !== `${folder}/${name}.md`) {
+		// The note in the way can be this very session: just made by a second
+		// click, or synced a moment ago, and not in the store yet. One with
+		// another number is an older session that was renumbered.
+		const inTheWay = app.vault.getFileByPath(`${folder}/${name}.md`);
+		const lazy = inTheWay && lazyFromText(await app.vault.read(inTheWay));
+		const fm = lazy && lazy.type === SESSION_CODEC.type ? readSessionFm(lazy) : null;
+		if (inTheWay && fm?.session === nextNumber && store.campaignOf(fm.campaign, inTheWay.path) === campaign.path) return inTheWay;
+		new Notice(`There already is another note called "${name}", so this one is "${filePath.slice(folder.length + 1, -3)}".`);
 	}
 
 	let body = sessionBodyScaffold();
@@ -44,9 +56,8 @@ export async function createNextSession(
 		if (carried.length > 0) body = replaceSection(body, "Scenes", carried);
 	}
 
-	const filePath = normalizePath(`${folderPath}/Session ${nextNumber}.md`);
 	const model: SessionFm = {
-		campaign: `[[${campaign.name}]]`,
+		campaign: campaignLink(app, campaign),
 		session: nextNumber,
 		// Local date, not toISOString (UTC): a GM prepping in the evening
 		// should not get tomorrow's date on the session.
@@ -72,11 +83,6 @@ async function carriedScenes(app: App, existing: readonly SessionModel[]): Promi
 	return carryScenesContent(await app.vault.read(file));
 }
 
-function parentPath(filePath: string): string {
-	const idx = filePath.lastIndexOf("/");
-	return idx === -1 ? "" : filePath.slice(0, idx);
-}
-
 function localIsoDate(): string {
 	const now = new Date();
 	const month = String(now.getMonth() + 1).padStart(2, "0");
@@ -87,7 +93,7 @@ function localIsoDate(): string {
 /**
  * Rename a session note's file (docs/plan.md M13): the title is free text per
  * SCHEMA.md — `lazyCampaign.session` (the number) is the stable ordering key,
- * so nothing else needs touching. `fileManager.renameFile` keeps any wikilinks
+ * so nothing else needs touching. `renameNote` keeps any wikilinks
  * pointing here updated. Collisions abort with a Notice rather than overwrite.
  */
 export async function renameSessionNote(app: App, sessionPath: string, newName: string): Promise<boolean> {
@@ -106,7 +112,7 @@ export async function renameSessionNote(app: App, sessionPath: string, newName: 
 		new Notice(`A note named "${safeName}" already exists there.`);
 		return false;
 	}
-	await app.fileManager.renameFile(file, newPath);
+	await renameNote(app, file, newPath);
 	return true;
 }
 

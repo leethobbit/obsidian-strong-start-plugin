@@ -1,4 +1,6 @@
 // Pure — no `obsidian` import.
+import { textId } from "../lib/id";
+import { asList, asText, isRecord, readTextList } from "../lib/lazy-list";
 import { buildScaffold } from "../lib/sections";
 import type { Secret, SessionModel, SessionStatus } from "./types";
 import type { LazyCodec } from "../lib/frontmatter";
@@ -26,11 +28,11 @@ export function readSessionFm(fm: unknown): SessionFm | null {
 		session,
 		date,
 		status,
-		stepsDone: coerceStringArray(source.stepsDone),
+		stepsDone: readTextList(source.stepsDone),
 		secrets: dedupeSecrets(coerceSecrets(source.secrets)),
-		npcs: coerceStringArray(source.npcs),
-		locations: coerceStringArray(source.locations),
-		monsters: coerceStringArray(source.monsters),
+		npcs: readTextList(source.npcs),
+		locations: readTextList(source.locations),
+		monsters: readTextList(source.monsters),
 	};
 }
 
@@ -43,27 +45,31 @@ function coerceNumber(value: unknown): number | null {
 	return null;
 }
 
-function coerceStringArray(value: unknown): string[] {
-	if (!Array.isArray(value)) return [];
-	return value.filter((item): item is string => typeof item === "string");
+/** The fields of a secret; just its text if it has none of them. */
+function secretFields(raw: unknown): Record<string, unknown> | null {
+	if (isRecord(raw) && ["id", "text", "revealed", "archived"].some((key) => key in raw)) return raw;
+	const text = asText(raw);
+	return text === null ? null : { text };
 }
 
 function coerceSecrets(value: unknown): Secret[] {
-	if (!Array.isArray(value)) return [];
 	const secrets: Secret[] = [];
-	for (const raw of value) {
-		if (typeof raw !== "object" || raw === null) continue;
-		const source = raw as Record<string, unknown>;
-		if (typeof source.id !== "string" || source.id.length === 0) continue;
+	for (const raw of asList(value)) {
+		const source = secretFields(raw);
+		if (source === null) continue;
 		// A row with a valid id is never dropped for a missing/non-string
 		// `text` (M3 fix): "cleared = deleted" prunes `text: ""` from the
 		// frontmatter on write, but the row itself — and any tombstone flag
 		// like `archived: true` riding along with it — must survive. Losing
 		// the row here would let a later carry-over resurrect a retired
 		// secret (SCHEMA.md: archived tombstones never carry again).
-		const text = typeof source.text === "string" ? source.text : "";
+		const text = asText(source.text) ?? "";
+		// One written by hand has no id. The same text always gets the same
+		// one, so it stays one secret from read to read and across sessions.
+		const id = asText(source.id) ?? (text.length > 0 ? textId("s", text.trim()) : null);
+		if (id === null) continue;
 		secrets.push({
-			id: source.id,
+			id,
 			text,
 			revealed: source.revealed === true ? true : undefined,
 			note: typeof source.note === "string" && source.note.length > 0 ? source.note : undefined,

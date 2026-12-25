@@ -11,6 +11,36 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 - Scene carry-over: mark scenes as played in Prep as well as in Run, and use "Bring over unplayed" in the Scenes step to add what the previous session didn't get to. With "Carry unplayed scenes" switched on in settings (it's off by default), every new session starts with those scenes. The whole feature can be switched off too. Thanks to [Kerdude](https://github.com/Kerdude) ([#2](https://github.com/leethobbit/obsidian-strong-start-plugin/pull/2)).
 
+### Fixed
+
+**Notes edited by hand**
+
+- Safety lines, veils, secrets, NPCs, locations and monsters typed straight into a note's properties now show up even if they aren't in the plugin's own format: a single value instead of a list (`lines: spiders`), a line with a colon and no quotes (`- Violence: off-screen only`), a link without quotes (`- [[Ann]]`), a number, or a secret that is just text without an `id`.
+- Saving no longer removes what the plugin can't read from such a list, or your own fields from a secret. Only the entry you changed is rewritten.
+
+**Notes with the same name**
+
+- A location, NPC or other note named after its campaign no longer empties the lists it belongs to.
+- Two campaigns with the same name no longer show each other's sessions, characters and notes.
+- Renaming a campaign, a location or another note in the plugin no longer moves notes to the wrong campaign when two of them have the same name. A campaign with a `#` in its name, which old versions allowed, takes its notes along too.
+- A note whose link leads to no campaign is still listed if it is in a campaign's own folders, for example after a folder was renamed outside Obsidian.
+- New notes link to their campaign by its path when its name isn't unique. Links the plugin makes to NPCs, locations and monsters do the same, and links with an alias open the right note from Prep and Run.
+- Campaign wizard: characters are no longer lost if the campaign's name has a `:`, `#` or `?` in it.
+- "New session" works even if a note called "Session 4" is already there. The new one is then named after its campaign, too. Clicking twice no longer shows an error.
+
+**Tables**
+
+- Percentile tables that end in `00` (`96-00`) load. One such row used to hide the whole table.
+- Tables with names in other alphabets no longer replace each other. You can also write a custom table's name in the braces: `{{Rumors at the inn}}`.
+- Renaming a table no longer breaks the tables that refer to it.
+- A copied table note is listed next to the original, even if both have the same `tableId`.
+- The solo and stress tables are in the Tables panel, where Help sends you.
+- Table editor: the `d6` at the top of a die table follows the number of entries. Notes under a bullet move with it, and you are asked before they are deleted along with it.
+
+**Monsters**
+
+- Changing a monster's armor class, hit points or other numbers now updates the stat block in its note. If you have reworked the stat block, or it came from a preset, only armor class and hit points are replaced, and you are told if something in it no longer matches.
+
 ## [0.7.0] - 2026-12-25
 
 ### Fixed

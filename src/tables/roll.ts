@@ -12,6 +12,11 @@ import type { RollResult, RollTable } from "./types";
 const MAX_DEPTH = 8;
 const PLACEHOLDER_RE = /\{\{([^{}]*)\}\}/g;
 
+/** The table names and dice in a row's `{{...}}`. */
+export function placeholders(text: string): string[] {
+	return [...text.matchAll(PLACEHOLDER_RE)].map((match) => match[1].trim());
+}
+
 export function rollTable(id: string, registry: TableRegistry, rng: () => number): RollResult | null {
 	const trace: RollResult["trace"] = [];
 	const text = expandTableRef(id, registry, rng, 0, new Set(), trace);
@@ -43,17 +48,15 @@ function expandTableRef(
 	stack: ReadonlySet<string>,
 	trace: RollResult["trace"]
 ): string | null {
-	if (depth > MAX_DEPTH || stack.has(id)) return null;
-
 	const table = registry.get(id);
-	if (!table) return null;
+	if (!table || depth > MAX_DEPTH || stack.has(table.id)) return null;
 
 	const picked = pickWeighted(table, rng);
 	if (picked === null) return null;
 
 	trace.push({ tableId: id, result: picked });
 	const nextStack = new Set(stack);
-	nextStack.add(id);
+	nextStack.add(table.id);
 	return expandPlaceholders(picked, registry, rng, depth + 1, nextStack, trace);
 }
 
@@ -77,17 +80,16 @@ function expandPlaceholders(
 			return String(dice.total);
 		}
 
-		if (depth > MAX_DEPTH || stack.has(token)) return match; // depth cap / cycle: leave literal
-
 		const table = registry.get(token);
 		if (!table) return match; // unresolvable table id: leave literal
+		if (depth > MAX_DEPTH || stack.has(table.id)) return match; // depth cap / cycle: leave literal
 
 		const picked = pickWeighted(table, rng);
 		if (picked === null) return match;
 
 		trace.push({ tableId: token, result: picked });
 		const nextStack = new Set(stack);
-		nextStack.add(token);
+		nextStack.add(table.id);
 		return expandPlaceholders(picked, registry, rng, depth + 1, nextStack, trace);
 	});
 }

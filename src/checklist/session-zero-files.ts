@@ -1,7 +1,10 @@
 import { normalizePath, type App, type TFile } from "obsidian";
 import { currentPath } from "../lib/find-note";
 import { createLazyNote, lazyFromText, patchLazyFrontmatter } from "../lib/frontmatter";
+import { parentPath } from "../lib/new-note";
+import { campaignLink } from "../lib/note-link";
 import { beginSelfWrite } from "../lib/self-write";
+import { toSafeFilename } from "../lib/slug";
 import {
 	readSessionZeroFm,
 	SESSION_ZERO_CODEC,
@@ -12,11 +15,6 @@ import {
 import type { CampaignModel } from "../campaigns/types";
 import type { CampaignStore } from "../campaigns/campaign-store";
 
-function parentPath(filePath: string): string {
-	const idx = filePath.lastIndexOf("/");
-	return idx === -1 ? "" : filePath.slice(0, idx);
-}
-
 /** `<campaign folder>/Session zero.md`, unless that note belongs to another
  * campaign kept in the same folder: its lines and veils are not ours to show,
  * let alone to change. */
@@ -24,7 +22,7 @@ function defaultPath(campaign: CampaignModel, store: CampaignStore): string {
 	const folder = parentPath(campaign.path);
 	const path = normalizePath(`${folder}/Session zero.md`);
 	const taken = store.campaigns().some((other) => other.path !== campaign.path && store.sessionZeroOf(other.path)?.path === path);
-	return taken ? normalizePath(`${folder}/Session zero (${campaign.name}).md`) : path;
+	return taken ? normalizePath(`${folder}/Session zero (${toSafeFilename(campaign.name)}).md`) : path;
 }
 
 /**
@@ -49,7 +47,8 @@ export async function ensureSessionZeroNote(app: App, campaign: CampaignModel, s
 	const existing = findSessionZeroNote(app, campaign, store);
 	if (existing) return existing;
 
-	return createLazyNote(app, defaultPath(campaign, store), writeSessionZeroFm(emptySessionZero(campaign)), sessionZeroBodyScaffold());
+	const fm = { ...emptySessionZero(campaign), campaign: campaignLink(app, campaign) };
+	return createLazyNote(app, defaultPath(campaign, store), writeSessionZeroFm(fm), sessionZeroBodyScaffold());
 }
 
 /** The session-zero note's text as the file has it now; empty if there is none. */
@@ -77,8 +76,8 @@ export function sessionZeroFrom(text: string, campaign: CampaignModel): SessionZ
 }
 
 /** Apply one edit to the session-zero note's plugin data
- * (`patchLazyFrontmatter`), marked as the plugin's own write. A note the store
- * couldn't link to `campaign` is linked again. Returns the note as it now
+ * (`patchLazyFrontmatter`), marked as the plugin's own write. A note whose link
+ * doesn't lead to `campaign` is linked again. Returns the note as it now
  * stands. */
 export async function patchSessionZero(
 	app: App,
@@ -87,8 +86,9 @@ export async function patchSessionZero(
 	store: CampaignStore,
 	change: (fm: SessionZeroFm) => SessionZeroFm
 ): Promise<SessionZeroFm> {
-	const link = { campaign: `[[${campaign.name}]]` };
-	const linked = store.sessionZeroOf(campaign.path)?.path === path;
+	const link = { campaign: campaignLink(app, campaign) };
+	const known = store.sessionZeroOf(campaign.path);
+	const linked = known?.path === path && store.linkedCampaign(known.campaign, path) === campaign.path;
 	const done = beginSelfWrite(currentPath(app, path));
 	try {
 		return await patchLazyFrontmatter(

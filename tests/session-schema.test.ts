@@ -62,10 +62,10 @@ describe("readSessionFm", () => {
 		]);
 	});
 
-	it("drops secret entries missing an id, but keeps an id-bearing row with missing text as text: \"\" (M3)", () => {
+	it("drops secret entries with neither id nor text, but keeps an id-bearing row with missing text as text: \"\" (M3)", () => {
 		const fm = readSessionFm({
 			campaign: "[[X]]",
-			secrets: [{ id: "s-1" }, { text: "no id" }, { id: "s-2", text: "kept" }],
+			secrets: [{ id: "s-1" }, { note: "no text", revealed: true }, { id: "s-2", text: "kept" }],
 		});
 		expect(fm?.secrets).toEqual([{ id: "s-1", text: "" }, { id: "s-2", text: "kept" }]);
 	});

@@ -9,9 +9,11 @@ General rules:
 - **Writes** go through `fileManager.processFrontMatter` (state) or the managed-section helper (prose). Panels never edit frontmatter ad hoc — every note type has exactly one codec module.
 - **Cleared = deleted.** Falsey flags and empty fields are removed on write; empty sub-objects are pruned. Absence is the false/empty state.
 - **Unknown keys under `lazyCampaign` are preserved on write.** The additive-only promise above isn't just "future codec versions may add fields" — it's enforced at the single write seam (`src/lib/frontmatter.ts`'s `patchLazyFrontmatter`): an edit writes only the fields it changed, so every other key on the note's `lazyCampaign` object (e.g. a field a newer plugin version added) stays exactly as it is. A key a codec DOES own is still deleted when cleared — "unknown" means "this codec has never heard of it," not "missing from this write's payload."
-- **Wikilinks are join keys.** Child notes point at their campaign with `campaign: "[[<Campaign note>]]"`. Obsidian (≥1.4) rename-updates frontmatter links.
-- **Stable ids.** Machine identities are short random base36 strings with a type prefix (`c-` campaign, `s-` secret). Display text can be reworded freely; ids never change.
+- **Lists are edited item by item.** An edit to a list changes only the items it is about (`patchList` in `src/lib/lazy-list.ts`). The others stay as they are written, including items the reader skips, fields it doesn't know inside a secret, and rows whose id is already taken.
+- **Wikilinks are join keys.** Child notes point at their campaign with `campaign: "[[<Campaign note>]]"`. Obsidian (≥1.4) rename-updates frontmatter links. If another note has the same name, the plugin writes the path: `"[[Campaigns/Mill/Mill|Mill]]"`. A name that fits several notes means a campaign, never a location or NPC called the same; between campaigns of one name it means the one whose folder the note is in. A path that leads nowhere counts by the name at its end. A link that leads to no campaign at all means the campaign that keeps its notes where the note is: `<campaign folder>/` or its `Sessions/`, `PCs/`, `NPCs/`, `Locations/`, `Quests/` or `Monsters/`, if only one does (`CampaignStore.campaignOf`).
+- **Stable ids.** Machine identities are short random base36 strings with a type prefix (`c-` campaign, `s-` secret). Display text can be reworded freely; ids never change. A secret written by hand without an `id` gets one derived from its text (`textId` in `src/lib/id.ts`), so every read gives the same id; it is written down with the first change the plugin makes to that secret. Until then, rewording it by hand makes it another secret, also for copies already carried to later sessions. The derivation is part of the contract: changing it would turn carried copies into new secrets.
 - **Lenient readers, strict writers.** Codecs tolerate missing/extra/misordered fields on read and emit the canonical shape on write. An id-bearing row (e.g. a secret) is never dropped for a missing/non-string secondary field such as `text` — a tombstone (`archived: true`) with pruned-empty `text` reads back as `text: ""` with its flags intact, never as a deleted row (see "Secret carry-over semantics" below).
+- **Lists as people type them.** Where a list of text is expected, a value on its own is a list of one (`lines: spiders`), a number is text, and `- Violence: off-screen only`, which YAML makes an object of, is the text it looks like. So are `- [[Ann]]` and `- [spiders, snakes]`, which YAML makes lists of. A secret can be just its text. Empty items are skipped.
 
 ## Note types
 
@@ -35,7 +37,7 @@ Grim-portent pips on the dashboard toggle individual `- [ ]` lines via targeted 
 
 ### Session — `type: session`
 
-Path default: `<campaign folder>/Sessions/Session <N>.md`.
+Path default: `<campaign folder>/Sessions/Session <N>.md`, or `Session <N> (<Campaign>).md` when another note has that name.
 
 ```yaml
 lazyCampaign:
@@ -164,8 +166,9 @@ fields read back as the CR table's baseline for that CR (self-healing for hand-e
 Ability-score arrays, skills, and multiattack prose stay in the body, not frontmatter.
 
 Managed body sections (seeded once at creation, then user-owned): `## Stat block` (rendered
-markdown stat block, or a preset's verbatim block; regenerated only via the builder's explicit
-"Refresh stat block" action) · `## Notes` (freeform).
+markdown stat block, or a preset's verbatim block. Saving the builder writes it again if it is still
+exactly as the builder wrote it; in any other only armor class and hit points follow the fields, and
+"Refresh stat block" rewrites it) · `## Notes` (freeform).
 
 ### Custom table — `type: table`
 
@@ -178,10 +181,12 @@ lazyCampaign:
 
 Rows are parsed from the body, first match wins:
 
-1. **Die-range markdown table** — the first table whose first column parses as die ranges (`1`, `2-5`, `6-10`); range width = row weight.
+1. **Die-range markdown table** — the first table whose first column parses as die ranges (`1`, `2-5`, `6-10`, `96-00`); range width = row weight.
 2. **Bullet list** — each top-level `-` bullet is a uniform-weight row.
 
-Row text may contain `{{...}}` placeholders: a dice expression (`{{1d4}}`) or another table id (`{{npc-names}}`). Expansion is recursive (depth cap 8, cycle-safe); unresolvable placeholders render literally.
+The filename slug is lowercase with dashes, and keeps the letters of every alphabet (`Слухи.md` → `слухи`). The slugs of 0.7.0 and older, which kept only a-z and digits, still work in `{{...}}`. When a note without a `tableId` is renamed while other tables refer to it, the plugin writes the old id into it, unless it is a built-in's. If two notes have the same id, the one named like the id keeps it, else the first by path, and the other goes by its name. A table whose old slug is a built-in's id (`NPC names (имена).md`) replaces that built-in, as it always did.
+
+Row text may contain `{{...}}` placeholders: a dice expression (`{{1d4}}`), another table's id (`{{npc-names}}`), or the name of a custom table (`{{Rumors at the inn}}`). Expansion is recursive (depth cap 8, cycle-safe); unresolvable placeholders render literally.
 
 ## Secret carry-over semantics
 

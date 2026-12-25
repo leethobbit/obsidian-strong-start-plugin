@@ -17,6 +17,7 @@ import { FormModal } from "../../lib/form-modal";
 import { dropdownField, textField } from "../../lib/form-fields";
 import { tryFileOp } from "../../lib/notify";
 import { asLazy, patchLazyFrontmatter, withEdits, type LazyCodec } from "../../lib/frontmatter";
+import { campaignLink } from "../../lib/note-link";
 import { writeNoteBody } from "../../lib/note-sections";
 import { stripFrontmatter } from "../../lib/body-split";
 import {
@@ -343,12 +344,8 @@ class EntityEditorModal extends FormModal {
 		after: Partial<T>
 	): Promise<void> {
 		await patchLazyFrontmatter(this.app, file.path, codec, (fm) => withEdits(fm, before, after), {
-			campaign: this.campaignLink(),
+			campaign: campaignLink(this.app, this.options.campaign),
 		});
-	}
-
-	private campaignLink(): string {
-		return `[[${this.options.campaign.name}]]`;
 	}
 
 	private async saveNew(name: string): Promise<TFile> {

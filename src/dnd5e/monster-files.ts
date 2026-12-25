@@ -11,8 +11,8 @@ export async function createMonsterNote(
 	app: App,
 	campaign: CampaignModel,
 	name: string,
-	fm: MonsterFm,
+	fm: Omit<MonsterFm, "campaign">,
 	body: string
 ): Promise<TFile> {
-	return createEntityNote(app, campaign, "Monsters", name, writeMonsterFm(fm), body);
+	return createEntityNote(app, campaign, "Monsters", name, (link) => writeMonsterFm({ ...fm, campaign: link }), body);
 }

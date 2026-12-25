@@ -7,6 +7,7 @@
 
 import type { AbilityId, MonsterRoleId } from "../content/monster-builder";
 import { ABILITY_IDS, MONSTER_ROLES, MONSTER_STATS_BY_CR } from "../content/monster-builder";
+import { readTextList } from "../lib/lazy-list";
 import type { LazyCodec } from "../lib/frontmatter";
 
 /** The lean build parameters — everything the stat-block derivation needs.
@@ -80,11 +81,6 @@ function readOptionalString(value: unknown): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function readStringArray(value: unknown): string[] {
-	if (!Array.isArray(value)) return [];
-	return value.filter((item): item is string => typeof item === "string" && item.length > 0);
-}
-
 /** Nearest table line at or below the given CR (self-healing fallback source
  * for hand-edited notes missing a numeric field). */
 function baselineLine(cr: number) {
@@ -104,7 +100,7 @@ export function readMonsterFm(fm: unknown): MonsterFm | null {
 	if (cr === null) return null;
 	const baseline = baselineLine(cr);
 	const role = typeof source.role === "string" && ROLE_IDS.has(source.role) ? (source.role as MonsterRoleId) : undefined;
-	const abilities = readStringArray(source.abilities)
+	const abilities = readTextList(source.abilities)
 		.map((ability) => ability.toLowerCase())
 		.filter((ability): ability is AbilityId => ABILITY_SET.has(ability));
 	return {
@@ -121,7 +117,7 @@ export function readMonsterFm(fm: unknown): MonsterFm | null {
 		damageDice: readOptionalString(source.damageDice),
 		damageTypes: readOptionalString(source.damageTypes),
 		abilities,
-		features: readStringArray(source.features),
+		features: readTextList(source.features),
 		template: readOptionalString(source.template),
 	};
 }

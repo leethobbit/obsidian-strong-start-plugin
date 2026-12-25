@@ -17,6 +17,7 @@ import { tryFileOp } from "./src/lib/notify";
 import { createRng } from "./src/lib/rng";
 import { buildRegistry, type TableRegistry } from "./src/tables/registry";
 import { TableStore } from "./src/tables/table-store";
+import type { RollTable } from "./src/tables/types";
 import { CORE_TABLES } from "./src/content";
 import { SOLO_TABLES } from "./src/content/solo";
 import { STRESS_TABLES } from "./src/content/stress";
@@ -401,12 +402,16 @@ export default class LazyCampaignPlugin extends Plugin {
 	 * gates the solo oracle tables, `dnd5e` gates the stress tables (5e
 	 * mechanics + the consent-sensitive horror framing belong to that module). */
 	refreshRegistry(): void {
-		const core = [
+		this.tables = buildRegistry(this.coreTables(), this.tableStore?.userTables() ?? []);
+	}
+
+	/** The built-in tables that are switched on, shadowed ones included. */
+	coreTables(): RollTable[] {
+		return [
 			...CORE_TABLES,
 			...(featureEnabled(this.settings, "solo5e") ? SOLO_TABLES : []),
 			...(featureEnabled(this.settings, "dnd5e") ? STRESS_TABLES : []),
 		];
-		this.tables = buildRegistry(core, this.tableStore?.userTables() ?? []);
 	}
 
 	/** Called by the settings tab after any feature toggle: re-derive the

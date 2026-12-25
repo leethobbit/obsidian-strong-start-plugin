@@ -3,10 +3,41 @@
 // more than this belongs in a pure module, or gets checked in the app.
 
 export class TFile {
-	basename: string;
-	constructor(public path: string) {
-		this.basename = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/, "");
+	stat = { mtime: 0 };
+	constructor(public path: string) {}
+	get basename(): string {
+		return this.path.slice(this.path.lastIndexOf("/") + 1).replace(/\.md$/, "");
 	}
+	get parent(): FakeFolder {
+		return folderAt(this.path.slice(0, Math.max(0, this.path.lastIndexOf("/"))));
+	}
+}
+
+export interface FakeFolder {
+	path: string;
+	name: string;
+	parent: FakeFolder | null;
+}
+
+function folderAt(path: string): FakeFolder {
+	const at = path.lastIndexOf("/");
+	return { path, name: path.slice(at + 1), parent: path.length > 0 ? folderAt(path.slice(0, Math.max(0, at))) : null };
+}
+
+/** Enough for the campaign store: it only listens. */
+export class Component {
+	registerEvent(): void {}
+	register(): void {}
+}
+
+/** Never drawn: tests call what its buttons call. */
+export class Modal {
+	static opened: Modal | null = null;
+	constructor(readonly app: unknown) {}
+	open(): void {
+		Modal.opened = this;
+	}
+	close(): void {}
 }
 
 /** Every message shown, oldest first. */

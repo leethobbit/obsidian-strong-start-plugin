@@ -8,6 +8,7 @@
 import { normalizePath, TFile, type App } from "obsidian";
 import { addLink } from "../sessions/link-list";
 import { appendBullet, parseTaskBulletSection } from "../sessions/bullet-list";
+import { parentPath } from "../lib/new-note";
 import { updateNoteSection } from "../lib/note-sections";
 import { replaceSection } from "../lib/sections";
 import { toSafeFilename } from "../lib/slug";
@@ -18,11 +19,6 @@ import type { CampaignModel } from "../campaigns/types";
 import type { SessionModel } from "../sessions/types";
 import type { LinkStepKey } from "../sessions/steps";
 import type { GeneratedResult } from "./types";
-
-function parentPath(filePath: string): string {
-	const idx = filePath.lastIndexOf("/");
-	return idx === -1 ? "" : filePath.slice(0, idx);
-}
 
 /** Append `value` to one of the open session's link-chip arrays (npcs/
  * locations/monsters) — same shape as `chip-editor.ts`'s commit, standalone

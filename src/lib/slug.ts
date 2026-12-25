@@ -28,15 +28,28 @@ export function toSafeFilename(name: string): string {
 }
 
 /**
- * Lowercase, dash-separated slug — used for things like a custom table's
- * default `tableId` (defaults to the note's filename slug, SCHEMA.md).
+ * Lowercase, dash-separated slug — a custom table's default `tableId`
+ * (SCHEMA.md). Letters of every alphabet count, in the form Windows and Linux
+ * store them (macOS can take "é" apart).
  */
 export function slugify(name: string): string {
-	const slug = name
+	return slugOf(name, /[^\p{L}\p{M}\p{N}]+/gu) || "untitled";
+}
+
+/** What `slugify` made of a name up to 0.7.0, when only a-z and digits
+ * counted; "" if nothing was left. Tables can still refer to others by it. */
+export function asciiSlug(name: string): string {
+	return slugOf(name, /[^a-z0-9]+/g);
+}
+
+function slugOf(name: string, separators: RegExp): string {
+	return name
+		.normalize("NFC")
+		// Invisible, and only about how the emoji before it is drawn.
+		.replace(/[\uFE0E\uFE0F]/g, "")
 		.trim()
 		.toLowerCase()
 		.replace(INVALID_FILENAME_CHARS, "")
-		.replace(/[^a-z0-9]+/g, "-")
+		.replace(separators, "-")
 		.replace(/^-+|-+$/g, "");
-	return slug.length > 0 ? slug : "untitled";
 }

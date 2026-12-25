@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pruneEmpty } from "../src/lib/frontmatter";
+import { pruneEmpty } from "../src/lib/lazy-list";
 import { readSessionFm, writeSessionFm, type SessionFm } from "../src/sessions/session-schema";
 import { readSessionZeroFm, writeSessionZeroFm, type SessionZeroFm } from "../src/checklist/session-zero-schema";
 import { readCampaignFm, writeCampaignFm, type CampaignFm } from "../src/campaigns/campaign-schema";

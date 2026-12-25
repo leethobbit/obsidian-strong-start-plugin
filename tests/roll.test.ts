@@ -70,6 +70,11 @@ describe("rollTable", () => {
 		expect(result?.text).toBe("loop: {{self-ref}}");
 	});
 
+	it("is cycle-safe if the table refers to itself by its name", () => {
+		const self: RollTable = { ...table("rumors", [{ text: "again {{Old rumors}}" }]), name: "Old rumors", source: "user" };
+		expect(rollTable("rumors", buildRegistry([], [self]), createRng(1))?.text).toBe("again {{Old rumors}}");
+	});
+
 	it("caps recursion depth at 8 instead of infinite-looping a long reference chain", () => {
 		const CHAIN_LENGTH = 12;
 		const tables: RollTable[] = [];

@@ -15,14 +15,11 @@ import { carryForward } from "../sessions/carryover";
 import { replaceSection } from "../lib/sections";
 import { createLazyNote } from "../lib/frontmatter";
 import { newId } from "../lib/id";
+import { parentPath } from "../lib/new-note";
+import { noteLink } from "../lib/note-link";
 import type { CampaignModel } from "./types";
 
 export const DEMO_CAMPAIGN_NAME = "Emberfall (demo)";
-
-function parentPath(filePath: string): string {
-	const idx = filePath.lastIndexOf("/");
-	return idx === -1 ? "" : filePath.slice(0, idx);
-}
 
 function isoDaysAgo(days: number): string {
 	const d = new Date(Date.now() - days * 86_400_000);
@@ -51,10 +48,10 @@ export async function createDemoCampaign(app: App, campaignRoot: string): Promis
 		],
 	});
 
-	const name = created.file.basename;
+	const link = noteLink(app, created.file);
 	const campaign: CampaignModel = {
 		id: created.id,
-		name,
+		name: created.file.basename,
 		path: created.file.path,
 		system: "5e",
 		status: "active",
@@ -96,7 +93,7 @@ export async function createDemoCampaign(app: App, campaignRoot: string): Promis
 		let zeroBody = sessionZeroBodyScaffold();
 		zeroBody = replaceSection(zeroBody, "Expectations", "Weekly, three hours, heist-heavy. Rules light, fiction first.");
 		const zeroFm = writeSessionZeroFm({
-			campaign: `[[${name}]]`,
+			campaign: link,
 			done: ["one-page-guide", "describe-theme", "safety-discussion"],
 			lines: ["harm to children"],
 			veils: ["torture"],
@@ -114,7 +111,7 @@ export async function createDemoCampaign(app: App, campaignRoot: string): Promis
 		{ id: newId("s"), text: "Hush was born above ground — nobility, in fact." },
 	];
 	const session1: SessionFm = {
-		campaign: `[[${name}]]`,
+		campaign: link,
 		session: 1,
 		date: isoDaysAgo(7),
 		status: "played",
@@ -150,7 +147,7 @@ export async function createDemoCampaign(app: App, campaignRoot: string): Promis
 
 	const session1Model = { ...session1, path: s1File.path };
 	const session2: SessionFm = {
-		campaign: `[[${name}]]`,
+		campaign: link,
 		session: 2,
 		date: isoDaysAgo(0),
 		status: "prep",

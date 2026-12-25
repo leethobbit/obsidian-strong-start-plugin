@@ -1,4 +1,5 @@
 import { AbstractInputSuggest, setIcon, type App, type TFile } from "obsidian";
+import { noteLink, resolveLink } from "../../../lib/note-link";
 import { addLink, convertToWikilink, displayText, isWikilink, removeLink } from "../../../sessions/link-list";
 import type { StepContext } from "../step-context";
 import type { LinkStepKey } from "../../../sessions/steps";
@@ -122,13 +123,13 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 			if (isWikilink(raw)) {
 				label.addClass("is-linked");
 				ctx.registerDomEvent(label, "click", () => {
-					const dest = ctx.app.metadataCache.getFirstLinkpathDest(displayText(raw), ctx.session.path);
+					const dest = resolveLink(ctx.app, raw, ctx.session.path);
 					if (dest) void ctx.openNote(dest.path);
 				});
 
 				const onEdit = options.onEdit;
 				if (onEdit) {
-					const dest = ctx.app.metadataCache.getFirstLinkpathDest(displayText(raw), ctx.session.path);
+					const dest = resolveLink(ctx.app, raw, ctx.session.path);
 					if (dest) {
 						const editBtn = chip.createEl("button", {
 							cls: "strong-start-icon-button strong-start-chip-edit",
@@ -159,7 +160,8 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		if (!options.createNote) return;
 		const created = await options.createNote(plainValue);
 		if (!created) return;
-		commit((current) => convertToWikilink(current, plainValue, created.file.basename));
+		const link = noteLink(ctx.app, created.file);
+		commit((current) => convertToWikilink(current, plainValue, link));
 		// Creating the note may have rebuilt the board while we waited, leaving
 		// this editor's own DOM detached.
 		ctx.requestRerender();

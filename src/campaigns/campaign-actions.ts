@@ -1,21 +1,24 @@
-import { Notice, TFile, normalizePath, type App } from "obsidian";
+import { Notice, normalizePath, type App, type TFolder } from "obsidian";
 import { FormModal } from "../lib/form-modal";
 import { textField } from "../lib/form-fields";
 import { tryFileOp } from "../lib/notify";
+import { findNote } from "../lib/find-note";
 import { patchLazyFrontmatter } from "../lib/frontmatter";
 import { toSafeFilename } from "../lib/slug";
+import { renameNote } from "./campaign-link";
 import { CAMPAIGN_CODEC } from "./campaign-schema";
 import type { CampaignModel } from "./types";
 
 /**
- * Rename a campaign: the note first (so `fileManager.renameFile` updates every
- * `campaign: "[[...]]"` frontmatter link), then the folder-note's folder when
- * it shares the campaign's name, keeping the `<Name>/<Name>.md` convention.
+ * Rename a campaign: the note first (so that every `campaign: "[[...]]"` link
+ * is updated), then the folder-note's folder when it shares the campaign's
+ * name, keeping the `<Name>/<Name>.md` convention.
  * Collisions abort with a Notice rather than overwrite.
  */
 export async function renameCampaign(app: App, campaign: CampaignModel, newName: string): Promise<boolean> {
-	const file = app.vault.getFileByPath(campaign.path);
-	if (!(file instanceof TFile)) return false;
+	// Found by whatever it is called now: an earlier try may have renamed it.
+	const file = findNote(app, campaign.path);
+	if (!file) return false;
 
 	const safeName = toSafeFilename(newName);
 	if (safeName.length === 0) {
@@ -32,18 +35,20 @@ export async function renameCampaign(app: App, campaign: CampaignModel, newName:
 		new Notice(`A note named "${safeName}" already exists there.`);
 		return false;
 	}
-	await app.fileManager.renameFile(file, newNotePath);
-
-	if (folderIsCampaignFolder && folder.parent) {
-		const parentPath = folder.parent.path === "/" ? "" : folder.parent.path;
-		const newFolderPath = normalizePath(`${parentPath}/${safeName}`);
-		if (app.vault.getFolderByPath(newFolderPath) || app.vault.getFileByPath(newFolderPath)) {
-			new Notice(`Renamed the note, but a folder named "${safeName}" already exists — the campaign folder kept its old name.`);
-			return true;
-		}
-		await app.fileManager.renameFile(folder, newFolderPath);
-	}
+	await renameNote(app, file, newNotePath, async () => {
+		if (folderIsCampaignFolder) await renameCampaignFolder(app, folder, safeName);
+	});
 	return true;
+}
+
+async function renameCampaignFolder(app: App, folder: TFolder, name: string): Promise<void> {
+	if (!folder.parent) return;
+	const newPath = normalizePath(`${folder.parent.path}/${name}`);
+	if (app.vault.getFolderByPath(newPath) || app.vault.getFileByPath(newPath)) {
+		new Notice(`Renamed the note, but a folder named "${name}" already exists — the campaign folder kept its old name.`);
+		return;
+	}
+	await app.fileManager.renameFile(folder, newPath);
 }
 
 /** Toggle archived state through the campaign codec ("cleared = deleted":

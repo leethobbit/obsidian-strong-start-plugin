@@ -1,8 +1,13 @@
-import { Component, type App } from "obsidian";
+import { Component, TFile, type App } from "obsidian";
+import { CORE_TABLES } from "../content";
 import { stripFrontmatter } from "../lib/body-split";
-import { slugify } from "../lib/slug";
+import { lazyFromText, patchLazyFrontmatter } from "../lib/frontmatter";
+import { tryFileOp } from "../lib/notify";
+import { asciiSlug, slugify } from "../lib/slug";
+import { linkTargets } from "../sessions/link-list";
 import { parseUserTableBody } from "./parse-user-table";
-import { readTableFm } from "./table-schema";
+import { placeholders } from "./roll";
+import { readTableFm, TABLE_CODEC } from "./table-schema";
 import type { CampaignStore } from "../campaigns/campaign-store";
 import type { RollTable } from "./types";
 
@@ -46,6 +51,44 @@ export class TableStore extends Component {
 			this.campaignStore.subscribe(() => {
 				void this.ensureFresh();
 			})
+		);
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				if (file instanceof TFile) void this.keepId(file, oldPath);
+			})
+		);
+	}
+
+	/**
+	 * A table goes by its note's name unless the note says otherwise, so a
+	 * rename would break every `{{old-name}}` in other tables. If there are any,
+	 * write the old id into the note. Not for a built-in's id: renaming is how
+	 * a GM gets the built-in back.
+	 */
+	private async keepId(file: TFile, oldPath: string): Promise<void> {
+		const oldName = oldPath.slice(oldPath.lastIndexOf("/") + 1).replace(/\.md$/, "");
+		const id = this.cache.get(oldPath)?.table.id;
+		if (id === undefined || id !== slugify(oldName) || id === slugify(file.basename)) return;
+		const names = new Set([id, asciiSlug(oldName)]);
+		if (CORE_TABLES.some((table) => names.has(table.id))) return;
+		const isUsed = this.userTables().some((table) =>
+			table.rows.some((row) => placeholders(row.text).some((name) => names.has(name) || slugify(name) === id))
+		);
+		if (!isUsed || this.linksTo(file, [oldName, file.basename])) return;
+		await tryFileOp(
+			() => patchLazyFrontmatter(this.app, file.path, TABLE_CODEC, (fm) => ({ tableId: fm.tableId ?? id })),
+			`Couldn't save the old id of "${file.basename}": other tables that use {{${id}}} won't find it.`
+		);
+	}
+
+	/** Obsidian is still about to update links to the renamed note, by their
+	 * position. If this note has one itself, a new line above it would make
+	 * Obsidian write over the wrong text. */
+	private linksTo(file: TFile, names: readonly string[]): boolean {
+		const { links = [], embeds = [] } = this.app.metadataCache.getFileCache(file) ?? {};
+		const slugs = names.map(slugify);
+		return [...links, ...embeds].some(({ link }) =>
+			linkTargets(link).some((target) => slugs.includes(slugify(target.slice(target.lastIndexOf("/") + 1))))
 		);
 	}
 
@@ -96,7 +139,9 @@ export class TableStore extends Component {
 
 			const raw = await this.app.vault.cachedRead(note.file);
 			const rows = parseUserTableBody(stripFrontmatter(raw));
-			const fm = readTableFm(note.fm);
+			// Not `note.fm`: the metadata cache can be a moment behind the text,
+			// and this entry is kept until the note changes again.
+			const fm = readTableFm(lazyFromText(raw) ?? note.fm);
 			const id = fm?.tableId ?? slugify(note.file.basename);
 
 			const table: RollTable = {

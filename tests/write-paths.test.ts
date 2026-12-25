@@ -22,6 +22,11 @@ describe("write paths", () => {
 		expect(callers(/\.(process|modify|append)\(/)).toEqual(["src/lib/note-sections.ts", "src/views/tables/table-editor-modal.ts"]);
 	});
 
+	it("notes are renamed by the one function that keeps them in their campaign", () => {
+		// campaign-actions.ts: a campaign's folder, as part of that function's work.
+		expect(callers(/\.renameFile\(/)).toEqual(["src/campaigns/campaign-actions.ts", "src/campaigns/campaign-link.ts"]);
+	});
+
 	it("notes with plugin data are created in one write", () => {
 		// The generators also save results as plain notes.
 		expect(callers(/vault\.create\(/)).toEqual(["src/generators/insert.ts", "src/lib/frontmatter.ts"]);

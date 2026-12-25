@@ -524,7 +524,7 @@ export class CampaignWizardPanel {
 		);
 		if (!created) return;
 
-		const campaignModel: CampaignModel = { id: created.id, name, path: created.file.path, status: "active" };
+		const campaignModel: CampaignModel = { id: created.id, name: created.file.basename, path: created.file.path, status: "active" };
 		for (const row of this.party) {
 			const rowName = row.name.trim();
 			if (rowName.length === 0) continue;

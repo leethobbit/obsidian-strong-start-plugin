@@ -15,11 +15,11 @@ import { FormModal } from "../lib/form-modal";
 import { dropdownField, textField } from "../lib/form-fields";
 import { tryFileOp } from "../lib/notify";
 import { asLazy, patchLazyFrontmatter, withEdits } from "../lib/frontmatter";
-import { writeNoteBody } from "../lib/note-sections";
+import { updateNoteSection, writeNoteBody } from "../lib/note-sections";
 import { stripFrontmatter } from "../lib/body-split";
-import { replaceSection } from "../lib/sections";
+import { replaceSection, sectionContent } from "../lib/sections";
 import { ABILITY_IDS, MONSTER_FEATURES, MONSTER_ROLES } from "../content/monster-builder";
-import { GENERAL_USE_MONSTERS } from "../content/monster-builder-presets";
+import { GENERAL_USE_MONSTERS, type MonsterPreset } from "../content/monster-builder-presets";
 import { MONSTER_CODEC, readMonsterFm, type MonsterBuildFields, type MonsterFm } from "./monster-schema";
 import {
 	baselineBuildFor,
@@ -32,6 +32,7 @@ import {
 import {
 	MONSTER_STAT_BLOCK_HEADING,
 	monsterStatBlockMarkdown,
+	retuneStatBlock,
 	seededMonsterBody,
 } from "./monster-markdown";
 import { MONSTER_STATS_BY_CR } from "../content/monster-builder";
@@ -53,7 +54,7 @@ export interface MonsterBuilderOptions {
 	partyLevels?: readonly number[];
 	/** Fires after a successful save so callers can link the note (e.g. the
 	 * prep Monsters step appending a `[[Name]]` chip). */
-	onSaved?: (file: TFile, name: string) => void | Promise<void>;
+	onSaved?: (file: TFile) => void | Promise<void>;
 }
 
 /** Order-insensitive equality — manual chip toggles rebuild the array in
@@ -97,9 +98,12 @@ class MonsterBuilderModal extends FormModal {
 	private build: MonsterBuildFields;
 	private previewEl: HTMLElement | null = null;
 	private bodyTextarea: HTMLTextAreaElement | null = null;
-	/** Verbatim preset stat block to seed the body with (create mode only). */
-	private presetBody: string | null = null;
+	/** The preset whose verbatim stat block seeds the body (create mode only). */
+	private preset: MonsterPreset | null = null;
 	private staleConfirmed = false;
+	/** The fields that the stat block in `body` was written for. Null while the
+	 * GM's own text is all there is. */
+	private statBlockOf: MonsterBuildFields | null;
 
 	constructor(
 		app: App,
@@ -109,6 +113,7 @@ class MonsterBuilderModal extends FormModal {
 		super(app);
 		this.name = snapshot?.name ?? "";
 		this.body = snapshot?.body ?? "";
+		this.statBlockOf = snapshot?.fm ?? null;
 		this.build = snapshot
 			? { ...snapshot.fm }
 			: (baselineBuildFor(DEFAULT_CR) as MonsterBuildFields);
@@ -116,7 +121,7 @@ class MonsterBuilderModal extends FormModal {
 
 	/** The form redraws itself, so its fields say less than what it holds. */
 	protected draftState(): unknown {
-		return [this.name, this.body, this.build, this.presetBody];
+		return [this.name, this.body, this.build, this.preset?.id];
 	}
 
 	protected render(): void {
@@ -265,7 +270,7 @@ class MonsterBuilderModal extends FormModal {
 			});
 			button.addEventListener("click", () => {
 				this.build = { ...preset.build, abilities: [...preset.build.abilities], features: [...preset.build.features] };
-				this.presetBody = preset.body;
+				this.preset = preset;
 				this.rerender();
 			});
 		}
@@ -315,8 +320,8 @@ class MonsterBuilderModal extends FormModal {
 			abilities: this.build.abilities,
 			features: this.build.features,
 		};
-		if (this.presetBody) {
-			this.presetBody = null;
+		if (this.preset) {
+			this.preset = null;
 			new Notice("Preset stat block dropped — the numbers were reset to the CR baseline.");
 		}
 		new Notice(`Reset to the CR ${crLabel(cr)} baseline.`);
@@ -430,13 +435,13 @@ class MonsterBuilderModal extends FormModal {
 		});
 		const refresh = wrap.createEl("button", { text: "Refresh stat block" });
 		refresh.addEventListener("click", () => {
-			const derived = deriveMonster(this.build);
 			const current = this.bodyTextarea?.value ?? "";
 			const next =
 				current.trim().length === 0
-					? seededMonsterBody(derived, this.presetBody ?? undefined)
-					: replaceSection(current, MONSTER_STAT_BLOCK_HEADING, monsterStatBlockMarkdown(derived));
+					? this.seededBody().body
+					: replaceSection(current, MONSTER_STAT_BLOCK_HEADING, monsterStatBlockMarkdown(deriveMonster(this.build)));
 			this.body = next;
+			this.statBlockOf = { ...this.build };
 			if (this.bodyTextarea) this.bodyTextarea.value = next;
 		});
 	}
@@ -455,6 +460,28 @@ class MonsterBuilderModal extends FormModal {
 
 	private normalizedBody(): string {
 		return `${this.body.replace(/\s+$/, "")}\n`;
+	}
+
+	/** The body a new note gets if the GM writes none. */
+	private seededBody(): { body: string; isBehind: boolean } {
+		const derived = deriveMonster(this.build);
+		if (!this.preset) return { body: seededMonsterBody(derived), isBehind: false };
+		const { text, isBehind } = retuneStatBlock(this.preset.body, this.preset.build, this.build);
+		return { body: seededMonsterBody(derived, text), isBehind };
+	}
+
+	/** The text in the form, its stat block brought up to date with the fields:
+	 * what the GM reads at the table has to say what they say. */
+	private retunedBody(): { body: string; isBehind: boolean } {
+		const body = this.normalizedBody();
+		if (!this.statBlockOf) return { body, isBehind: false };
+		const current = sectionContent(body, MONSTER_STAT_BLOCK_HEADING);
+		const { text, isBehind } = retuneStatBlock(current, this.statBlockOf, this.build);
+		return { body: text === current ? body : replaceSection(body, MONSTER_STAT_BLOCK_HEADING, text), isBehind };
+	}
+
+	private noticeBehind(): void {
+		new Notice('The stat block in the note has text of its own, so not everything in it could be updated. "Refresh stat block" rewrites it.');
 	}
 
 	private async handleSubmit(): Promise<void> {
@@ -482,7 +509,7 @@ class MonsterBuilderModal extends FormModal {
 		if (!created) return;
 		new Notice(`Created ${created.basename}.`);
 		this.finish();
-		await this.options.onSaved?.(created, created.basename);
+		await this.options.onSaved?.(created);
 	}
 
 	private async saveExisting(path: string, name: string, snapshot: MonsterSnapshot): Promise<boolean> {
@@ -510,22 +537,26 @@ class MonsterBuilderModal extends FormModal {
 			const { campaign } = snapshot.fm; // not in the form
 			return withEdits(fm, snapshot.fm, { ...this.build, campaign });
 		});
-		if (bodyEdited) await writeNoteBody(this.app, file, this.normalizedBody());
+		let isBehind = false;
+		if (bodyEdited) {
+			const retuned = this.retunedBody();
+			isBehind = retuned.isBehind;
+			await writeNoteBody(this.app, file, retuned.body);
+		} else {
+			await updateNoteSection(this.app, file.path, MONSTER_STAT_BLOCK_HEADING, (current) => {
+				const tuned = retuneStatBlock(current, snapshot.fm, this.build);
+				isBehind = tuned.isBehind;
+				return tuned.text;
+			});
+		}
+		if (isBehind) this.noticeBehind();
 		return true;
 	}
 
 	private async saveNew(name: string): Promise<TFile> {
-		const derived = deriveMonster(this.build);
-		const body =
-			this.body.trim().length === 0
-				? seededMonsterBody(derived, this.presetBody ?? undefined)
-				: this.normalizedBody();
-		return createMonsterNote(
-			this.app,
-			this.options.campaign,
-			name,
-			{ ...this.build, campaign: `[[${this.options.campaign.name}]]` },
-			body
-		);
+		const seeded = this.body.trim().length === 0 ? this.seededBody() : this.retunedBody();
+		const file = await createMonsterNote(this.app, this.options.campaign, name, this.build, seeded.body);
+		if (seeded.isBehind) this.noticeBehind();
+		return file;
 	}
 }

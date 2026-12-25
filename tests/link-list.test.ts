@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addLink, convertToWikilink, displayText, isWikilink, removeLink, tokenizeWikilinks } from "../src/sessions/link-list";
+import { addLink, convertToWikilink, displayText, isWikilink, linkTargets, removeLink, tokenizeWikilinks } from "../src/sessions/link-list";
 
 describe("addLink", () => {
 	it("appends a trimmed value", () => {
@@ -23,7 +23,7 @@ describe("removeLink", () => {
 
 describe("convertToWikilink", () => {
 	it("replaces the plain chip with a wikilink to the created note", () => {
-		expect(convertToWikilink(["The Docks", "Krek"], "The Docks", "The Docks")).toEqual(["[[The Docks]]", "Krek"]);
+		expect(convertToWikilink(["The Docks", "Krek"], "The Docks", "[[The Docks]]")).toEqual(["[[The Docks]]", "Krek"]);
 	});
 });
 
@@ -35,6 +35,14 @@ describe("isWikilink / displayText", () => {
 
 	it("extracts the alias when present", () => {
 		expect(displayText("[[The Sunken Mill|the mill]]")).toBe("the mill");
+	});
+
+	it("finds the note behind an alias, a path and a heading", () => {
+		expect(linkTargets("[[The Sunken Mill|the mill]]")).toEqual(["The Sunken Mill"]);
+		expect(linkTargets("[[Camp/Locations/Mill#Cellar|the mill]]")).toEqual(["Camp/Locations/Mill#Cellar", "Camp/Locations/Mill"]);
+		expect(linkTargets("[[Goblin #1]]")).toEqual(["Goblin #1", "Goblin"]);
+		expect(linkTargets("The Sunken Mill")).toEqual(["The Sunken Mill"]);
+		expect(linkTargets("[[#Cellar]]")).toEqual(["#Cellar"]);
 	});
 
 	it("passes plain strings through unchanged", () => {
