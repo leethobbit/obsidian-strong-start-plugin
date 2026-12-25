@@ -1,3 +1,5 @@
+import type { PointerHold } from "./pointer-hold";
+
 // Focus-preserving rebuild helpers for the prep board (AGENTS.md risk #2, M2
 // acceptance criterion: the caret must survive an external `processFrontMatter`
 // write to the open session note while the user is typing in a step editor).
@@ -5,6 +7,10 @@
 // as the other half of the pattern and is wired up by `views/prep/prep-panel.ts`.
 
 const DATA_KEY_ATTR = "data-key";
+/** On a field that is only saved when the GM presses Enter ("Add a secret…").
+ * The value names what it adds to, so half-typed text comes back after a
+ * redraw, but not in another session's field. */
+const DRAFT_ATTR = "data-draft";
 
 function isEditableElement(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
 	return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
@@ -41,16 +47,44 @@ function restoreFocus(container: HTMLElement, captured: CapturedFocus): void {
 	}
 }
 
+function captureDrafts(container: HTMLElement): Map<string, string> {
+	const drafts = new Map<string, string>();
+	for (const field of container.querySelectorAll<HTMLInputElement>(`[${DRAFT_ATTR}]`)) {
+		if (field.value.length > 0) drafts.set(draftKey(field), field.value);
+	}
+	return drafts;
+}
+
+function restoreDrafts(container: HTMLElement, drafts: ReadonlyMap<string, string>): void {
+	if (drafts.size === 0) return;
+	for (const field of container.querySelectorAll<HTMLInputElement>(`[${DRAFT_ATTR}]`)) {
+		field.value = drafts.get(draftKey(field)) ?? field.value;
+	}
+}
+
+function draftKey(field: HTMLElement): string {
+	return `${field.getAttribute(DATA_KEY_ATTR)}\n${field.getAttribute(DRAFT_ATTR)}`;
+}
+
+/** Put text that couldn't be saved back in its field, ahead of whatever has
+ * been typed there since. */
+export function handBack(field: HTMLInputElement, text: string): void {
+	field.value = [text, field.value.trim()].filter((part) => part.length > 0).join(" ");
+}
+
 /**
  * Run `rebuild()` against `container`, capturing the focused editor's
  * identity (its `data-key`) and caret/selection before the rebuild and
  * restoring both afterward if an element with the same `data-key` exists in
  * the fresh DOM. Every interactive editor element in the prep board carries a
- * stable `data-key` (step id + row id) so this can find it again.
+ * stable `data-key` (step id + row id) so this can find it again. Half-typed
+ * text in the add fields survives as well.
  */
 export function preserveFocus(container: HTMLElement, rebuild: () => void): void {
 	const captured = captureFocus(container);
+	const drafts = captureDrafts(container);
 	rebuild();
+	restoreDrafts(container, drafts);
 	if (captured) restoreFocus(container, captured);
 }
 
@@ -60,7 +94,8 @@ export function preserveFocus(container: HTMLElement, rebuild: () => void): void
  * when nothing is focused, otherwise marks the queue dirty and the rebuild
  * fires on the next delegated `focusout` from inside `container`, or after a
  * safety interval tick (backstop for a blur that never bubbles here, e.g. the
- * panel being torn down mid-edit).
+ * panel being torn down mid-edit). Also waits while the mouse is down: the
+ * blur that would let a rebuild through is usually the start of a click.
  */
 export class DeferredRebuildQueue {
 	private dirty = false;
@@ -68,6 +103,7 @@ export class DeferredRebuildQueue {
 	constructor(
 		private readonly container: HTMLElement,
 		private readonly rebuild: () => void,
+		private readonly pointer: PointerHold,
 		private readonly safetyMs = 4000
 	) {}
 
@@ -87,14 +123,15 @@ export class DeferredRebuildQueue {
 
 	/** Ask for a rebuild: immediate if nothing is focused, deferred otherwise. */
 	request(): void {
-		if (isEditingWithin(this.container)) {
-			this.dirty = true;
-			return;
-		}
-		this.rebuild();
+		this.dirty = true;
+		this.flushIfIdle();
 	}
 
 	private flushIfIdle(): void {
+		if (this.pointer.held) {
+			this.pointer.whenFree(() => this.flushIfIdle());
+			return;
+		}
 		if (!this.dirty || isEditingWithin(this.container)) return;
 		this.dirty = false;
 		this.rebuild();

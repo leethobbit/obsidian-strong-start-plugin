@@ -1,7 +1,7 @@
 import { Notice, setIcon } from "obsidian";
 import { openSecrets, type DerivedSecret, type SecretState } from "../../sessions/carryover";
 import { archiveSecret, restoreSecret, revealSecret, unrevealSecret } from "../../sessions/secrets-ops";
-import { patchSessionSecrets } from "../../sessions/session-files";
+import { patchSecretIn, type SecretChange } from "../../sessions/session-files";
 import { tryFileOp } from "../../lib/notify";
 import { renderEmptyState, renderEmptyStateAction } from "../panel-kit";
 import { renderHint } from "../../help/hint";
@@ -196,40 +196,36 @@ export class SecretsPanel {
 	}
 
 	private handleReveal(secret: DerivedSecret): void {
-		new RevealSecretModal(this.view.app, secret.text, async (note) => {
-			await tryFileOp(
-				() =>
-					patchSessionSecrets(this.view.app, secret.authoritativeSessionPath, (secrets) =>
-						revealSecret(secrets, secret.id, note)
-					),
+		new RevealSecretModal(this.view.app, secret.text, (note) =>
+			this.change(
+				secret,
+				(secrets, id) => revealSecret(secrets, id, note),
 				"Couldn't save that reveal — check the console for details."
-			);
-			this.render();
-		}).open();
+			)
+		).open();
 	}
 
-	private async handleUnreveal(secret: DerivedSecret): Promise<void> {
-		await tryFileOp(
-			() => patchSessionSecrets(this.view.app, secret.authoritativeSessionPath, (secrets) => unrevealSecret(secrets, secret.id)),
-			"Couldn't hide that secret — check the console for details."
-		);
-		this.render();
+	private handleUnreveal(secret: DerivedSecret): Promise<boolean> {
+		return this.change(secret, unrevealSecret, "Couldn't hide that secret — check the console for details.");
 	}
 
-	private async handleRetire(secret: DerivedSecret): Promise<void> {
-		await tryFileOp(
-			() => patchSessionSecrets(this.view.app, secret.authoritativeSessionPath, (secrets) => archiveSecret(secrets, secret.id)),
-			"Couldn't retire that secret — check the console for details."
-		);
-		this.render();
+	private handleRetire(secret: DerivedSecret): Promise<boolean> {
+		return this.change(secret, archiveSecret, "Couldn't retire that secret — check the console for details.");
 	}
 
-	private async handleRestore(secret: DerivedSecret): Promise<void> {
-		await tryFileOp(
-			() => patchSessionSecrets(this.view.app, secret.authoritativeSessionPath, (secrets) => restoreSecret(secrets, secret.id)),
-			"Couldn't restore that secret — check the console for details."
+	private handleRestore(secret: DerivedSecret): Promise<boolean> {
+		return this.change(secret, restoreSecret, "Couldn't restore that secret — check the console for details.");
+	}
+
+	/** The ledger shows each secret as its latest copy has it, so that copy is
+	 * the one to change. */
+	private async change(secret: DerivedSecret, change: SecretChange, failMessage: string): Promise<boolean> {
+		const changed = await tryFileOp(
+			() => patchSecretIn(this.view.app, [secret.authoritativeSessionPath], secret.id, change),
+			failMessage
 		);
 		this.render();
+		return changed !== null;
 	}
 
 	private async openSession(path: string): Promise<void> {

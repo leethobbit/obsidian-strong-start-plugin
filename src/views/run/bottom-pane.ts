@@ -13,6 +13,7 @@
 
 import { debounce, setIcon } from "obsidian";
 import { parseBulletSection } from "../../sessions/bullet-list";
+import { handBack } from "../../lib/focus-preserve";
 import { sectionContent } from "../../lib/sections";
 import { formatClockTime } from "../../lib/format-elapsed";
 import type { RegisterDomEvent } from "../roll-chip";
@@ -30,6 +31,9 @@ export interface BottomPaneHost {
 	writeSectionAt(path: string, heading: string, content: string): Promise<void>;
 	paneState(): { open: boolean; tab: BottomTab };
 	setPaneState(next: Partial<{ open: boolean; tab: BottomTab }>): void;
+	/** The half-typed log line of the open session, kept across redraws. */
+	logDraft(): string;
+	setLogDraft(path: string, text: string): void;
 }
 
 const LOG_TIME_RE = /^(\d{1,2}:\d{2})\s+(.*)$/;
@@ -94,6 +98,8 @@ export function mountBottomPane(pane: HTMLElement, host: BottomPaneHost, session
 		cls: "strong-start-run-log-input",
 		attr: { placeholder: "Log a note…", "data-key": "run-log-input" },
 	});
+	input.value = host.logDraft();
+	host.registerDomEvent(input, "input", () => host.setLogDraft(sessionPath, input.value));
 	host.registerDomEvent(input, "keydown", (evt) => {
 		if (evt.isComposing) return; // Enter confirming an IME candidate must not commit
 		if (evt.key !== "Enter") return;
@@ -101,6 +107,7 @@ export function mountBottomPane(pane: HTMLElement, host: BottomPaneHost, session
 		const text = input.value.trim();
 		if (text.length === 0) return;
 		input.value = "";
+		host.setLogDraft(sessionPath, "");
 		// Optimistic: the panel's self-write soft path never re-reads the
 		// body, so the pane owns its history rows between full rebuilds. On a
 		// failed write, roll the row back and hand the text back — otherwise
@@ -111,7 +118,8 @@ export function mountBottomPane(pane: HTMLElement, host: BottomPaneHost, session
 		void host.appendLog(sessionPath, text).then((ok) => {
 			if (!ok) {
 				row.remove();
-				input.value = text;
+				handBack(input, text);
+				host.setLogDraft(sessionPath, input.value);
 			}
 			input.focus();
 		});

@@ -9,12 +9,11 @@
 import { normalizePath, type App, type TFile } from "obsidian";
 import { createCampaignNote } from "./create-campaign";
 import { createNpcNote, createLocationNote, createPcNote } from "../roster/entity-files";
-import { writeNpcFm, writePcFm } from "../roster/entity-schema";
 import { writeSessionZeroFm, sessionZeroBodyScaffold } from "../checklist/session-zero-schema";
 import { sessionBodyScaffold, writeSessionFm, type SessionFm } from "../sessions/session-schema";
 import { carryForward } from "../sessions/carryover";
 import { replaceSection } from "../lib/sections";
-import { writeLazyFrontmatter } from "../lib/frontmatter";
+import { createLazyNote } from "../lib/frontmatter";
 import { newId } from "../lib/id";
 import type { CampaignModel } from "./types";
 
@@ -69,21 +68,14 @@ export async function createDemoCampaign(app: App, campaignRoot: string): Promis
 		{ name: "Tikka Emberborn", player: "Rowan", role: "sorcerer", level: 3 },
 	];
 	for (const pc of pcs) {
-		const file = await createPcNote(app, campaign, pc.name, pc.player, `Plays ${pc.role}; hates the Ashen Court.`);
-		await writeLazyFrontmatter(
-			app,
-			file,
-			writePcFm({ campaign: `[[${name}]]`, player: pc.player, role: pc.role, level: pc.level })
-		);
+		await createPcNote(app, campaign, pc.name, pc.player, `Plays ${pc.role}; hates the Ashen Court.`, {
+			role: pc.role,
+			level: pc.level,
+		});
 	}
 
 	// --- NPCs & locations -----------------------------------------------------
-	const magistrate = await createNpcNote(app, campaign, "Magistrate Orsina", "Licenses firemages; owes the party a favor.");
-	await writeLazyFrontmatter(
-		app,
-		magistrate,
-		writeNpcFm({ campaign: `[[${name}]]`, role: "magistrate", status: "alive" })
-	);
+	await createNpcNote(app, campaign, "Magistrate Orsina", "Licenses firemages; owes the party a favor.", { role: "magistrate" });
 	await createNpcNote(app, campaign, "Hush", "A fence in the undercity who speaks only in questions.");
 	await createLocationNote(
 		app,
@@ -103,17 +95,13 @@ export async function createDemoCampaign(app: App, campaignRoot: string): Promis
 	if (!app.vault.getFileByPath(zeroPath)) {
 		let zeroBody = sessionZeroBodyScaffold();
 		zeroBody = replaceSection(zeroBody, "Expectations", "Weekly, three hours, heist-heavy. Rules light, fiction first.");
-		const zeroFile = await app.vault.create(zeroPath, zeroBody);
-		await writeLazyFrontmatter(
-			app,
-			zeroFile,
-			writeSessionZeroFm({
-				campaign: `[[${name}]]`,
-				done: ["one-page-guide", "describe-theme", "safety-discussion"],
-				lines: ["harm to children"],
-				veils: ["torture"],
-			})
-		);
+		const zeroFm = writeSessionZeroFm({
+			campaign: `[[${name}]]`,
+			done: ["one-page-guide", "describe-theme", "safety-discussion"],
+			lines: ["harm to children"],
+			veils: ["torture"],
+		});
+		await createLazyNote(app, zeroPath, zeroFm, zeroBody);
 	}
 
 	// --- Sessions: one played, one mid-prep ------------------------------------
@@ -158,8 +146,7 @@ export async function createDemoCampaign(app: App, campaignRoot: string): Promis
 		"Recap",
 		"The vents opened, the city breathed, and the party went down instead of up. Orsina owes them; Hush is expecting them."
 	);
-	const s1File = await app.vault.create(normalizePath(`${sessionsFolder}/Session 1.md`), s1Body);
-	await writeLazyFrontmatter(app, s1File, writeSessionFm(session1));
+	const s1File = await createLazyNote(app, normalizePath(`${sessionsFolder}/Session 1.md`), writeSessionFm(session1), s1Body);
 
 	const session1Model = { ...session1, path: s1File.path };
 	const session2: SessionFm = {
@@ -183,8 +170,7 @@ export async function createDemoCampaign(app: App, campaignRoot: string): Promis
 		"Hush's price: 'What did the city inhale, and where do you think it goes when it exhales?' The tunnel behind them starts to glow."
 	);
 	s2Body = replaceSection(s2Body, "Scenes", "- [ ] Hush's bargain\n- [ ] The glowing tunnel\n- [ ] First sight of the Sleeping Face");
-	const s2File = await app.vault.create(normalizePath(`${sessionsFolder}/Session 2.md`), s2Body);
-	await writeLazyFrontmatter(app, s2File, writeSessionFm(session2));
+	await createLazyNote(app, normalizePath(`${sessionsFolder}/Session 2.md`), writeSessionFm(session2), s2Body);
 
 	return created;
 }

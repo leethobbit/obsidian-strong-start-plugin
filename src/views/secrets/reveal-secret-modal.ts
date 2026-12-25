@@ -13,7 +13,8 @@ export class RevealSecretModal extends FormModal {
 	constructor(
 		app: App,
 		private readonly secretText: string,
-		private readonly onSubmit: (note: string) => void | Promise<void>
+		/** False keeps the dialog open, with what was typed. */
+		private readonly onSubmit: (note: string) => Promise<boolean>
 	) {
 		super(app);
 	}
@@ -40,7 +41,6 @@ export class RevealSecretModal extends FormModal {
 	}
 
 	private async handleSubmit(): Promise<void> {
-		await this.onSubmit(this.note.trim());
-		this.close();
+		if (await this.onSubmit(this.note.trim())) this.finish();
 	}
 }

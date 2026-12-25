@@ -1,4 +1,6 @@
-import { TFile, type App } from "obsidian";
+import type { App, TFile } from "obsidian";
+import { replaceBody } from "./body-split";
+import { findNote } from "./find-note";
 import { replaceSection, sectionContent } from "./sections";
 import { beginSelfWrite } from "./self-write";
 
@@ -10,7 +12,7 @@ import { beginSelfWrite } from "./self-write";
  * outside edit, and skipped when nothing changed.
  *
  * Returns the whole note as it now stands, for the caller to refresh its cache
- * from, or null when the note is gone. Failures propagate: wrap the call in
+ * from. Failures propagate, a note that is gone included: wrap the call in
  * `tryFileOp` at the UI entry point.
  */
 export async function updateNoteSection(
@@ -18,9 +20,9 @@ export async function updateNoteSection(
 	path: string,
 	heading: string,
 	mutate: (current: string) => string | null
-): Promise<string | null> {
-	const file = app.vault.getFileByPath(path);
-	if (!(file instanceof TFile)) return null;
+): Promise<string> {
+	const file = findNote(app, path);
+	if (!file) throw new Error(`Note not found: ${path}`);
 
 	const done = beginSelfWrite(file.path);
 	try {
@@ -32,4 +34,9 @@ export async function updateNoteSection(
 	} finally {
 		done();
 	}
+}
+
+/** Replace everything below the frontmatter: the full-note editors' save. */
+export async function writeNoteBody(app: App, file: TFile, body: string): Promise<void> {
+	await app.vault.process(file, (raw) => replaceBody(raw, body));
 }

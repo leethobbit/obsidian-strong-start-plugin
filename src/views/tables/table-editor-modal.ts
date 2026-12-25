@@ -2,7 +2,7 @@ import { normalizePath, Notice, TFile, type App } from "obsidian";
 import { FormModal } from "../../lib/form-modal";
 import { textField } from "../../lib/form-fields";
 import { tryFileOp } from "../../lib/notify";
-import { writeLazyFrontmatter } from "../../lib/frontmatter";
+import { createLazyNote } from "../../lib/frontmatter";
 import { replaceBody, stripFrontmatter } from "../../lib/body-split";
 import { toSafeFilename } from "../../lib/slug";
 import { buildRegistry } from "../../tables/registry";
@@ -42,6 +42,7 @@ export interface TableEditorTarget {
  * live on (`replaceTableRows`) — the rest of the note is the GM's.
  */
 export class TableEditorModal extends FormModal {
+	protected readonly guardsDraft = true;
 	private name: string;
 	private draft: string;
 	private staleConfirmed = false;
@@ -145,7 +146,7 @@ export class TableEditorModal extends FormModal {
 			);
 			if (!ok) return;
 			new Notice(`Saved ${existing.name}.`);
-			this.close();
+			this.finish();
 			return;
 		}
 
@@ -157,7 +158,7 @@ export class TableEditorModal extends FormModal {
 		const file = await tryFileOp(() => this.saveNew(name, rows), "Couldn't create the table — check the console for details.");
 		if (!file) return;
 		new Notice(`Created ${name}.`);
-		this.close();
+		this.finish();
 	}
 
 	private async saveNew(name: string, rows: TableRow[]): Promise<TFile> {
@@ -174,9 +175,7 @@ export class TableEditorModal extends FormModal {
 			filePath = normalizePath(`${folderPath}/${safeName} ${Date.now().toString(36)}.md`);
 		}
 
-		const file = await this.app.vault.create(filePath, renderTableBody(safeName, rows));
-		await writeLazyFrontmatter(this.app, file, writeTableFm({}));
-		return file;
+		return createLazyNote(this.app, filePath, writeTableFm({}), renderTableBody(safeName, rows));
 	}
 
 	/** Returns false when nothing was written (the Notice says why). */

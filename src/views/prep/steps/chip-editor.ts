@@ -70,7 +70,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 	const input = inputRow.createEl("input", {
 		type: "text",
 		cls: "strong-start-chip-input",
-		attr: { placeholder: options.placeholder, "data-key": `${options.stepId}-add` },
+		attr: { placeholder: options.placeholder, "data-key": `${options.stepId}-add`, "data-draft": ctx.session.path },
 	});
 
 	const suggest = new VaultNoteSuggest(ctx.app, input, options.suggestions);

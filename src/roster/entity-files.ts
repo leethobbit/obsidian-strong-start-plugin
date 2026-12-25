@@ -1,7 +1,15 @@
 import { normalizePath, Notice, TFile, type App } from "obsidian";
-import { writeLazyFrontmatter } from "../lib/frontmatter";
+import { createLazyNote } from "../lib/frontmatter";
 import { toSafeFilename } from "../lib/slug";
-import { writeLocationFm, writeNpcFm, writePcFm, writeQuestFm } from "./entity-schema";
+import {
+	writeLocationFm,
+	writeNpcFm,
+	writePcFm,
+	writeQuestFm,
+	type NpcFm,
+	type PcFm,
+	type QuestFm,
+} from "./entity-schema";
 import type { CampaignModel } from "../campaigns/types";
 
 /**
@@ -43,28 +51,33 @@ export async function createEntityNote(
 		filePath = normalizePath(`${folderPath}/${safeName} ${Date.now().toString(36)}.md`);
 	}
 
-	const file = await app.vault.create(filePath, body);
-	await writeLazyFrontmatter(app, file, fm);
-	return file;
+	return createLazyNote(app, filePath, fm, body);
 }
 
 /** `body` lets the campaign creation wizard's party step (docs/plan.md M8)
  * seed a one-liner into the freeform PC body in one write. */
-export async function createPcNote(app: App, campaign: CampaignModel, name: string, player: string, body = ""): Promise<TFile> {
-	return createEntityNote(app, campaign, "PCs", name, writePcFm({ campaign: `[[${campaign.name}]]`, player }), body);
+export async function createPcNote(
+	app: App,
+	campaign: CampaignModel,
+	name: string,
+	player: string,
+	body = "",
+	fields: Pick<PcFm, "role" | "level"> = {}
+): Promise<TFile> {
+	return createEntityNote(app, campaign, "PCs", name, writePcFm({ campaign: `[[${campaign.name}]]`, player, ...fields }), body);
 }
 
 /** `body` lets generator "Save as note" flows (`src/generators/insert.ts`)
  * seed the freeform NPC body in one write instead of create-then-append. */
-export async function createNpcNote(app: App, campaign: CampaignModel, name: string, body = ""): Promise<TFile> {
-	return createEntityNote(
-		app,
-		campaign,
-		"NPCs",
-		name,
-		writeNpcFm({ campaign: `[[${campaign.name}]]`, status: "alive" }),
-		body
-	);
+export async function createNpcNote(
+	app: App,
+	campaign: CampaignModel,
+	name: string,
+	body = "",
+	fields: Partial<Omit<NpcFm, "campaign">> = {}
+): Promise<TFile> {
+	const fm = writeNpcFm({ campaign: `[[${campaign.name}]]`, status: "alive", ...fields });
+	return createEntityNote(app, campaign, "NPCs", name, fm, body);
 }
 
 /** `body` lets generator "Save as note" flows seed `## Aspects` in one write
@@ -106,13 +119,13 @@ export async function renameEntityNote(app: App, path: string, newName: string):
  * `type: quest` entity under `<campaign>/Quests/`, linkable from scenes and
  * session chips like any other note. Body is freeform (the generated quest
  * outline seeds it). */
-export async function createQuestNote(app: App, campaign: CampaignModel, name: string, body = ""): Promise<TFile> {
-	return createEntityNote(
-		app,
-		campaign,
-		"Quests",
-		name,
-		writeQuestFm({ campaign: `[[${campaign.name}]]`, status: "open" }),
-		body
-	);
+export async function createQuestNote(
+	app: App,
+	campaign: CampaignModel,
+	name: string,
+	body = "",
+	fields: Partial<Omit<QuestFm, "campaign">> = {}
+): Promise<TFile> {
+	const fm = writeQuestFm({ campaign: `[[${campaign.name}]]`, status: "open", ...fields });
+	return createEntityNote(app, campaign, "Quests", name, fm, body);
 }

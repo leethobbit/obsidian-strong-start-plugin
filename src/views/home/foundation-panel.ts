@@ -1,12 +1,14 @@
-import { Component, debounce, MarkdownRenderer, Notice, setIcon, TFile } from "obsidian";
+import { Component, debounce, MarkdownRenderer, Notice, setIcon } from "obsidian";
+import { currentPath } from "../../lib/find-note";
 import { updateNoteSection } from "../../lib/note-sections";
+import { SectionSaver } from "../../lib/section-saver";
 import { PendingWrites } from "../../lib/pending-writes";
 import { sectionContent } from "../../lib/sections";
 import { DeferredRebuildQueue, preserveFocus } from "../../lib/focus-preserve";
 import { beginSelfWrite, isSelfWrite } from "../../lib/self-write";
 import { tryFileOp } from "../../lib/notify";
-import { writeLazyFrontmatter } from "../../lib/frontmatter";
-import { writeCampaignFm } from "../../campaigns/campaign-schema";
+import { lazyFromText, patchLazyFrontmatter } from "../../lib/frontmatter";
+import { CAMPAIGN_CODEC } from "../../campaigns/campaign-schema";
 import { readCampaignBody } from "../../campaigns/campaign-files";
 import {
 	addFront,
@@ -68,14 +70,20 @@ export class FoundationPanel {
 	private pitchMdComponent: Component | null = null;
 	private houseRulesMdComponent: Component | null = null;
 	private readonly pending = new PendingWrites();
+	private readonly sections: SectionSaver;
 	private frontsWriteQueue: Promise<unknown> = Promise.resolve();
-	/** Front fields holding text the note couldn't take, as their save calls. */
-	private readonly failedFrontSaves = new Set<() => void>();
+	/** Fields (front cards, system) holding text the note couldn't take, as
+	 * their save calls. */
+	private readonly failedFieldSaves = new Set<() => void>();
+	/** The campaign's system as the note has it. */
+	private system = "";
 	/** The campaign note the cards on screen were drawn from. */
 	private drawnPath: string | null = null;
 	private rebuildQueue: DeferredRebuildQueue | null = null;
 
-	constructor(private readonly view: LazyCampaignView) {}
+	constructor(private readonly view: LazyCampaignView) {
+		this.sections = new SectionSaver(view.app, this.pending);
+	}
 
 	render(container: HTMLElement, changedPaths?: ReadonlySet<string>): void {
 		const plugin = this.view.plugin;
@@ -85,7 +93,7 @@ export class FoundationPanel {
 		if (container !== this.containerEl) {
 			this.containerEl = container;
 			this.drawnPath = null;
-			this.rebuildQueue = new DeferredRebuildQueue(container, () => void this.doFullRebuildNow());
+			this.rebuildQueue = new DeferredRebuildQueue(container, () => void this.doFullRebuildNow(), this.view.pointer);
 			this.rebuildQueue.bind(
 				(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
 				(id) => this.view.registerInterval(id)
@@ -119,6 +127,11 @@ export class FoundationPanel {
 			// Our own write: every commit path below already rebuilds itself
 			// (preserveFocus-wrapped) right after the write settles — this
 			// notification is just a late echo of that same change.
+			void this.sections
+				.isCurrent(path, (text) => systemIn(text) === this.system)
+				.then((current) => {
+					if (!current) this.rebuildQueue?.request();
+				});
 			return;
 		}
 
@@ -142,15 +155,19 @@ export class FoundationPanel {
 		const container = this.containerEl;
 		if (!campaign || !container) return;
 
-		for (const retry of [...this.failedFrontSaves]) retry();
-		const body = await this.pending.readSettled(() => readCampaignBody(this.view.app, campaign.path));
+		this.retryFailed(campaign);
+		let body: string;
+		do {
+			body = await this.pending.readSettled(() => readCampaignBody(this.view.app, campaign.path));
+		} while ((await this.view.pointer.settle()) || this.pending.busy);
 		if (this.campaign?.path !== campaign.path) return; // switched again while awaiting
 		// Text that couldn't be saved exists only in its field: keep the cards.
-		if (this.failedFrontSaves.size > 0 && this.drawnPath === campaign.path) return;
+		if (this.failedFieldSaves.size > 0 && this.drawnPath === campaign.path) return;
 
 		this.drawnPath = campaign.path;
-		this.failedFrontSaves.clear();
-		this.bodyText = body;
+		this.failedFieldSaves.clear();
+		this.bodyText = this.sections.draw(campaign.path, body);
+		this.system = systemIn(body);
 		this.fronts = parseFronts(sectionContent(body, FRONTS_HEADING));
 		preserveFocus(container, () => this.fullRebuild(container, campaign));
 	}
@@ -459,7 +476,7 @@ export class FoundationPanel {
 		let unsaved = false;
 		const save = (): void => {
 			commit.cancel();
-			this.failedFrontSaves.delete(save);
+			this.failedFieldSaves.delete(save);
 			if (!unsaved) return;
 			unsaved = false;
 			const typed = input.value;
@@ -469,7 +486,7 @@ export class FoundationPanel {
 			}).then((saved) => {
 				if (saved) return;
 				unsaved = true;
-				this.failedFrontSaves.add(save);
+				this.failedFieldSaves.add(save);
 			});
 		};
 		const commit = debounce(save, 800, true);
@@ -492,22 +509,23 @@ export class FoundationPanel {
 	private saveFronts(campaign: CampaignModel, edit: (section: string) => string | null, onSaved?: () => void): Promise<boolean> {
 		const task = async (): Promise<boolean> => {
 			let found = true;
-			const saved = await tryFileOp(async () => {
-				await updateNoteSection(this.view.app, campaign.path, FRONTS_HEADING, (section) => {
-					const next = edit(section);
-					found = next !== null;
-					return next;
-				});
-				return true;
-			}, "Couldn't save that change — check the console for details.");
-			if (!saved) return false;
+			const saved = await tryFileOp(
+				() =>
+					updateNoteSection(this.view.app, campaign.path, FRONTS_HEADING, (section) => {
+						const next = edit(section);
+						found = next !== null;
+						return next;
+					}),
+				"Couldn't save that change — check the console for details."
+			);
+			if (saved === null) return false;
+			this.sections.redrawn(campaign.path, FRONTS_HEADING, saved);
 			if (!found) {
 				new Notice("That front was changed outside this tab, so your last edit to it wasn't saved.");
 				return true;
 			}
 			onSaved?.();
-			// The note can be written again, so save what couldn't be before.
-			for (const retry of [...this.failedFrontSaves]) retry();
+			this.retryFailed(campaign);
 			return true;
 		};
 		const write = this.frontsWriteQueue.then(task, task);
@@ -598,34 +616,38 @@ export class FoundationPanel {
 			type: "text",
 			attr: { placeholder: "5e", "data-key": "foundation-system-input" },
 		});
-		input.value = campaign.system ?? "";
+		input.value = this.system;
 
-		const debouncedWrite = debounce(() => void this.writeSystem(campaign, input.value), 800, true);
+		const save = (): void => {
+			void this.pending.track(this.writeSystem(campaign, input.value)).then((saved) => {
+				if (!saved) return void this.failedFieldSaves.add(save);
+				this.failedFieldSaves.delete(save);
+				this.retryFailed(campaign);
+			});
+		};
+		const debouncedWrite = debounce(save, 800, true);
 		this.pending.add(debouncedWrite);
 		this.view.registerDomEvent(input, "input", () => debouncedWrite());
 		this.view.registerDomEvent(input, "blur", () => debouncedWrite.run());
 	}
 
-	/** `writeCampaignFm` + pruneEmpty gives "cleared = deleted" for free —
-	 * blanking the field removes the key. Self-write marked so this panel's
-	 * own echo takes the soft path instead of yanking the input mid-type. */
-	private async writeSystem(campaign: CampaignModel, value: string): Promise<void> {
-		const file = this.view.app.vault.getFileByPath(campaign.path);
-		if (!(file instanceof TFile)) return;
+	/** Blanking the field removes the key ("cleared = deleted"). Self-write
+	 * marked so this panel's own echo takes the soft path instead of yanking the
+	 * input mid-type. */
+	private async writeSystem(campaign: CampaignModel, value: string): Promise<boolean> {
 		const system = value.trim();
-		if (system === (campaign.system ?? "")) return;
-
-		const done = beginSelfWrite(campaign.path);
+		const done = beginSelfWrite(currentPath(this.view.app, campaign.path));
 		try {
-			await tryFileOp(
+			const saved = await tryFileOp(
 				() =>
-					writeLazyFrontmatter(
-						this.view.app,
-						file,
-						writeCampaignFm({ id: campaign.id, status: campaign.status, system: system.length > 0 ? system : undefined })
-					),
+					patchLazyFrontmatter(this.view.app, campaign.path, CAMPAIGN_CODEC, (fm) => ({
+						...fm,
+						system: system.length > 0 ? system : undefined,
+					})),
 				"Couldn't save the system — check the console for details."
 			);
+			if (saved !== null) this.system = system;
+			return saved !== null;
 		} finally {
 			done();
 		}
@@ -637,12 +659,15 @@ export class FoundationPanel {
 	}
 
 	private async writeSection(campaign: CampaignModel, heading: string, content: string): Promise<void> {
-		await this.pending.track(
-			tryFileOp(
-				() => updateNoteSection(this.view.app, campaign.path, heading, () => content),
-				"Couldn't save that change — check the console for details."
-			)
-		);
+		const saved = await this.sections.save(campaign.path, heading, content);
+		if (saved !== null) this.retryFailed(campaign);
+	}
+
+	/** Save again what the note couldn't take before: on a redraw, and as soon
+	 * as another edit shows that it can be written again. */
+	private retryFailed(campaign: CampaignModel): void {
+		for (const retry of [...this.failedFieldSaves]) retry();
+		this.sections.retry(campaign.path);
 	}
 
 	private async openNote(path: string): Promise<void> {
@@ -651,4 +676,8 @@ export class FoundationPanel {
 		const leaf = this.view.app.workspace.getLeaf(true);
 		await leaf.openFile(file);
 	}
+}
+
+function systemIn(text: string): string {
+	return CAMPAIGN_CODEC.read(lazyFromText(text))?.system ?? "";
 }

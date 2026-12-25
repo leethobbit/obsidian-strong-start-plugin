@@ -291,6 +291,16 @@ export function replaceSection(body: string, heading: string, newContent: string
 	return result;
 }
 
+/** `replaceSection` for a panel's own copy of a note: unchanged where the real
+ * save is refused (that save tells the GM). */
+export function withSection(body: string, heading: string, newContent: string): string {
+	try {
+		return replaceSection(body, heading, newContent);
+	} catch {
+		return body;
+	}
+}
+
 /** The line ending `text` already uses, judged by its first line. */
 function lineEnding(text: string): string {
 	return /\r?\n/.exec(text)?.[0] ?? "\n";

@@ -24,19 +24,24 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Production build | `npm run build` (`tsc -noEmit` then esbuild) |
 | Typecheck only | `npm run typecheck` |
 | Lint (store-review mirror — run before every release) | `npm run lint` |
-| Tests (pure logic only) | `npm test` |
+| Tests (pure logic + write paths on a fake vault) | `npm test` |
 | Reload plugin in vault | use the `obsidian-cli` skill, not a manual restart |
 | Deploy target | `lazy-dev-vault/` in this repo (git-ignored; named uniquely so Obsidian's vault switcher/CLI can target it) — override with `STRONG_START_VAULT`. Never a real user vault. |
 
 ## Architecture rules
 
 - **Discovery**: query `app.metadataCache` for `frontmatter.lazyCampaign?.type` (`campaign | session | session-zero | pc | npc | location | quest | monster | table`). Never walk folders — folders are tidy defaults, a note dragged anywhere still works.
-- **Frontmatter vs body**: state (ids, flags, link arrays, secrets) lives under the single `lazyCampaign` key via `processFrontMatter`; prose lives in the body under managed H2 sections edited only through `src/lib/sections.ts` (replace one section, never rewrite whole bodies). "Cleared = deleted": prune falsey flags/empty fields.
+- **Frontmatter vs body**: state (ids, flags, link arrays, secrets) lives under the single `lazyCampaign` key; prose lives in the body under managed H2 sections (`src/lib/sections.ts`). "Cleared = deleted": prune falsey flags/empty fields.
+- **Every write to an existing note is an edit, never a copy.** Don't write a model a panel or `metadataCache` holds: pass a change to `patchLazyFrontmatter` (or its wrappers `patchSession`, `patchSessionZero`), which runs it on the note as it is at write time and writes only the fields that changed. The change must build its result from its argument and be safe to apply twice (add this row if it's missing, not "set the list to mine"). New notes: `createLazyNote`, in one write, so a failure leaves nothing half made. `tests/write-paths.test.ts` fails on any new write path.
+- **Section editors save through `SectionSaver`** (`src/lib/section-saver.ts`), which merges the typed text with the note line by line, going back to the text the editor was drawn from. So a panel must call `draw(path, body)` with every body it draws editors from, and `redrawn` after changing a section another way. Before drawing: `readSettled`, then `pointer.settle()`, and read again if `pending.busy`. Drawing over a save in progress loses other devices' lines. Save to the path given to `draw`, never one looked up again later: the base for the merge is stored under it.
+- **Own saves are told apart only by timing** (`isSelfWrite`), so a panel that skips a redraw for one must check `SectionSaver.isCurrent` and redraw if it is false.
+- **A failed save says so and keeps the text.** Wrap in `tryFileOp`, hand typed text back to its field (`handBack`), retry with the next edit (`SectionSaver` does this for sections). A field saved only on Enter gets a `data-draft` attribute, so half-typed text survives redraws.
+- **A redraw caused by a note change waits for the mouse**: `view.pointer.whenFree` / `settle` (`src/lib/pointer-hold.ts`). Otherwise the save triggered by a click's blur replaces the button before the click lands.
 - **Joins**: wikilinks (`lazyCampaign.campaign: "[[Name]]"`) — Obsidian rename-updates them. Machine identity uses stable base36 ids (`s-8f3k2a`); never key logic off display text.
 - **Secrets**: sessions are the sole source of truth; campaign-wide views are derived folds. Carry-forward is pure (`src/sessions/carryover.ts`), re-runnable, strictly additive; deletes of carried secrets are `archived: true` tombstones, never row removals.
 - **data.json**: `{ settings, ui, hints }` through one `loadPersisted`/`persist` pair only. No note-describing data here.
 - **View model**: one host `ItemView` (`src/views/lazy-view.ts`); every surface is a panel swapped inside it, driven by the declarative `src/views/nav-model.ts` (desktop rail + phone bottom bar from the same model). Never add a second view type.
-- **Purity split**: `src/{sessions,tables,generators,dnd5e,content}/` core modules and `src/lib/{id,slug,rng,sections}.ts` must stay free of `obsidian` imports (vitest has no Obsidian runtime). Obsidian glue sits beside them (`*-files.ts`, `*-store.ts`, panels).
+- **Purity split**: `src/{sessions,tables,generators,dnd5e,content}/` core modules and `src/lib/{id,slug,rng,sections}.ts` must stay free of `obsidian` imports. Obsidian glue sits beside them (`*-files.ts`, `*-store.ts`, panels). vitest maps `obsidian` to a small stub (`tests/support/obsidian.ts`), only so the write paths can be tested against `tests/support/fake-vault.ts`; panels are checked in the live app.
 - **Rolls never auto-insert** — every inspiration roll renders a suggestion chip with Insert/Reroll/Dismiss; the GM stays the author.
 - **Built-in content** is vendored TS in `src/content/` (CC-BY 4.0, attribution in `attribution.ts`, settings About, README). Never ship markdown into the vault. User tables shadow core tables by id — that IS the customization mechanism.
 
@@ -52,6 +57,9 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | `src/views/` | Host view, nav model, panels (home/, prep/, run, secrets, tables), phone shell |
 | `src/lib/sections.ts` | Managed H2 body sections: parse / replace-one / heal. New managed heading → add it to its note kind in `NOTE_KINDS` |
 | `src/lib/note-sections.ts` | `updateNoteSection`: the only way to change a section of an existing note |
+| `src/lib/section-saver.ts`, `merge-lines.ts` | Saves of typed sections: three-way merge, retry of failed text, "does the note still say what is shown?" |
+| `src/lib/frontmatter.ts` | `patchLazyFrontmatter`: the only way to change plugin data in an existing note; `createLazyNote`; `withEdits` for forms |
+| `src/lib/find-note.ts` | `findNote`/`currentPath`/`isSameNote`: find a note by a path that may have been renamed since; never compare two held paths with `===` |
 | `src/lib/pending-writes.ts` | A panel's unsaved keystrokes and in-flight saves; `readSettled` before any re-read that reseeds editors |
 | `src/settings/` | Settings tab + typed settings model |
 | `styles.css` | All plugin CSS (`.strong-start-` prefix, Obsidian CSS variables) |
@@ -60,11 +68,14 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 
 | Task | Pattern |
 |------|---------|
-| Read/write entity state | Codec module (`*-schema.ts`) → `processFrontMatter`; never ad-hoc frontmatter edits in panels |
+| Change entity state | `patchLazyFrontmatter` with the type's `*_CODEC` (`*-schema.ts`); sessions: `patchSession` |
+| Reveal, hide, retire or restore a secret | `patchSecretFrom` (`session-files.ts`): also reaches later sessions' copies |
+| Save a section the GM types in | `SectionSaver.save` |
+| Create a note with plugin data | `createLazyNote`; entities: `createPcNote` and siblings (`src/roster/entity-files.ts`) |
 | Edit note prose programmatically | `updateNoteSection` (`src/lib/note-sections.ts`) — one section at a time, computed from the content it hands you |
 | Add a rollable table | Core: new module in `src/content/` + registry entry. User-facing: table note with `lazyCampaign.type: table` |
 | Add a prep step behavior | `src/sessions/steps.ts` registry + a renderer in `src/views/prep/steps/` |
-| New dialog | Extend `src/lib/form-modal.ts`, fields from `form-fields.ts` |
+| New dialog | Extend `src/lib/form-modal.ts`, fields from `form-fields.ts`; set `guardsDraft` if closing it could lose real work |
 | Surface an async vault-write failure | Wrap at the UI entry point with `tryFileOp` from `src/lib/notify.ts` |
 | 5e-specific anything | Gate on the `dnd5e` feature toggle (`src/features.ts`); zero 5e UI when off |
 

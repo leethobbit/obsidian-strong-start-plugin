@@ -3,6 +3,7 @@ import { buildScaffold, replaceSection } from "../lib/sections";
 import { renderBulletRows } from "../sessions/bullet-list";
 import { frontFromWizardInput, renderFronts, type WizardFrontInput } from "./fronts";
 import type { CampaignModel, CampaignStatus } from "./types";
+import type { LazyCodec } from "../lib/frontmatter";
 
 export interface CampaignFm {
 	id: string;
@@ -62,3 +63,5 @@ export function buildCampaignBody(pitch: string, truths: readonly string[], fron
 	body = replaceSection(body, "Fronts", renderFronts(fronts.map(frontFromWizardInput)));
 	return body;
 }
+
+export const CAMPAIGN_CODEC: LazyCodec<CampaignFm> = { type: "campaign", read: readCampaignFm, write: writeCampaignFm };

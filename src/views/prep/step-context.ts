@@ -3,6 +3,7 @@ import type LazyCampaignPlugin from "../../../main";
 import type { CampaignModel } from "../../campaigns/types";
 import type { SessionModel } from "../../sessions/types";
 import type { SessionFm } from "../../sessions/session-schema";
+import type { SecretChange } from "../../sessions/session-files";
 
 /**
  * Shared plumbing every step renderer (`steps/*.ts`) gets, kept small so each
@@ -25,11 +26,17 @@ export interface StepContext {
 	/** The open session note's cached body text, for section-backed steps. */
 	body: string;
 
-	/** Read-modify-write the session note's frontmatter through the codec,
-	 * wrapped in self-write marking + `tryFileOp`. `mutate` runs twice: on the
-	 * model on screen, then on the note as it is on disk — so derive the result
-	 * from its argument (add this link), don't return a copy held elsewhere. */
+	/** Apply one edit to the session note's plugin data (`patchSession`).
+	 * `mutate` runs on the model on screen, then on the note as it is on disk,
+	 * and again if that save failed and is retried. So derive the result from
+	 * its argument (add this link), never return a copy held elsewhere, and
+	 * make applying it twice the same as applying it once. */
 	patchFrontmatter: (mutate: (fm: SessionFm) => SessionFm) => Promise<void>;
+
+	/** Apply `change` to the copies of secret `id` in the sessions after this
+	 * one. The latest copy decides a secret's state, so retiring it here alone
+	 * wouldn't stick. */
+	patchLaterCopies: (id: string, change: SecretChange) => Promise<void>;
 
 	/** Write one managed body section through `sections.ts` + `vault.process`,
 	 * diff-guarded and self-write-marked. Callers debounce/blur-flush their

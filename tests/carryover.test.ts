@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canHardDelete, carryForward, latestVersions, openSecrets, syncCarried } from "../src/sessions/carryover";
+import { canHardDelete, carryForward, laterCopies, latestVersions, openSecrets, syncCarried } from "../src/sessions/carryover";
 import type { SessionModel } from "../src/sessions/types";
 
 function session(overrides: Partial<SessionModel> & Pick<SessionModel, "path" | "session">): SessionModel {
@@ -194,5 +194,27 @@ describe("latestVersions tie-break comparator", () => {
 		const withDate = session({ path: "b.md", session: 5, date: "2026-01-01", secrets: [{ id: "s-1", text: "has date" }] });
 		const result = latestVersions([noDate, withDate]);
 		expect(result.get("s-1")?.secret.text).toBe("has date");
+	});
+});
+
+describe("laterCopies", () => {
+	const holding = (path: string, number: number, date?: string) =>
+		session({ path, session: number, date, secrets: [{ id: "s-1", text: "x" }] });
+
+	it("finds the sessions whose copy outranks this one", () => {
+		const all = [holding("s3.md", 3), session({ path: "s4.md", session: 4 }), holding("s1.md", 1), holding("s2.md", 2)];
+		expect(laterCopies(all, "s1.md", "s-1").sort()).toEqual(["s2.md", "s3.md"]);
+		expect(laterCopies(all, "s3.md", "s-1")).toEqual([]);
+	});
+
+	it("breaks ties the way latestVersions does", () => {
+		const all = [holding("a.md", 2, "2026-01-02"), holding("b.md", 2, "2026-01-01")];
+		expect(latestVersions(all).get("s-1")?.sessionPath).toBe("a.md");
+		expect(laterCopies(all, "b.md", "s-1")).toEqual(["a.md"]);
+		expect(laterCopies(all, "a.md", "s-1")).toEqual([]);
+	});
+
+	it("is empty for a secret this session doesn't have", () => {
+		expect(laterCopies([holding("s1.md", 1)], "s2.md", "s-1")).toEqual([]);
 	});
 });

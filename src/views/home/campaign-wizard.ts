@@ -1,5 +1,6 @@
 import { Notice, setIcon } from "obsidian";
 import { textField } from "../../lib/form-fields";
+import { confirmDiscard } from "../../lib/confirm-discard";
 import { tryFileOp } from "../../lib/notify";
 import { mountRollChip, renderInspireControl, type RegisterDomEvent } from "../roll-chip";
 import { rollTable } from "../../tables/roll";
@@ -136,7 +137,7 @@ export class CampaignWizardPanel {
 		const nav = shell.createDiv({ cls: "strong-start-wizard-nav" });
 
 		const cancelBtn = nav.createEl("button", { text: "Cancel" });
-		this.view.registerDomEvent(cancelBtn, "click", () => this.options.onCancel());
+		this.view.registerDomEvent(cancelBtn, "click", () => void this.cancel());
 
 		const right = nav.createDiv({ cls: "strong-start-wizard-nav-right" });
 
@@ -171,6 +172,18 @@ export class CampaignWizardPanel {
 				createBtn.disabled = false;
 			});
 		});
+	}
+
+	private async cancel(): Promise<void> {
+		const typed = [
+			this.name,
+			this.pitch,
+			...this.truths,
+			...this.fronts.flatMap((front) => [front.name, front.goal, ...front.portents, front.doom]),
+			...this.party.flatMap((row) => [row.name, row.player, row.oneLiner]),
+		];
+		if (typed.some((text) => text.trim().length > 0) && !(await confirmDiscard(this.view.app))) return;
+		this.options.onCancel();
 	}
 
 	// ---- Step 1: name & pitch -----------------------------------------------

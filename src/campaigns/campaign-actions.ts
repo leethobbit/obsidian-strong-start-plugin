@@ -2,9 +2,9 @@ import { Notice, TFile, normalizePath, type App } from "obsidian";
 import { FormModal } from "../lib/form-modal";
 import { textField } from "../lib/form-fields";
 import { tryFileOp } from "../lib/notify";
-import { writeLazyFrontmatter } from "../lib/frontmatter";
+import { patchLazyFrontmatter } from "../lib/frontmatter";
 import { toSafeFilename } from "../lib/slug";
-import { writeCampaignFm } from "./campaign-schema";
+import { CAMPAIGN_CODEC } from "./campaign-schema";
 import type { CampaignModel } from "./types";
 
 /**
@@ -53,9 +53,7 @@ export async function setCampaignStatus(
 	campaign: CampaignModel,
 	status: CampaignModel["status"]
 ): Promise<void> {
-	const file = app.vault.getFileByPath(campaign.path);
-	if (!(file instanceof TFile)) return;
-	await writeLazyFrontmatter(app, file, writeCampaignFm({ id: campaign.id, system: campaign.system, status }));
+	await patchLazyFrontmatter(app, campaign.path, CAMPAIGN_CODEC, (fm) => ({ ...fm, status }));
 }
 
 export class RenameCampaignModal extends FormModal {

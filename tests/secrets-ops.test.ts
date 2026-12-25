@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+	addMissing,
 	addSecret,
+	archiveLaterCopy,
 	archiveSecret,
 	deleteSecretSafely,
 	editSecretText,
@@ -144,5 +146,27 @@ describe("secrets CRUD through the codec", () => {
 		});
 
 		expect(fm.secrets).toEqual([{ id: "s-1", text: "first secret, edited", revealed: false, note: "", archived: false }]);
+	});
+});
+
+describe("edits that can be applied twice", () => {
+	it("addSecret and addMissing skip an id that is there already", () => {
+		const once = addSecret([], "s-1", "first");
+		expect(addSecret(once, "s-1", "first")).toEqual(once);
+		expect(addMissing(once, [{ id: "s-1", text: "other" }, { id: "s-2", text: "second" }])).toEqual([
+			{ id: "s-1", text: "first" },
+			{ id: "s-2", text: "second" },
+		]);
+	});
+});
+
+describe("archiveLaterCopy", () => {
+	it("retires a copy unless the players already learned it", () => {
+		const rows: Secret[] = [
+			{ id: "s-1", text: "a" },
+			{ id: "s-2", text: "b", revealed: true },
+		];
+		expect(archiveLaterCopy(rows, "s-1")[0].archived).toBe(true);
+		expect(archiveLaterCopy(rows, "s-2")).toEqual(rows);
 	});
 });

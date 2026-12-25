@@ -1,6 +1,7 @@
 // Pure — no `obsidian` import.
 import { buildScaffold } from "../lib/sections";
 import type { Secret, SessionModel, SessionStatus } from "./types";
+import type { LazyCodec } from "../lib/frontmatter";
 
 export type SessionFm = Omit<SessionModel, "path">;
 
@@ -123,9 +124,16 @@ export function toSessionFm(model: SessionModel): SessionFm {
 	};
 }
 
+/** Whether two models would be written the same. */
+export function sameSession(a: SessionFm, b: SessionFm): boolean {
+	return JSON.stringify(writeSessionFm(a)) === JSON.stringify(writeSessionFm(b));
+}
+
 export const SESSION_BODY_SECTIONS = ["Strong start", "Scenes", "Rewards", "Notes", "Log"] as const;
 
 /** Fresh session note body: one empty managed section per heading, in order. */
 export function sessionBodyScaffold(): string {
 	return buildScaffold(SESSION_BODY_SECTIONS);
 }
+
+export const SESSION_CODEC: LazyCodec<SessionFm> = { type: "session", read: readSessionFm, write: writeSessionFm };

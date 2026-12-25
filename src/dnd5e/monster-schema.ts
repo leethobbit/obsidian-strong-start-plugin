@@ -7,6 +7,7 @@
 
 import type { AbilityId, MonsterRoleId } from "../content/monster-builder";
 import { ABILITY_IDS, MONSTER_ROLES, MONSTER_STATS_BY_CR } from "../content/monster-builder";
+import type { LazyCodec } from "../lib/frontmatter";
 
 /** The lean build parameters — everything the stat-block derivation needs.
  * Damage per round is always derived (`attacks × damagePerAttack`), never
@@ -145,3 +146,5 @@ export function writeMonsterFm(model: MonsterFm): Record<string, unknown> {
 		template: model.template ?? "",
 	};
 }
+
+export const MONSTER_CODEC: LazyCodec<MonsterFm> = { type: "monster", read: readMonsterFm, write: writeMonsterFm };
