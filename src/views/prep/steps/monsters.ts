@@ -59,7 +59,7 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 	});
 	const monsters = ctx.plugin.store?.monstersOf(ctx.campaign.path) ?? [];
 	if (monsters.length > 0) {
-		buildRow.createEl("span", {
+		buildRow.createSpan({
 			cls: "strong-start-hint",
 			text: `${monsters.length} built: ${monsters.map((monster) => `${monster.name} (CR ${crLabel(monster.cr)})`).join(", ")}`,
 		});

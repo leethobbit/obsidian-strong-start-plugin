@@ -32,6 +32,8 @@ import type { SessionModel } from "../../sessions/types";
 import type { LazyCampaignView } from "../lazy-view";
 
 const PREP_TICK_MS = 5000;
+/** The slowest double-click Windows can be set to is 900 ms. */
+const DOUBLE_CLICK_MS = 1000;
 
 /**
  * The Prep board: master (8-step) list + a right-pane workspace per step. See
@@ -52,6 +54,9 @@ export class PrepPanel {
 	private toolbarEl: HTMLElement | null = null;
 	private boardEl: HTMLElement | null = null;
 	private masterListEl: HTMLElement | null = null;
+	/** The step (of which session) the list was last scrolled to. */
+	private stripShows = "";
+	private sessionCreatedAt = 0;
 	private workspaceEl: HTMLElement | null = null;
 	/** Phone master→detail (docs/plan.md M12): false = the step list is the
 	 * screen, true = the active step's workspace is, with a back header. Only
@@ -282,9 +287,11 @@ export class PrepPanel {
 		if (this.awaitingPath === path) return;
 		this.awaitingPath = path;
 		this.session = null;
+		const focusWasInside = this.containerEl.contains(this.containerEl.doc.activeElement);
 		this.disposeTransient();
 		this.containerEl.empty();
 		renderEmptyState(this.containerEl, "Opening the new session…");
+		if (focusWasInside) focusRegion(this.containerEl);
 		this.containerEl.win.setTimeout(() => {
 			if (this.awaitingPath !== path) return;
 			this.awaitingPath = null;
@@ -313,7 +320,8 @@ export class PrepPanel {
 		// Alt+1–8: go to a step. Never while the GM is typing in a field, where
 		// it would take the editor away mid-edit. Ctrl/Cmd+digit does it too, but
 		// only gets here if Obsidian's own "Go to tab" shortcuts are off.
-		if (evt.target instanceof HTMLInputElement || evt.target instanceof HTMLTextAreaElement) return;
+		const typingIn = evt.targetNode;
+		if (typingIn?.instanceOf(HTMLInputElement) || typingIn?.instanceOf(HTMLTextAreaElement)) return;
 		if (evt.altKey === (evt.ctrlKey || evt.metaKey)) return;
 		// The key, not what it types: with Alt that is "¡" on a Mac.
 		const digit = /^(?:Digit|Numpad)(\d)$/.exec(evt.code)?.[1];
@@ -360,6 +368,8 @@ export class PrepPanel {
 	}
 
 	private fullRebuild(): void {
+		const strip = this.masterListEl;
+		const scrolledTo = strip?.isShown() && this.stripShows === this.openStep() ? strip.scrollLeft : null;
 		this.disposeTransient();
 		this.containerEl.empty();
 
@@ -375,11 +385,13 @@ export class PrepPanel {
 		const board = shell.createDiv({ cls: "strong-start-prep-board" });
 		this.boardEl = board;
 		this.masterListEl = board.createDiv({ cls: "strong-start-prep-master", attr: { "data-scroll": "prep-steps" } });
-		this.workspaceEl = board.createDiv({ cls: "strong-start-prep-workspace" });
+		this.workspaceEl = board.createDiv({ cls: "strong-start-prep-workspace", attr: { "data-key": "prep-workspace" } });
 
 		this.renderToolbar();
 		this.renderMasterList();
 		this.scrollToActiveStep();
+		// The same step as before: leave the strip where the GM has scrolled it.
+		if (scrolledTo !== null) this.masterListEl.scrollLeft = scrolledTo;
 		this.renderWorkspace();
 		this.updatePhoneLayout();
 	}
@@ -422,7 +434,9 @@ export class PrepPanel {
 	}
 
 	private async createAndSwitchSession(campaign: CampaignModel): Promise<void> {
-		await this.view.plugin.createSession(campaign);
+		// The second half of a double-click lands on the redrawn "+".
+		if (Date.now() - this.sessionCreatedAt < DOUBLE_CLICK_MS) return;
+		if (await this.view.plugin.createSession(campaign)) this.sessionCreatedAt = Date.now();
 		this.render();
 	}
 
@@ -552,10 +566,15 @@ export class PrepPanel {
 	}
 
 	/** In a narrow pane the steps are a strip that scrolls sideways. */
+	private openStep(): string {
+		return `${this.activeStepId} ${this.session?.path}`;
+	}
+
 	private scrollToActiveStep(): void {
 		const masterListEl = this.masterListEl;
 		const active = masterListEl?.querySelector<HTMLElement>(".strong-start-step-row.is-active");
 		if (!masterListEl || !active) return;
+		this.stripShows = this.openStep();
 		const strip = masterListEl.getBoundingClientRect();
 		const step = active.getBoundingClientRect();
 		if (step.left < strip.left) masterListEl.scrollLeft -= strip.left - step.left;

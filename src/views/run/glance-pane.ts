@@ -99,9 +99,18 @@ export class GlancePane {
 		this.mode = { kind: "detail", path, from };
 		// Not `rerender`: this is another page, so it starts at its top, wherever
 		// the link was.
-		void this.draw(container);
+		const mode = this.mode;
+		const drawn = this.draw(container);
 		if (focusWasInside) focusRegion(container);
-		container.querySelector(".strong-start-run-entity-header")?.scrollIntoView({ block: "nearest" });
+		const header = (): Element | null => container.querySelector(".strong-start-run-entity-header");
+		const toTop = (): void => header()?.scrollIntoView({ block: "start" });
+		toTop();
+		// Below the lists of a narrow pane there is nothing to scroll to until the
+		// note's text is there. Not if the GM has scrolled in the meantime.
+		const top = header()?.getBoundingClientRect().top;
+		void drawn.then(() => {
+			if (this.mode === mode && header()?.getBoundingClientRect().top === top) toTop();
+		});
 	}
 
 	private backToLists(): void {

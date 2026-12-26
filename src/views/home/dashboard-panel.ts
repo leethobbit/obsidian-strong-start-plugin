@@ -239,7 +239,11 @@ export class DashboardPanel {
 		if (done >= total) return;
 
 		const line = container.createDiv({ cls: "strong-start-session-zero-nudge" });
-		const link = line.createEl("a", { text: `Session zero: ${done} of ${total} →`, attr: { href: "#" } });
+		const link = line.createEl("a", {
+			cls: "strong-start-session-zero-link",
+			text: `Session zero: ${done} of ${total} →`,
+			attr: { href: "#" },
+		});
 		this.view.registerDomEvent(link, "click", (evt) => {
 			evt.preventDefault();
 			this.view.setMode("home", "session-zero");

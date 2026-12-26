@@ -367,7 +367,11 @@ export class SessionZeroPanel {
 				for (const pc of this.roster) {
 					const suffix = pc.player ? ` — ${pc.player}` : "";
 					const item = list.createEl("li");
-					const link = item.createEl("a", { text: `${pc.name}${suffix}`, attr: { href: "#" } });
+					const link = item.createEl("a", {
+						cls: "strong-start-session-zero-link",
+						text: `${pc.name}${suffix}`,
+						attr: { href: "#" },
+					});
 					this.view.registerDomEvent(link, "click", (evt) => {
 						evt.preventDefault();
 						void this.openNote(pc.path);

@@ -173,7 +173,15 @@ export class RunPanel {
 			this.peekedSecretId = null;
 			this.renderSecrets();
 			scope.registerDomEvent(win.document, "click", (evt) => this.handleOutsideClick(evt));
-			scope.registerDomEvent(win.document, "focusin", (evt) => this.hidePeekedOutside(evt.composedPath()));
+			// Moving on by keyboard. A press moves the focus too, but turning the
+			// secret back then would pull what is pressed from under the finger:
+			// the click that follows does it.
+			let byKey = false;
+			scope.registerDomEvent(win.document, "pointerdown", () => (byKey = false), { capture: true });
+			scope.registerDomEvent(win.document, "keydown", () => (byKey = true), { capture: true });
+			scope.registerDomEvent(win.document, "focusin", (evt) => {
+				if (byKey) this.hidePeekedOutside(evt.composedPath());
+			});
 			scope.registerDomEvent(win.document, "keydown", (evt) => {
 				if (evt.key === "Escape") this.handleEscape();
 			});
@@ -355,7 +363,7 @@ export class RunPanel {
 
 		const board = shell.createDiv({ cls: "strong-start-run-board", attr: { "data-scroll": `run-${session.path}` } });
 		const mainCol = board.createDiv({ cls: "strong-start-run-main" });
-		const glanceCol = board.createDiv({ cls: "strong-start-run-glance" });
+		const glanceCol = board.createDiv({ cls: "strong-start-run-glance", attr: { "data-key": "run-glance" } });
 
 		const strongStartSection = mainCol.createDiv({ cls: "strong-start-run-section strong-start-run-strong-start" });
 		strongStartSection.createDiv({ cls: "strong-start-run-section-label", text: "Strong start" });

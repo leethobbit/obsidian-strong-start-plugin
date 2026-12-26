@@ -299,7 +299,7 @@ class MonsterBuilderModal extends FormModal {
 				const button = row.createEl("button", {
 					text: `For the party: CR ${crLabel(suggested)}`,
 				});
-				row.createEl("span", {
+				row.createSpan({
 					cls: "strong-start-hint",
 					text: "One monster vs one character, hard — from the table's equivalent character level.",
 				});
@@ -348,7 +348,7 @@ class MonsterBuilderModal extends FormModal {
 
 	private renderAbilityChips(): void {
 		const row = this.contentEl.createDiv({ cls: "strong-start-monster-abilities" });
-		row.createEl("span", { cls: "strong-start-monster-field-label", text: "Proficient abilities" });
+		row.createSpan({ cls: "strong-start-monster-field-label", text: "Proficient abilities" });
 		for (const ability of ABILITY_IDS) {
 			const active = this.build.abilities.includes(ability);
 			const chip = row.createEl("button", {
@@ -367,14 +367,14 @@ class MonsterBuilderModal extends FormModal {
 
 	private renderFeatureList(): void {
 		const wrap = this.contentEl.createDiv({ cls: "strong-start-monster-features" });
-		wrap.createEl("span", { cls: "strong-start-monster-field-label", text: "Features" });
+		wrap.createSpan({ cls: "strong-start-monster-field-label", text: "Features" });
 		for (const feature of MONSTER_FEATURES) {
 			const row = wrap.createDiv({ cls: "strong-start-monster-feature-row" });
 			const label = row.createEl("label");
 			const checkbox = label.createEl("input", { type: "checkbox" });
 			checkbox.checked = this.build.features.includes(feature.id);
 			const cost = feature.costsOneAttack ? " (costs one attack)" : "";
-			label.createEl("span", { text: `${feature.name}${cost}`, attr: { title: feature.text } });
+			label.createSpan({ text: `${feature.name}${cost}`, attr: { title: feature.text } });
 			checkbox.addEventListener("change", () => {
 				this.build.features = checkbox.checked
 					? [...this.build.features, feature.id]
@@ -394,11 +394,11 @@ class MonsterBuilderModal extends FormModal {
 		this.previewEl.empty();
 		const derived = deriveMonster(this.build);
 		const { build } = derived;
-		this.previewEl.createEl("div", {
+		this.previewEl.createDiv({
 			cls: "strong-start-monster-preview-title",
 			text: this.name.trim() || "Unnamed monster",
 		});
-		if (build.flavor) this.previewEl.createEl("div", { cls: "strong-start-monster-preview-flavor", text: build.flavor });
+		if (build.flavor) this.previewEl.createDiv({ cls: "strong-start-monster-preview-flavor", text: build.flavor });
 		const statLine = this.previewEl.createDiv({ cls: "strong-start-monster-preview-stats" });
 		statLine.setText(`AC ${build.ac} · HP ${build.hp} · CR ${crLabel(build.cr)} · save DC ${build.dc}`);
 		const attackLine = this.previewEl.createDiv({ cls: "strong-start-monster-preview-stats" });
@@ -413,7 +413,7 @@ class MonsterBuilderModal extends FormModal {
 		}
 		for (const feature of derived.featureLines) {
 			const damage = feature.damage !== undefined ? ` About ${feature.damage} damage.` : "";
-			this.previewEl.createEl("div", {
+			this.previewEl.createDiv({
 				cls: "strong-start-monster-preview-feature",
 				text: `${feature.name}. ${feature.text}${damage}`,
 			});

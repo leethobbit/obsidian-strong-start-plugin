@@ -336,6 +336,13 @@ export class FoundationPanel {
 		// This card's front, followed through its own renames.
 		const ref: FrontRef = { index, name: front.name };
 		const frontCard = container.createDiv({ cls: "strong-start-front-card" });
+		/** By its name, so that after an outside edit the focus isn't on another
+		 * front's "Remove front". */
+		const cardKey = (): string => {
+			const nth = this.fronts.slice(0, index).filter((f) => f.name === ref.name).length;
+			return `front-card-${nth}-${ref.name}`;
+		};
+		frontCard.setAttribute("data-key", cardKey());
 
 		const nameInput = frontCard.createEl("input", {
 			type: "text",
@@ -349,6 +356,7 @@ export class FoundationPanel {
 			edit: (section, _from, to) => renameFront(section, ref, to),
 			onSaved: (name) => {
 				ref.name = name;
+				frontCard.setAttribute("data-key", cardKey());
 			},
 		});
 
@@ -364,7 +372,7 @@ export class FoundationPanel {
 			edit: (section, from, to) => setFrontLine(section, ref, "goal", from, to),
 		});
 
-		this.renderPortents(frontCard, campaign, ref, front.portents);
+		this.renderPortents(frontCard, campaign, ref, front.portents, cardKey());
 
 		const doomInput = frontCard.createEl("input", {
 			type: "text",
@@ -386,9 +394,9 @@ export class FoundationPanel {
 	 * go without a redraw: typing in the last one adds the next, and one that
 	 * was emptied stays as a free slot, so no field ever moves under the caret
 	 * or the pointer. */
-	private renderPortents(frontCard: HTMLElement, campaign: CampaignModel, ref: FrontRef, portents: readonly FrontPortent[]): void {
+	private renderPortents(frontCard: HTMLElement, campaign: CampaignModel, ref: FrontRef, portents: readonly FrontPortent[], cardKey: string): void {
 		const portentsEl = frontCard.createDiv({ cls: "strong-start-front-portents" });
-		const rows: Array<{ input: HTMLInputElement; field: FrontField }> = [];
+		const rows: Array<{ row: HTMLElement; input: HTMLInputElement; field: FrontField }> = [];
 
 		/** Where a row's portent stands in the note: empty slots don't count. */
 		const indexOf = (field: FrontField): number =>
@@ -397,7 +405,10 @@ export class FoundationPanel {
 		/** Keep each row's focus key what a redraw would give it. A redraw drops
 		 * emptied rows, so those have none. */
 		const updateKeys = (): void => {
-			rows.forEach(({ input, field }, i) => {
+			rows.forEach(({ row, input, field }, i) => {
+				// By what it says, for its "Happened".
+				const nth = rows.slice(0, i).filter((r) => r.field.stored === field.stored).length;
+				row.setAttribute("data-key", `${cardKey}-portent-${nth}-${field.stored}`);
 				if (field.stored.length > 0 || i === rows.length - 1) {
 					input.setAttribute("data-key", `front-${ref.index}-portent-${indexOf(field)}`);
 				} else input.removeAttribute("data-key");
@@ -423,7 +434,7 @@ export class FoundationPanel {
 				edit: (section, from, to) => setFrontPortent(section, ref, indexOf(field), from, to, portent.done),
 				onSaved: updateKeys,
 			};
-			rows.push({ input, field });
+			rows.push({ row, input, field });
 
 			this.view.registerDomEvent(checkbox, "click", () => {
 				// An empty slot has nothing to tick yet.

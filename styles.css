@@ -1963,6 +1963,8 @@
 	align-items: center;
 	gap: var(--size-4-1);
 	min-height: 44px;
+	/* The board's own padding: opening a note scrolls to this header. */
+	scroll-margin-top: var(--size-4-3);
 }
 
 .strong-start-run-entity-title {
@@ -2172,12 +2174,6 @@
 		animation: none;
 		transition: none;
 	}
-}
-
-/* ---- Settings: About -------------------------------------------------------- */
-
-.strong-start-settings-about p {
-	color: var(--text-muted);
 }
 
 /* ---- Home: Dashboard/Foundation/Session zero sub-tabs (M8) ------------------ */

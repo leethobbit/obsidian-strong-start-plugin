@@ -12,6 +12,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Scene carry-over: mark scenes as played in Prep as well as in Run, and use "Bring over unplayed" in the Scenes step to add what the previous session didn't get to. With "Carry unplayed scenes" switched on in settings (it's off by default), every new session starts with those scenes. The whole feature can be switched off too. Thanks to [Kerdude](https://github.com/Kerdude) ([#2](https://github.com/leethobbit/obsidian-strong-start-plugin/pull/2)).
 - Everything in Strong Start can be used from the keyboard, including secrets in Run and the steps in Prep, and shows where the focus is.
 - Prep: Alt+1 to Alt+8 (Option on a Mac) jump to a step. Ctrl/Cmd+1 to 8, which Help listed before, are taken by Obsidian's own "Go to tab" unless you change those.
+- The search in Obsidian's settings finds Strong Start's settings (Obsidian 1.13 and later).
 - Screen readers hear the result of a roll, which step, tab or filter is chosen, and what a button belongs to ("Remove Tilly", not just "Remove").
 
 ### Changed

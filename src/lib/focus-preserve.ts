@@ -18,7 +18,7 @@ const SCROLL_ATTR = "data-scroll";
 const SCROLL_END_ATTR = "data-scroll-end";
 
 function isEditableElement(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
-	return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+	return el !== null && (el.instanceOf(HTMLInputElement) || el.instanceOf(HTMLTextAreaElement));
 }
 
 /** True if an `<input>`/`<textarea>` inside `el` currently has focus.
