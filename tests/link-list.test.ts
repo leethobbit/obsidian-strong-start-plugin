@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { addLink, convertToWikilink, displayText, isWikilink, linkTargets, removeLink, tokenizeWikilinks } from "../src/sessions/link-list";
+import {
+	addLink,
+	addNoteLink,
+	convertToWikilink,
+	displayText,
+	isWikilink,
+	linksToOffer,
+	linkTargets,
+	removeLink,
+	tokenizeWikilinks,
+} from "../src/sessions/link-list";
 
 describe("addLink", () => {
 	it("appends a trimmed value", () => {
@@ -12,6 +22,51 @@ describe("addLink", () => {
 
 	it("does not add a duplicate", () => {
 		expect(addLink(["a"], "a")).toEqual(["a"]);
+	});
+});
+
+describe("addNoteLink", () => {
+	const add = (links: readonly string[], there: readonly string[] = []) => addNoteLink(links, "Tilly", "[[Tilly]]", (link) => there.includes(link));
+
+	it("adds the link", () => {
+		expect(add(["Krek"])).toEqual(["Krek", "[[Tilly]]"]);
+	});
+
+	it("turns a plain entry of that name into the link, where it stands", () => {
+		expect(add(["tilly ", "Krek", "Tilly"])).toEqual(["[[Tilly]]", "Krek"]);
+	});
+
+	it("adds nothing when another link leads to the same note", () => {
+		expect(add(["[[NPCs/Tilly|Tilly]]", "Tilly"], ["[[NPCs/Tilly|Tilly]]"])).toEqual(["[[NPCs/Tilly|Tilly]]"]);
+	});
+
+	it("adds the link next to one of the same name that leads elsewhere", () => {
+		expect(add(["[[Other/Tilly|Tilly]]"])).toEqual(["[[Other/Tilly|Tilly]]", "[[Tilly]]"]);
+	});
+
+	it("does the same when it is applied twice", () => {
+		for (const links of [[], ["Tilly"], ["Krek", "tilly"]]) expect(add(add(links))).toEqual(add(links));
+	});
+});
+
+describe("linksToOffer", () => {
+	const notes: Record<string, string> = { "[[Tilly]]": "NPCs/Tilly.md", "[[NPCs/Tilly|Tilly]]": "NPCs/Tilly.md", "[[Other/Tilly|Tilly]]": "Other/Tilly.md" };
+	const names = (earlier: string[], current: string[]) => linksToOffer(earlier, current, (entry) => notes[entry] ?? null).map((offer) => offer.entry);
+
+	it("offers what this session doesn't have, each once", () => {
+		expect(names(["[[Tilly]]", "Krek", "krek ", "[[NPCs/Tilly|Tilly]]"], [])).toEqual(["[[Tilly]]", "Krek"]);
+	});
+
+	it("knows the same note by another link", () => {
+		expect(names(["[[Tilly]]"], ["[[NPCs/Tilly|Tilly]]"])).toEqual([]);
+	});
+
+	it("goes by name when one of them has no note", () => {
+		expect(names(["[[Tilly]]", "Krek"], ["tilly", "[[Krek]]"])).toEqual([]);
+	});
+
+	it("tells two notes of one name apart", () => {
+		expect(names(["[[Tilly]]"], ["[[Other/Tilly|Tilly]]"])).toEqual(["[[Tilly]]"]);
 	});
 });
 

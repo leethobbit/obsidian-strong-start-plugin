@@ -1,4 +1,5 @@
-import { Component, debounce, MarkdownRenderer, Notice, setIcon, type App, type TFile } from "obsidian";
+import { Component, debounce, Notice, setIcon, type App, type TFile } from "obsidian";
+import { renderMarkdown } from "../../lib/rendered-text";
 import { renderCollapsibleSection, renderEmptyState, renderEmptyStateAction, SectionState } from "../panel-kit";
 import { PendingWrites } from "../../lib/pending-writes";
 import { SectionSaver } from "../../lib/section-saver";
@@ -229,7 +230,7 @@ export class SessionZeroPanel {
 			} else {
 				const component = this.view.addChild(new Component());
 				this.pitchMdComponent = component;
-				void MarkdownRenderer.render(this.view.app, pitch, pitchEl, campaign.path, component);
+				void renderMarkdown(this.view.app, pitch, pitchEl, campaign.path, component);
 			}
 
 			const link = body.createEl("a", {
@@ -316,7 +317,7 @@ export class SessionZeroPanel {
 		const proseEl = mount.createDiv({ cls: "strong-start-session-zero-section-prose" });
 		const component = this.view.addChild(new Component());
 		this.mdComponents.push(component);
-		void MarkdownRenderer.render(this.view.app, content, proseEl, this.zeroPath ?? campaign.path, component);
+		void renderMarkdown(this.view.app, content, proseEl, this.zeroPath ?? campaign.path, component);
 	}
 
 	/** Ensure-then-write for a zero-note body section. The cached body changes

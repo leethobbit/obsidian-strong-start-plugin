@@ -1,4 +1,5 @@
-import { Component, debounce, MarkdownRenderer, Notice, setIcon } from "obsidian";
+import { Component, debounce, Notice, setIcon } from "obsidian";
+import { renderMarkdown } from "../../lib/rendered-text";
 import { currentPath } from "../../lib/find-note";
 import { updateNoteSection } from "../../lib/note-sections";
 import { SectionSaver } from "../../lib/section-saver";
@@ -278,7 +279,7 @@ export class FoundationPanel {
 		if (this.pitchMdComponent) this.view.removeChild(this.pitchMdComponent);
 		const component = this.view.addChild(new Component());
 		this.pitchMdComponent = component;
-		void MarkdownRenderer.render(this.view.app, pitch, proseEl, campaign.path, component);
+		void renderMarkdown(this.view.app, pitch, proseEl, campaign.path, component);
 	}
 
 	// ---- Six truths card -----------------------------------------------------
@@ -608,7 +609,7 @@ export class FoundationPanel {
 		if (this.houseRulesMdComponent) this.view.removeChild(this.houseRulesMdComponent);
 		const component = this.view.addChild(new Component());
 		this.houseRulesMdComponent = component;
-		void MarkdownRenderer.render(this.view.app, rules, proseEl, campaign.path, component);
+		void renderMarkdown(this.view.app, rules, proseEl, campaign.path, component);
 	}
 
 	// ---- Campaign details card (M17: the `system` fm field) -------------------

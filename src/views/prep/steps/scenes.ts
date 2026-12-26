@@ -1,7 +1,7 @@
 import { Notice, setIcon } from "obsidian";
 import { renderListSectionEditor } from "./list-section-editor";
 import { sectionEditorCtxFrom } from "./section-editor-ctx";
-import { bringOverScenes, latestSession, sceneCarryEnabled } from "../../../sessions/scene-carryover";
+import { bringOverScenes, sceneCarryEnabled } from "../../../sessions/scene-carryover";
 import { findNote } from "../../../lib/find-note";
 import { tryFileOp } from "../../../lib/notify";
 import type { SessionModel } from "../../../sessions/types";
@@ -13,9 +13,7 @@ export function renderScenesStep(container: HTMLElement, ctx: StepContext): void
 	const carryOn = sceneCarryEnabled(ctx.plugin.settings);
 	// The session just before this one — "Bring over unplayed" pulls from it
 	// (scene-carryover.ts), the manual counterpart to the carryScenes setting.
-	const prior = carryOn
-		? latestSession(ctx.sessions.filter((s) => s.path !== ctx.session.path && s.session < ctx.session.session))
-		: null;
+	const prior = carryOn ? ctx.prior : null;
 
 	const headerRow = container.createDiv({ cls: "strong-start-secret-section-header" });
 	headerRow.createEl("h3", { text: "Outline potential scenes" });

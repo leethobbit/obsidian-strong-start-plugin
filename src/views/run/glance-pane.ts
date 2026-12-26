@@ -9,10 +9,11 @@
 // The detail survives full rebuilds (external edits re-read it fresh — the
 // entity editor modal is deliberately not self-write-marked, so a pencil save
 // echoes back through the store and re-renders this pane) and resets to the
-// lists on session switch. Single-level: links inside the rendered body are
-// ordinary Obsidian links.
+// lists on session switch. Single-level: links inside the rendered body open
+// their note in a new tab.
 
-import { Component, MarkdownRenderer, setIcon, TFile, type App } from "obsidian";
+import { Component, setIcon, TFile, type App } from "obsidian";
+import { renderMarkdown } from "../../lib/rendered-text";
 import { renderCollapsibleSection, renderEmptyState, type SectionState } from "../panel-kit";
 import { focusKey, focusRegion, preserveFocus } from "../../lib/focus-preserve";
 import { parseBulletSection } from "../../sessions/bullet-list";
@@ -284,7 +285,7 @@ export class GlancePane {
 			const bodyEl = container.createDiv({ cls: "strong-start-run-entity-body" });
 			const component = this.view.addChild(new Component());
 			this.mdBucket.push(component);
-			await MarkdownRenderer.render(app, trimmed, bodyEl, path, component);
+			await renderMarkdown(app, trimmed, bodyEl, path, component);
 		}
 	}
 }

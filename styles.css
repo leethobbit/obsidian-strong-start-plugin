@@ -42,6 +42,9 @@
 .strong-start-session-zero-check,
 .strong-start-hint-row-close,
 .strong-start-world-quest-toggle,
+.strong-start-chip-offer,
+.strong-start-thread-add,
+.strong-start-last-recap-toggle,
 .strong-start-bottombar-tab,
 .strong-start-phone-back-button {
 	--text-color: var(--text-muted);
@@ -835,11 +838,107 @@
 	width: 100%;
 }
 
+.strong-start-chip-offers {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-1) var(--size-4-2);
+	margin-top: var(--size-4-2);
+}
+
+.strong-start-chip-offer,
+.strong-start-thread-add {
+	gap: var(--size-4-1);
+	max-width: 100%;
+	padding: var(--size-4-1) var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
+	text-align: start;
+	white-space: normal;
+}
+
+.strong-start-thread-add-icon {
+	--icon-size: var(--icon-xs);
+	display: flex;
+	flex: 0 0 auto;
+}
+
 /* ---- Roster (Characters step) ----------------------------------------------- */
 
 .strong-start-roster-list {
 	margin: 0 0 var(--size-4-2);
 	padding-left: var(--size-4-4);
+}
+
+/* ---- Since last time (Characters step) ------------------------------------------ */
+
+.strong-start-thread-heading {
+	margin: var(--size-4-3) 0 var(--size-4-1);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.strong-start-last-recap {
+	max-height: 9em;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+
+.strong-start-last-recap.is-whole {
+	max-height: none;
+}
+
+.strong-start-last-recap > :first-child {
+	margin-top: 0;
+}
+
+.strong-start-last-recap > :last-child {
+	margin-bottom: 0;
+}
+
+.strong-start-last-recap-toggle {
+	padding: var(--size-4-1) 0;
+	font-size: var(--font-ui-smaller);
+}
+
+.strong-start-last-recap-toggle.is-hidden {
+	display: none;
+}
+
+.strong-start-thread-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.strong-start-thread {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-1) var(--size-4-3);
+	padding-block: var(--size-4-1);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.strong-start-thread-text {
+	flex: 1 1 14em;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.strong-start-thread-from {
+	display: block;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.strong-start-thread-buttons {
+	display: flex;
+	gap: var(--size-4-1);
+}
+
+.strong-start-thread-add.is-added {
+	cursor: default;
 }
 
 /* ---- Form modal (create campaign, etc.) ----------------------------------- */
@@ -3416,6 +3515,9 @@ body.is-mobile .strong-start-tables-back,
 body.is-mobile .strong-start-inspire-pill,
 body.is-mobile .strong-start-secrets-chip,
 body.is-mobile .strong-start-chip-create,
+body.is-mobile .strong-start-chip-offer,
+body.is-mobile .strong-start-thread-add,
+body.is-mobile .strong-start-last-recap-toggle,
 body.is-mobile .strong-start-secret-sync-button,
 body.is-mobile .strong-start-secret-retired-toggle,
 body.is-mobile .strong-start-secret-action-button,
@@ -3431,6 +3533,7 @@ body.is-mobile .strong-start-session-row-title {
 }
 
 body.is-mobile .strong-start-roster-row .strong-start-session-link,
+body.is-mobile .strong-start-thread .strong-start-session-link,
 body.is-mobile .strong-start-session-list .strong-start-session-link,
 body.is-mobile .strong-start-secrets-card-link,
 body.is-mobile .strong-start-session-zero-link,

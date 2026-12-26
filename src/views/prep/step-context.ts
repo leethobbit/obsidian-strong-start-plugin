@@ -1,4 +1,4 @@
-import type { App } from "obsidian";
+import type { App, Component } from "obsidian";
 import type LazyCampaignPlugin from "../../../main";
 import type { CampaignModel } from "../../campaigns/types";
 import type { SessionModel } from "../../sessions/types";
@@ -25,6 +25,11 @@ export interface StepContext {
 	sessions: readonly SessionModel[];
 	/** The open session note's cached body text, for section-backed steps. */
 	body: string;
+	/** The session before this one, and the text of its note ("" if there is
+	 * none). Read together with `body`, as is the campaign's note. */
+	prior: SessionModel | null;
+	priorBody: string;
+	campaignBody: string;
 
 	/** Apply one edit to the session note's plugin data (`patchSession`).
 	 * `mutate` runs on the model on screen, then on the note as it is on disk,
@@ -53,6 +58,9 @@ export interface StepContext {
 	/** Open a note in a new tab — shared by roster rows, chip links, and the
 	 * malformed-section banner's "Open note" affordance. */
 	openNote: (path: string) => Promise<void>;
+
+	/** Unloaded at the step's next redraw: for rendered Markdown and the like. */
+	scope: Component;
 
 	/** Register a DOM listener through the host view's `Component` lifecycle
 	 * (never bare `addEventListener`) so it's torn down with the view. */

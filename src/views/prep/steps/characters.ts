@@ -7,6 +7,7 @@ import { createPcNote } from "../../../roster/entity-files";
 import { PC_CODEC } from "../../../roster/entity-schema";
 import { renderEmptyState, renderStepper } from "../../panel-kit";
 import { openEntityEditor } from "../../home/entity-editor-modal";
+import { renderSinceLastTime } from "./since-last-time";
 import type { StepContext } from "../step-context";
 import type { CampaignModel } from "../../../campaigns/types";
 import type { PcModel } from "../../../roster/types";
@@ -17,9 +18,9 @@ const MAX_LEVEL = 20;
 /**
  * Roster from a store scan for `type: pc` notes of this campaign. Nothing
  * beyond the master-list "done" tick persists per session (SCHEMA.md: "Step
- * 1 stores nothing per-session").
+ * 1 stores nothing per-session"). Resolves when it is drawn to the end.
  */
-export function renderCharactersStep(container: HTMLElement, ctx: StepContext): void {
+export function renderCharactersStep(container: HTMLElement, ctx: StepContext): Promise<void> {
 	container.createEl("h3", { text: "Review the characters" });
 
 	const pcs = ctx.plugin.store?.pcsOf(ctx.campaign.path) ?? [];
@@ -70,6 +71,8 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
 	ctx.registerDomEvent(createBtn, "click", () => {
 		new CreatePcModal(ctx.app, ctx.campaign, () => ctx.requestRerender()).open();
 	});
+
+	return renderSinceLastTime(container, ctx);
 }
 
 /** Writes straight to `pc`'s own note frontmatter (never the session's) — the

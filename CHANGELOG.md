@@ -7,6 +7,16 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ## [Unreleased]
 
+### Added
+
+- Prep, step 1: "Since last time" shows the previous session's recap and what is still open: the players' wishes, unplayed scenes, open quests, and what comes next on each front. One press turns a line into a scene or a secret.
+- Prep: the NPCs and Locations steps offer what the previous session listed, one press to add. An NPC marked as dead isn't offered.
+
+### Fixed
+
+- Prep: picking a suggested NPC, location or monster adds a link to its note. It used to add just the name, with a "Create note" button that made a second note. For names added that way before, the button now says "Link note".
+- Links to notes work wherever Strong Start shows a note's text: the strong start, scene details and opened notes in Run, and the pitch, house rules and session zero on Home. Clicking one did nothing.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added

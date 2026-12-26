@@ -6,6 +6,7 @@ import { sameSession, toSessionFm, type SessionFm } from "../../sessions/session
 import { laterCopies } from "../../sessions/carryover";
 import { patchSession, type SecretChange } from "../../sessions/session-files";
 import { parseBulletSection } from "../../sessions/bullet-list";
+import { sessionBefore } from "../../sessions/scene-carryover";
 import { buildSessionSheet } from "../../sessions/session-sheet";
 import { sectionContent, withSection } from "../../lib/sections";
 import { currentPath, findNote, isSameNote } from "../../lib/find-note";
@@ -49,6 +50,9 @@ export class PrepPanel {
 
 	private bodyText = "";
 	private bodyPath: string | null = null;
+	/** Of the session before the one `bodyText` is of. */
+	private priorBody = "";
+	private campaignBody = "";
 
 	/** Null until the board is first drawn: a save can finish before that. */
 	private toolbarEl: HTMLElement | null = null;
@@ -345,6 +349,13 @@ export class PrepPanel {
 		const session = this.session;
 		if (!session) return;
 		this.retryFailed();
+		// Nothing is typed into these here, so they can be read ahead of the wait
+		// below. A later change to one of them asks for another rebuild.
+		const prior = sessionBefore(this.sessions, session);
+		const [priorBody, campaignBody] = await Promise.all([
+			prior ? this.readBody(prior.path) : "",
+			this.campaign ? this.readBody(this.campaign.path) : "",
+		]);
 		// Everything typed so far must be in the note BEFORE it is read back:
 		// the rebuild seeds the editors from what this read returns, and the
 		// next keystroke saves the whole editor.
@@ -355,6 +366,8 @@ export class PrepPanel {
 		if (this.session?.path !== session.path) return; // switched again while awaiting
 		this.bodyText = this.sections.draw(session.path, body);
 		this.bodyPath = session.path;
+		this.priorBody = priorBody;
+		this.campaignBody = campaignBody;
 		preserveFocus(this.containerEl, () => this.fullRebuild());
 	}
 
@@ -367,7 +380,8 @@ export class PrepPanel {
 		}
 	}
 
-	private fullRebuild(): void {
+	/** Resolves when the step is drawn to the end. */
+	private fullRebuild(): Promise<void> {
 		const strip = this.masterListEl;
 		const scrolledTo = strip?.isShown() && this.stripShows === this.openStep() ? strip.scrollLeft : null;
 		this.disposeTransient();
@@ -392,8 +406,9 @@ export class PrepPanel {
 		this.scrollToActiveStep();
 		// The same step as before: leave the strip where the GM has scrolled it.
 		if (scrolledTo !== null) this.masterListEl.scrollLeft = scrolledTo;
-		this.renderWorkspace();
+		const drawn = this.renderWorkspace();
 		this.updatePhoneLayout();
+		return drawn;
 	}
 
 	/** Reflect the phone master→detail state as a board class (CSS shows one
@@ -422,7 +437,7 @@ export class PrepPanel {
 		this.activeStepId = stepId;
 		this.renderMasterList();
 		this.scrollToActiveStep();
-		this.renderWorkspace();
+		void this.renderWorkspace();
 		// Not on a button of the same name, as a redraw would: it is another step.
 		if (workspaceEl && focusWasInside) focusRegion(workspaceEl);
 	}
@@ -665,7 +680,8 @@ export class PrepPanel {
 
 	// ---- Workspace --------------------------------------------------------
 
-	private renderWorkspace(): void {
+	/** Everything but rendered Markdown is there when this returns. */
+	private async renderWorkspace(): Promise<void> {
 		const workspaceEl = this.workspaceEl;
 		if (!workspaceEl) return;
 		// The editors about to go may hold keystrokes; saving them updates
@@ -675,7 +691,8 @@ export class PrepPanel {
 		// Another session was just picked and its note is still being read: the
 		// redraw that follows shows this step.
 		if (session && !this.isBodyOf(session.path)) return;
-		this.workspaceScope = this.renderScopes.next("workspace");
+		const scope = this.renderScopes.next("workspace");
+		this.workspaceScope = scope;
 		workspaceEl.empty();
 		const campaign = this.campaign;
 		if (!session || !campaign) return;
@@ -694,17 +711,17 @@ export class PrepPanel {
 				attr: { "aria-label": "Back to steps", type: "button" },
 			});
 			setIcon(backBtn, "arrow-left");
-			this.workspaceScope.registerDomEvent(backBtn, "click", () => this.closePhoneDetail());
+			scope.registerDomEvent(backBtn, "click", () => this.closePhoneDetail());
 			header.createSpan({
 				cls: "strong-start-phone-back-title",
 				text: step ? `${step.number} · ${step.shortLabel}` : "Step",
 			});
 		}
 
-		const ctx = this.buildStepContext(session, campaign);
+		const ctx = this.buildStepContext(session, campaign, scope);
 		switch (this.activeStepId) {
 			case "characters":
-				renderCharactersStep(workspaceEl, ctx);
+				await renderCharactersStep(workspaceEl, ctx);
 				break;
 			case "strong-start":
 				renderStrongStartStep(workspaceEl, ctx);
@@ -746,7 +763,7 @@ export class PrepPanel {
 		(this.workspaceScope ?? this.view).registerDomEvent(el, type, cb);
 	};
 
-	private buildStepContext(session: SessionModel, campaign: CampaignModel): StepContext {
+	private buildStepContext(session: SessionModel, campaign: CampaignModel, scope: Component): StepContext {
 		return {
 			app: this.view.app,
 			plugin: this.view.plugin,
@@ -754,6 +771,10 @@ export class PrepPanel {
 			session,
 			sessions: this.sessions,
 			body: this.bodyText,
+			prior: sessionBefore(this.sessions, session),
+			priorBody: this.priorBody,
+			campaignBody: this.campaignBody,
+			scope,
 			// Pinned to THIS render's session — see patchFrontmatterFor.
 			patchFrontmatter: (mutate) => this.patchFrontmatterFor(session.path, mutate),
 			patchLaterCopies: (id, change) => this.patchLaterCopies(session.path, id, change),

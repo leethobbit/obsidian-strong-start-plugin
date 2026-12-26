@@ -45,15 +45,26 @@ export function carryScenesContent(priorBody: string): string {
  * (trimmed, case-insensitive), so pressing it twice never duplicates. What the
  * section already says is left as it is. Null when it isn't a list. */
 export function bringOverScenes(section: string, priorBody: string): { section: string; added: number } | null {
+	return addScenes(section, unplayedScenes(priorBody));
+}
+
+/** The same for any `scenes`. */
+export function addScenes(section: string, scenes: readonly TaskRow[]): { section: string; added: number } | null {
 	const { rows, malformed } = parseTaskBulletSection(section);
 	if (malformed) return null;
 	const have = new Set(rows.map((row) => sceneKey(row.text)));
-	const missing = unplayedScenes(priorBody).filter((row) => !have.has(sceneKey(row.text)));
+	const missing = scenes.filter((row) => !have.has(sceneKey(row.text)));
 	return { section: missing.length > 0 ? appendTaskRows(section, missing) : section, added: missing.length };
 }
 
-function sceneKey(text: string): string {
+/** Two scenes are the same if this is. */
+export function sceneKey(text: string): string {
 	return text.trim().toLowerCase();
+}
+
+/** The session just before `session`, going by their numbers. */
+export function sessionBefore(sessions: readonly SessionModel[], session: SessionModel): SessionModel | null {
+	return latestSession(sessions.filter((s) => s.path !== session.path && s.session < session.session));
 }
 
 /** The session scene carry-over reads from: highest session number, same

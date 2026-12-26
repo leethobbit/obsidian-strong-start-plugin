@@ -1,17 +1,35 @@
 import { AbstractInputSuggest, setIcon, type App, type TFile } from "obsidian";
+import { announce } from "../../../lib/announce";
+import { findNote } from "../../../lib/find-note";
 import { noteLink, resolveLink } from "../../../lib/note-link";
 import { preserveFocus } from "../../../lib/focus-preserve";
-import { addLink, convertToWikilink, displayText, isWikilink, removeLink } from "../../../sessions/link-list";
+import {
+	addLink,
+	addNoteLink,
+	convertToWikilink,
+	displayText,
+	isWikilink,
+	linksToOffer,
+	removeLink,
+	type LinkOffer,
+} from "../../../sessions/link-list";
 import type { StepContext } from "../step-context";
 import type { LinkStepKey } from "../../../sessions/steps";
+import type { SessionModel } from "../../../sessions/types";
+
+/** A note that can be picked. */
+export interface NoteChoice {
+	name: string;
+	path: string;
+}
 
 export interface ChipEditorOptions {
 	/** Stable prefix for `data-key`s, e.g. "locations"/"npcs"/"monsters". */
 	stepId: string;
 	fmKey: LinkStepKey;
 	placeholder: string;
-	/** Candidate display names for the typeahead. */
-	suggestions: () => string[];
+	/** The notes the typeahead offers. Picking one adds a link to it. */
+	suggestions: () => readonly NoteChoice[];
 	/** Omitted for monsters — no create-note affordance (SCHEMA.md: no
 	 * monster note type in v1, monsters are strings or links to the GM's own
 	 * notes). */
@@ -20,6 +38,10 @@ export interface ChipEditorOptions {
 	 * editor for the linked note. The label click stays "open note" — muscle
 	 * memory. Omitted for monsters (no note type to edit). */
 	onEdit?: (resolvedPath: string) => void;
+	/** What this session lists is offered here, one press to add. */
+	offerFrom?: SessionModel | null;
+	/** Notes not to offer: an NPC who has died. */
+	isOver?: (path: string) => boolean;
 }
 
 /**
@@ -27,25 +49,33 @@ export interface ChipEditorOptions {
  * overrides `selectSuggestion` (the base impl's `setValue()` + `onSelect`
  * dispatch is exactly what's needed) — see ui-recipes.md's leak rules.
  */
-class VaultNoteSuggest extends AbstractInputSuggest<string> {
+class VaultNoteSuggest extends AbstractInputSuggest<NoteChoice> {
 	constructor(
 		app: App,
 		inputEl: HTMLInputElement,
-		private readonly candidates: () => string[]
+		private readonly candidates: () => readonly NoteChoice[]
 	) {
 		super(app, inputEl);
 	}
 
-	protected getSuggestions(query: string): string[] {
+	protected getSuggestions(query: string): NoteChoice[] {
 		const q = query.trim().toLowerCase();
 		const all = this.candidates();
-		const matches = q.length === 0 ? all : all.filter((c) => c.toLowerCase().includes(q));
+		const matches = q.length === 0 ? all : all.filter((c) => c.name.toLowerCase().includes(q));
 		return matches.slice(0, 20);
 	}
 
-	renderSuggestion(value: string, el: HTMLElement): void {
-		el.setText(value);
+	renderSuggestion(choice: NoteChoice, el: HTMLElement): void {
+		el.createDiv({ text: choice.name });
+		if (notesCalled(this.candidates(), choice.name).length > 1) {
+			el.createDiv({ cls: "strong-start-hint", text: choice.path.replace(/\.md$/, "") });
+		}
 	}
+}
+
+function notesCalled(notes: readonly NoteChoice[], name: string): NoteChoice[] {
+	const key = name.trim().toLowerCase();
+	return notes.filter((note) => note.name.toLowerCase() === key);
 }
 
 export interface ChipEditorHandle {
@@ -79,7 +109,11 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 	// Rule: update state directly from `onSelect`, never rely on a
 	// programmatic `inputEl.value` write round-tripping through a separate
 	// change listener (ui-recipes.md).
-	suggest.onSelect((value) => commitAdd(value));
+	suggest.onSelect((choice) => {
+		input.value = "";
+		suggest.close();
+		addNote(choice);
+	});
 	ctx.registerSuggest(suggest);
 
 	ctx.registerDomEvent(input, "keydown", (evt) => {
@@ -89,12 +123,33 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		commitAdd(input.value);
 	});
 
+	const offersEl = container.createDiv({ cls: "strong-start-chip-offers", attr: { "data-key": `${options.stepId}-offers` } });
+
 	function commitAdd(value: string): void {
 		const trimmed = value.trim();
 		if (trimmed.length === 0) return;
 		input.value = "";
-		commit((current) => addLink(current, trimmed));
-		renderChips();
+		const [note, another] = notesCalled(options.suggestions(), trimmed);
+		if (note && !another) addNote(note);
+		else addEntry(trimmed);
+	}
+
+	function addEntry(entry: string): void {
+		commit((current) => addLink(current, entry));
+		redraw();
+	}
+
+	/** Its note, as a link. A plain entry of that name becomes the link. */
+	function addNote(choice: NoteChoice): void {
+		const file = findNote(ctx.app, choice.path);
+		if (!file) {
+			addEntry(choice.name);
+			return;
+		}
+		const link = noteLink(ctx.app, file);
+		const leadsThere = (other: string): boolean => resolveLink(ctx.app, other, ctx.session.path) === file;
+		commit((current) => addNoteLink(current, file.basename, link, leadsThere));
+		redraw();
 	}
 
 	/** Every edit is saved as a change to the note's current list, never as
@@ -107,8 +162,43 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 			.then(() => ctx.requestSoftRefresh());
 	}
 
-	function renderChips(): void {
-		preserveFocus(chipRow, drawChips);
+	function redraw(): void {
+		preserveFocus(container, () => {
+			drawChips();
+			drawOffers();
+		});
+	}
+
+	/** What the previous session lists and this one doesn't. */
+	function drawOffers(): void {
+		offersEl.empty();
+		const earlier = options.offerFrom;
+		if (!earlier || ctx.session.status === "played") return;
+
+		const notes = options.suggestions();
+		const offers = linksToOffer(earlier[options.fmKey], links, (entry, list) => {
+			if (isWikilink(entry)) return resolveLink(ctx.app, entry, list === "earlier" ? earlier.path : ctx.session.path)?.path ?? null;
+			const [note, another] = notesCalled(notes, entry);
+			return note && !another ? note.path : null;
+		}).filter((offer) => offer.path === null || !options.isOver?.(offer.path));
+		if (offers.length === 0) return;
+
+		offersEl.createSpan({ cls: "strong-start-hint", text: `From session ${earlier.session}:` });
+		for (const offer of offers) {
+			const button = offersEl.createEl("button", {
+				cls: "strong-start-chip-offer",
+				attr: { type: "button", "aria-label": `Add ${offer.name}` },
+			});
+			setIcon(button.createSpan({ cls: "strong-start-thread-add-icon" }), "plus");
+			button.createSpan({ text: offer.name });
+			ctx.registerDomEvent(button, "click", () => takeOffer(offer));
+		}
+	}
+
+	function takeOffer(offer: LinkOffer): void {
+		if (offer.path === null) addEntry(offer.entry);
+		else addNote({ name: offer.name, path: offer.path });
+		announce(container, `${offer.name} added.`);
 	}
 
 	function drawChips(): void {
@@ -118,6 +208,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 			return;
 		}
 
+		const notes = options.createNote ? options.suggestions() : [];
 		for (const raw of links) {
 			const name = displayText(raw);
 			const chip = chipRow.createDiv({
@@ -147,7 +238,12 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 				}
 			} else {
 				chip.createSpan({ cls: "strong-start-chip-label", text: name });
-				if (options.createNote) {
+				const [note, another] = notesCalled(notes, raw);
+				if (note && !another) {
+					// It has a note already: a second one of that name would do harm.
+					const linkBtn = chip.createEl("button", { text: "Link note", cls: "strong-start-chip-create" });
+					ctx.registerDomEvent(linkBtn, "click", () => addNote(note));
+				} else if (options.createNote) {
 					const createBtn = chip.createEl("button", { text: "Create note", cls: "strong-start-chip-create" });
 					ctx.registerDomEvent(createBtn, "click", () => void handleCreate(raw));
 				}
@@ -160,7 +256,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 			setIcon(removeBtn, "x");
 			ctx.registerDomEvent(removeBtn, "click", () => {
 				commit((current) => removeLink(current, raw));
-				renderChips();
+				redraw();
 			});
 		}
 	}
@@ -176,7 +272,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		ctx.requestRerender();
 	}
 
-	renderChips();
+	redraw();
 
 	return {
 		setInputValue(value: string) {

@@ -18,7 +18,7 @@ import type { LazyCampaignView } from "./lazy-view";
 /** One-liner per step, keyed by the frozen step id (SCHEMA.md) — presentational
  * copy for this panel only, not part of the `STEPS` registry itself. */
 const STEP_ONE_LINERS: Record<string, string> = {
-	characters: "A spotlight moment for each player — what's on their mind lately?",
+	characters: "A spotlight moment for each player — and what's still open since last time.",
 	"strong-start": "Open with a scene, not a recap — skip the last-time-on montage.",
 	scenes: "Outline 3–8 possible scenes — they'll go off-script anyway.",
 	secrets: "About ten secrets and clues, ready to reveal when the moment's right.",
@@ -33,7 +33,7 @@ const WEEKLY_LOOP: readonly string[] = [
 	"Prep a session — the eight steps, about thirty minutes.",
 	"Run it — read-optimized, tap to reveal, log as you go.",
 	"End the session — tallies and a recap.",
-	"Unrevealed secrets carry forward to the next session.",
+	"Unrevealed secrets carry forward, and step 1 of the next prep shows what else is open.",
 ];
 
 const KEYBOARD_SHORTCUTS: ReadonlyArray<{ keys: string; text: string }> = [

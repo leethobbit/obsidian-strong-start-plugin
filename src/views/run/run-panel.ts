@@ -1,4 +1,5 @@
-import { Component, MarkdownRenderer, Notice, setIcon } from "obsidian";
+import { Component, Notice, setIcon } from "obsidian";
+import { renderMarkdown } from "../../lib/rendered-text";
 import { renderEmptyState, renderEmptyStateAction, renderCollapsibleSection, RenderScopes, SectionState } from "../panel-kit";
 import { announce } from "../../lib/announce";
 import { currentPath, findNote, isSameNote } from "../../lib/find-note";
@@ -728,7 +729,7 @@ export class RunPanel {
 		if (this.mdComponent) this.view.removeChild(this.mdComponent);
 		const component = this.view.addChild(new Component());
 		this.mdComponent = component;
-		await MarkdownRenderer.render(this.view.app, text, container, session.path, component);
+		await renderMarkdown(this.view.app, text, container, session.path, component);
 	}
 
 	// ---- Scenes (one-tap checklist) --------------------------------------------
@@ -808,7 +809,7 @@ export class RunPanel {
 				const detailEl = container.createDiv({ cls: "strong-start-run-scene-detail" });
 				const component = this.view.addChild(new Component());
 				this.sceneMdBucket.push(component);
-				details.push(MarkdownRenderer.render(this.view.app, detail, detailEl, this.session?.path ?? "", component));
+				details.push(renderMarkdown(this.view.app, detail, detailEl, this.session?.path ?? "", component));
 			}
 		}
 		await Promise.all(details);

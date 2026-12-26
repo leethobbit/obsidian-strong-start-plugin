@@ -84,6 +84,15 @@ export function parseFronts(sectionContent: string): Front[] {
 	}));
 }
 
+/** What comes next on a front: the first portent that hasn't come true, or its
+ * doom once they all have. */
+export function nextPortent(front: Front): { text: string; isDoom: boolean } | null {
+	const portents = front.portents.filter((portent) => portent.text.length > 0);
+	const next = portents.find((portent) => !portent.done);
+	if (next) return { text: next.text, isDoom: false };
+	return portents.length > 0 && front.doom.length > 0 ? { text: front.doom, isDoom: true } : null;
+}
+
 /** Which front an edit is for: its name, and where it stood when the card was
  * drawn (which only decides between fronts sharing a name). */
 export interface FrontRef {

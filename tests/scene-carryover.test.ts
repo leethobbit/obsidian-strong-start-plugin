@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+	addScenes,
 	autoCarryScenes,
 	bringOverScenes,
 	carryScenesContent,
 	latestSession,
 	sceneCarryEnabled,
+	sessionBefore,
 	unplayedScenes,
 } from "../src/sessions/scene-carryover";
 import type { SessionModel } from "../src/sessions/types";
@@ -110,5 +112,32 @@ describe("latestSession", () => {
 
 	it("is null with no sessions", () => {
 		expect(latestSession([])).toBeNull();
+	});
+});
+
+describe("addScenes", () => {
+	it("adds a scene once, and leaves what is there as it is", () => {
+		const first = addScenes("* [x] Played\n", [{ text: "Find Rhea", done: false, detail: "At the mill" }]);
+		expect(first).toEqual({ section: "* [x] Played\n- [ ] Find Rhea\n    At the mill", added: 1 });
+		expect(addScenes(first!.section, [{ text: "find rhea", done: false }])).toEqual({ section: first!.section, added: 0 });
+	});
+
+	it("is null for a section that isn't a list", () => {
+		expect(addScenes("Just prose", [{ text: "Find Rhea", done: false }])).toBeNull();
+	});
+});
+
+describe("sessionBefore", () => {
+	const at = (n: number, path = `S${n}.md`) => session({ path, session: n });
+
+	it("is the one with the next lower number, not the newest", () => {
+		const all = [at(5), at(4), at(2), at(1)];
+		expect(sessionBefore(all, all[1])?.session).toBe(2);
+		expect(sessionBefore(all, all[3])).toBeNull();
+	});
+
+	it("is never another note with the same number", () => {
+		const all = [at(1), at(1, "Copy.md")];
+		expect(sessionBefore(all, all[0])).toBeNull();
 	});
 });

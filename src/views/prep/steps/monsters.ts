@@ -1,4 +1,4 @@
-import { renderChipEditor } from "./chip-editor";
+import { renderChipEditor, type NoteChoice } from "./chip-editor";
 import {
 	renderBenchmarkCard,
 	renderBossMinionTable,
@@ -24,7 +24,7 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 	// Computed once per step render, not per keystroke — the suggester calls
 	// `suggestions()` on every input event, and a full getMarkdownFiles() map
 	// is an O(vault) allocation each time on large vaults.
-	let basenames: string[] | null = null;
+	let notes: NoteChoice[] | null = null;
 	renderChipEditor(container, ctx, {
 		stepId: "monsters",
 		fmKey: "monsters",
@@ -32,7 +32,7 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 		// Suggest from any vault note (monster notes included — they're notes
 		// too), and no "Create note" affordance (createNote omitted): free-text
 		// chips like "4 × goblin" stay first-class.
-		suggestions: () => (basenames ??= ctx.app.vault.getMarkdownFiles().map((f) => f.basename)),
+		suggestions: () => (notes ??= ctx.app.vault.getMarkdownFiles().map((f) => ({ name: f.basename, path: f.path }))),
 	});
 
 	// 5e module (docs/plan.md M10, M18) — zero UI when the feature is off.

@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import { hasText, openThreads, recapOf, wishesOf, type ThreadSources } from "../src/sessions/since-last-time";
+
+const PRIOR = [
+	"---",
+	"lazyCampaign:",
+	"  type: session",
+	"---",
+	"## Scenes",
+	"- [x] The ambush",
+	"- [ ] The bridge",
+	"    Troll wants a toll",
+	"",
+	"## Rewards",
+	"- A ring",
+	"",
+	"## Recap",
+	"They fled the [[Old Mill]].",
+	"",
+	"Rhea is missing.",
+	"",
+	"## Stars and wishes",
+	"**Stars:** The chase",
+	"",
+	"**Wishes:** More of the old master",
+	"- a shop scene",
+	"",
+].join("\n");
+
+const CAMPAIGN = [
+	"## Fronts",
+	"### Thieves' guild",
+	"Own the docks",
+	"- [x] A warehouse burns",
+	"- [ ] The mask is seen",
+	"- [ ] A coup",
+	"**Doom:** The guild rules.",
+	"",
+	"### Necromancer",
+	"- [x] Graves disturbed",
+	"**Doom:** The dead march.",
+	"",
+	"### Untouched",
+	"No portents yet",
+	"**Doom:** Never mind.",
+	"",
+	"## House rules",
+	"- [ ] Not a portent",
+].join("\n");
+
+const threads = (sources: Partial<ThreadSources>) =>
+	openThreads({ priorBody: "", campaignBody: "", openQuests: [], withScenes: true, ...sources });
+
+describe("openThreads", () => {
+	it("lists what is unresolved, each group from its own note", () => {
+		const groups = threads({ priorBody: PRIOR, campaignBody: CAMPAIGN, openQuests: [{ name: "Find Rhea", path: "Quests/Find Rhea.md" }] });
+		expect(groups.map((g) => [g.id, g.threads.map((t) => t.text)])).toEqual([
+			["scenes", ["The bridge"]],
+			["wishes", ["More of the old master", "a shop scene"]],
+			["quests", ["Find Rhea"]],
+			["fronts", ["The mask is seen", "The dead march."]],
+		]);
+	});
+
+	it("keeps a scene's detail, a quest's note and a portent's front with the line", () => {
+		const groups = threads({ priorBody: PRIOR, campaignBody: CAMPAIGN, openQuests: [{ name: "Find Rhea", path: "Q.md" }] });
+		const lines = groups.flatMap((g) => g.threads);
+		expect(lines.find((t) => t.text === "The bridge")?.detail).toBe("Troll wants a toll");
+		expect(lines.find((t) => t.text === "Find Rhea")?.path).toBe("Q.md");
+		expect(lines.filter((t) => t.from).map((t) => t.from)).toEqual(["Thieves' guild", "Necromancer: doom"]);
+	});
+
+	it("leaves the scenes out when they are carried over anyway", () => {
+		expect(threads({ priorBody: PRIOR, withScenes: false }).map((g) => g.id)).toEqual(["wishes"]);
+	});
+
+	it("is empty when nothing is open", () => {
+		expect(threads({})).toEqual([]);
+		expect(threads({ priorBody: "## Scenes\n- [x] Played\n", campaignBody: "## Fronts\n" })).toEqual([]);
+	});
+
+	it("shows a line that is there twice once, but the same portent of two fronts twice", () => {
+		const groups = threads({
+			priorBody: "## Scenes\n- [ ] Rest\n- [ ] Rest\n",
+			campaignBody: "## Fronts\n### A\n- [ ] War\n### B\n- [ ] War\n",
+		});
+		expect(groups.map((g) => g.threads.length)).toEqual([1, 2]);
+		expect(new Set(groups.flatMap((g) => g.threads.map((t) => t.key))).size).toBe(3);
+	});
+});
+
+describe("wishesOf", () => {
+	it("takes the wishes of every time the session was ended, without the stars", () => {
+		const body = "## Stars and wishes\n**Wishes:** A dragon\n\n**Stars:** The duel\nand the feast\n\n**Wishes:** Less rain\n";
+		expect(wishesOf(body)).toEqual(["A dragon", "Less rain"]);
+	});
+
+	it("is empty without the section, or with stars only", () => {
+		expect(wishesOf("## Recap\n**Wishes:** Not here\n")).toEqual([]);
+		expect(wishesOf("## Stars and wishes\n**Stars:** All of it\n")).toEqual([]);
+	});
+});
+
+describe("recapOf", () => {
+	it("is the recap as written, or empty", () => {
+		expect(recapOf(PRIOR)).toBe("They fled the [[Old Mill]].\n\nRhea is missing.");
+		expect(recapOf("## Scenes\n- [ ] One\n")).toBe("");
+	});
+});
+
+describe("hasText", () => {
+	it("ignores case and spaces around it", () => {
+		expect(hasText([{ text: "The Bridge " }], " the bridge")).toBe(true);
+		expect(hasText([{ text: "The bridges" }], "The bridge")).toBe(false);
+	});
+});

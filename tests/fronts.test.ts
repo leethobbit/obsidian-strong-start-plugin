@@ -4,6 +4,7 @@ import {
 	addFront,
 	blankFront,
 	frontFromWizardInput,
+	nextPortent,
 	parseFronts,
 	removeFront,
 	renameFront,
@@ -369,5 +370,24 @@ describe("frontFromWizardInput", () => {
 describe("blankFront", () => {
 	it("is a fully empty front", () => {
 		expect(blankFront()).toEqual<Front>({ name: "New front", goal: "", portents: [], doom: "", extra: [] });
+	});
+});
+
+describe("nextPortent", () => {
+	const next = (block: string) => nextPortent(parseFronts(`### Front\n${block}`)[0]);
+
+	it("is the first portent that hasn't come true, whatever the order they were ticked in", () => {
+		expect(next("- [ ] One\n- [x] Two\n- [ ] Three\n**Doom:** End")).toEqual({ text: "One", isDoom: false });
+		expect(next("- [x] One\n- [ ] Two")).toEqual({ text: "Two", isDoom: false });
+	});
+
+	it("is the doom once they all have", () => {
+		expect(next("- [x] One\n**Doom:** End")).toEqual({ text: "End", isDoom: true });
+	});
+
+	it("is nothing for a front without portents, or with nothing left", () => {
+		expect(next("A goal\n**Doom:** End")).toBeNull();
+		expect(next("- [x] One")).toBeNull();
+		expect(next("- [ ] \n**Doom:** End")).toBeNull();
 	});
 });

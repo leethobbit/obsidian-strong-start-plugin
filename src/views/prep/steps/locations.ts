@@ -13,7 +13,8 @@ export function renderLocationsStep(container: HTMLElement, ctx: StepContext): v
 		stepId: "locations",
 		fmKey: "locations",
 		placeholder: "Add a location…",
-		suggestions: () => ctx.plugin.store?.locationNotesOf(ctx.campaign.path).map((n) => n.name) ?? [],
+		suggestions: () => ctx.plugin.store?.locationNotesOf(ctx.campaign.path) ?? [],
+		offerFrom: ctx.prior,
 		createNote: async (name) => {
 			const file = await tryFileOp(
 				() => createLocationNote(ctx.app, ctx.campaign, name),
