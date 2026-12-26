@@ -9,3 +9,9 @@ import { Platform, type App } from "obsidian";
 export function isPhone(_app: App): boolean {
 	return Platform.isPhone;
 }
+
+/** A phone or a tablet. A folding phone turns from one into the other while the
+ * app runs, so set up for both and let CSS (`body.is-phone`) show the right one. */
+export function isMobile(_app: App): boolean {
+	return Platform.isMobile;
+}

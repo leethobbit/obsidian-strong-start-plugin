@@ -1,5 +1,6 @@
 import { AbstractInputSuggest, setIcon, type App, type TFile } from "obsidian";
 import { noteLink, resolveLink } from "../../../lib/note-link";
+import { preserveFocus } from "../../../lib/focus-preserve";
 import { addLink, convertToWikilink, displayText, isWikilink, removeLink } from "../../../sessions/link-list";
 import type { StepContext } from "../step-context";
 import type { LinkStepKey } from "../../../sessions/steps";
@@ -107,22 +108,27 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 	}
 
 	function renderChips(): void {
+		preserveFocus(chipRow, drawChips);
+	}
+
+	function drawChips(): void {
 		chipRow.empty();
 		if (links.length === 0) {
 			chipRow.createSpan({ cls: "strong-start-empty-state", text: "None yet." });
 			return;
 		}
 
-		links.forEach((raw, index) => {
+		for (const raw of links) {
+			const name = displayText(raw);
 			const chip = chipRow.createDiv({
 				cls: "strong-start-chip",
-				attr: { "data-key": `${options.stepId}-chip-${index}` },
+				attr: { "data-key": `${options.stepId}-chip-${raw}` },
 			});
-			const label = chip.createSpan({ cls: "strong-start-chip-label", text: displayText(raw) });
 
 			if (isWikilink(raw)) {
-				label.addClass("is-linked");
-				ctx.registerDomEvent(label, "click", () => {
+				const label = chip.createEl("a", { cls: "strong-start-chip-label is-linked", text: name, attr: { href: "#" } });
+				ctx.registerDomEvent(label, "click", (evt) => {
+					evt.preventDefault();
 					const dest = resolveLink(ctx.app, raw, ctx.session.path);
 					if (dest) void ctx.openNote(dest.path);
 				});
@@ -133,27 +139,30 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 					if (dest) {
 						const editBtn = chip.createEl("button", {
 							cls: "strong-start-icon-button strong-start-chip-edit",
-							attr: { "aria-label": `Edit ${displayText(raw)}`, type: "button" },
+							attr: { "aria-label": `Edit ${name}`, type: "button" },
 						});
 						setIcon(editBtn, "pencil");
 						ctx.registerDomEvent(editBtn, "click", () => onEdit(dest.path));
 					}
 				}
-			} else if (options.createNote) {
-				const createBtn = chip.createEl("button", { text: "Create note", cls: "strong-start-chip-create" });
-				ctx.registerDomEvent(createBtn, "click", () => void handleCreate(raw));
+			} else {
+				chip.createSpan({ cls: "strong-start-chip-label", text: name });
+				if (options.createNote) {
+					const createBtn = chip.createEl("button", { text: "Create note", cls: "strong-start-chip-create" });
+					ctx.registerDomEvent(createBtn, "click", () => void handleCreate(raw));
+				}
 			}
 
 			const removeBtn = chip.createEl("button", {
 				cls: "strong-start-icon-button",
-				attr: { "aria-label": "Remove", type: "button" },
+				attr: { "aria-label": `Remove ${name}`, type: "button" },
 			});
 			setIcon(removeBtn, "x");
 			ctx.registerDomEvent(removeBtn, "click", () => {
 				commit((current) => removeLink(current, raw));
 				renderChips();
 			});
-		});
+		}
 	}
 
 	async function handleCreate(plainValue: string): Promise<void> {

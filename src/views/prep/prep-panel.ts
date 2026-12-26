@@ -1,5 +1,5 @@
 import { DropdownComponent, Menu, Notice, setIcon, type Component } from "obsidian";
-import { renderEmptyState, renderEmptyStateAction, RenderScopes } from "../panel-kit";
+import { renderEmptyState, renderEmptyStateAction, RenderScopes, showMenu } from "../panel-kit";
 import { STEPS, type StepDef } from "../../sessions/steps";
 import { selectSession } from "../../sessions/session-select";
 import { sameSession, toSessionFm, type SessionFm } from "../../sessions/session-schema";
@@ -14,9 +14,9 @@ import { SectionSaver } from "../../lib/section-saver";
 import { PendingWrites } from "../../lib/pending-writes";
 import { ActiveTime } from "../../lib/active-time";
 import { isSelfWrite } from "../../lib/self-write";
-import { DeferredRebuildQueue, preserveFocus } from "../../lib/focus-preserve";
+import { DeferredRebuildQueue, focusKey, focusRegion, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
-import { isPhone } from "../../lib/platform";
+import { isMobile, isPhone } from "../../lib/platform";
 import { renderHint } from "../../help/hint";
 import { renderCharactersStep } from "./steps/characters";
 import { renderStrongStartStep } from "./steps/strong-start";
@@ -310,16 +310,17 @@ export class PrepPanel {
 			return;
 		}
 
-		// Never hijack Ctrl/Cmd+digit while the GM is typing in a field —
-		// switching steps yanks the focused editor out mid-edit.
+		// Alt+1–8: go to a step. Never while the GM is typing in a field, where
+		// it would take the editor away mid-edit. Ctrl/Cmd+digit does it too, but
+		// only gets here if Obsidian's own "Go to tab" shortcuts are off.
 		if (evt.target instanceof HTMLInputElement || evt.target instanceof HTMLTextAreaElement) return;
-		if (!(evt.ctrlKey || evt.metaKey)) return;
-		const num = Number(evt.key);
-		if (!Number.isInteger(num) || num < 1 || num > STEPS.length) return;
+		if (evt.altKey === (evt.ctrlKey || evt.metaKey)) return;
+		// The key, not what it types: with Alt that is "¡" on a Mac.
+		const digit = /^(?:Digit|Numpad)(\d)$/.exec(evt.code)?.[1];
+		const step = STEPS.find((s) => String(s.number) === digit);
+		if (!step) return;
 		evt.preventDefault();
-		this.activeStepId = STEPS[num - 1].id;
-		this.renderMasterList();
-		this.renderWorkspace();
+		this.showStep(step.id);
 	}
 
 	/** True if `bodyText` belongs to the note at `path`. */
@@ -373,11 +374,12 @@ export class PrepPanel {
 		this.toolbarEl = shell.createDiv({ cls: "strong-start-prep-toolbar" });
 		const board = shell.createDiv({ cls: "strong-start-prep-board" });
 		this.boardEl = board;
-		this.masterListEl = board.createDiv({ cls: "strong-start-prep-master" });
+		this.masterListEl = board.createDiv({ cls: "strong-start-prep-master", attr: { "data-scroll": "prep-steps" } });
 		this.workspaceEl = board.createDiv({ cls: "strong-start-prep-workspace" });
 
 		this.renderToolbar();
 		this.renderMasterList();
+		this.scrollToActiveStep();
 		this.renderWorkspace();
 		this.updatePhoneLayout();
 	}
@@ -389,17 +391,28 @@ export class PrepPanel {
 	}
 
 	private openPhoneDetail(stepId: string): void {
-		this.activeStepId = stepId;
 		this.phoneDetailOpen = true;
-		this.renderMasterList();
-		this.renderWorkspace();
 		this.updatePhoneLayout();
+		this.showStep(stepId);
+		if (this.workspaceEl) focusRegion(this.workspaceEl);
 	}
 
 	private closePhoneDetail(): void {
 		this.phoneDetailOpen = false;
 		this.renderMasterList();
 		this.updatePhoneLayout();
+		if (this.masterListEl) focusKey(this.masterListEl, `step-open-${this.activeStepId}`);
+	}
+
+	private showStep(stepId: string): void {
+		const workspaceEl = this.workspaceEl;
+		const focusWasInside = workspaceEl?.contains(workspaceEl.doc.activeElement) === true;
+		this.activeStepId = stepId;
+		this.renderMasterList();
+		this.scrollToActiveStep();
+		this.renderWorkspace();
+		// Not on a button of the same name, as a redraw would: it is another step.
+		if (workspaceEl && focusWasInside) focusRegion(workspaceEl);
 	}
 
 	private disposeTransient(): void {
@@ -409,7 +422,6 @@ export class PrepPanel {
 	}
 
 	private async createAndSwitchSession(campaign: CampaignModel): Promise<void> {
-		// Either way the dropdown must stop showing "New session…".
 		await this.view.plugin.createSession(campaign);
 		this.render();
 	}
@@ -437,7 +449,10 @@ export class PrepPanel {
 
 	private renderToolbar(): void {
 		const toolbarEl = this.toolbarEl;
-		if (!toolbarEl) return;
+		if (toolbarEl) preserveFocus(toolbarEl, () => this.drawToolbar(toolbarEl));
+	}
+
+	private drawToolbar(toolbarEl: HTMLElement): void {
 		const scope = this.renderScopes.next("toolbar");
 		toolbarEl.empty();
 		const campaign = this.campaign;
@@ -446,16 +461,13 @@ export class PrepPanel {
 
 		const selectorEl = toolbarEl.createDiv({ cls: "strong-start-prep-session-selector" });
 		const dropdown = new DropdownComponent(selectorEl);
+		dropdown.selectEl.setAttribute("data-key", "prep-session");
+		dropdown.selectEl.setAttribute("aria-label", "Session");
 		for (const s of this.sessions) {
 			dropdown.addOption(s.path, `Session ${s.session}${s.status === "played" ? " — played" : ""}`);
 		}
-		dropdown.addOption("__new__", "New session…");
 		dropdown.setValue(session.path);
 		dropdown.onChange((value) => {
-			if (value === "__new__") {
-				void this.createAndSwitchSession(campaign);
-				return;
-			}
 			const target = this.sessions.find((s) => s.path === value);
 			if (!target) return;
 			this.setSession(target);
@@ -463,7 +475,15 @@ export class PrepPanel {
 			void this.doFullRebuildNow();
 		});
 
-		const openNoteBtn = toolbarEl.createEl("button", { text: "Open note" });
+		// Not in the dropdown: there an arrow key too many would create a note.
+		const newBtn = selectorEl.createEl("button", {
+			cls: "strong-start-icon-button",
+			attr: { "aria-label": "New session", type: "button" },
+		});
+		setIcon(newBtn, "plus");
+		scope.registerDomEvent(newBtn, "click", () => void this.createAndSwitchSession(campaign));
+
+		const openNoteBtn = toolbarEl.createEl("button", { cls: "strong-start-prep-open-note", text: "Open note" });
 		scope.registerDomEvent(openNoteBtn, "click", () => void this.openNote(session.path));
 
 		const runBtn = toolbarEl.createEl("button", { cls: "mod-cta", text: "Run" });
@@ -472,28 +492,37 @@ export class PrepPanel {
 			this.view.setMode("run");
 		});
 
-		this.prepTimerEl = toolbarEl.createSpan({ cls: "strong-start-prep-timer" });
+		// One item, so that a narrow toolbar never leaves the menu alone on a row.
+		const end = toolbarEl.createDiv({ cls: "strong-start-prep-toolbar-end" });
+		this.prepTimerEl = end.createSpan({ cls: "strong-start-prep-timer" });
 		this.updatePrepTimerText();
 
-		toolbarEl.createSpan({
+		end.createSpan({
 			cls: "strong-start-prep-progress",
 			text: `${session.stepsDone.length} of ${STEPS.length}`,
 		});
 
-		const overflowBtn = toolbarEl.createEl("button", {
+		const overflowBtn = end.createEl("button", {
 			cls: "strong-start-icon-button",
 			attr: { "aria-label": "More actions", type: "button" },
 		});
 		setIcon(overflowBtn, "ellipsis");
 		scope.registerDomEvent(overflowBtn, "click", (evt) => {
 			const menu = new Menu();
+			// The button for this is left out of a narrow toolbar.
+			menu.addItem((item) =>
+				item
+					.setTitle("Open session note")
+					.setIcon("file-text")
+					.onClick(() => void this.openNote(session.path))
+			);
 			menu.addItem((item) =>
 				item
 					.setTitle("Copy session sheet")
 					.setIcon("clipboard-copy")
 					.onClick(() => void this.copySessionSheet())
 			);
-			menu.showAtMouseEvent(evt);
+			showMenu(menu, evt);
 		});
 	}
 
@@ -519,6 +548,21 @@ export class PrepPanel {
 	private renderMasterList(): void {
 		const masterListEl = this.masterListEl;
 		if (!masterListEl) return;
+		preserveFocus(masterListEl, () => this.drawMasterList(masterListEl));
+	}
+
+	/** In a narrow pane the steps are a strip that scrolls sideways. */
+	private scrollToActiveStep(): void {
+		const masterListEl = this.masterListEl;
+		const active = masterListEl?.querySelector<HTMLElement>(".strong-start-step-row.is-active");
+		if (!masterListEl || !active) return;
+		const strip = masterListEl.getBoundingClientRect();
+		const step = active.getBoundingClientRect();
+		if (step.left < strip.left) masterListEl.scrollLeft -= strip.left - step.left;
+		else if (step.right > strip.right) masterListEl.scrollLeft += step.right - strip.right;
+	}
+
+	private drawMasterList(masterListEl: HTMLElement): void {
 		const scope = this.renderScopes.next("master");
 		masterListEl.empty();
 		const session = this.session;
@@ -539,7 +583,11 @@ export class PrepPanel {
 
 			const circle = row.createEl("button", {
 				cls: `strong-start-step-circle is-${state}`,
-				attr: { "aria-label": isDone ? "Marked done — click to unmark" : "Mark step done", type: "button" },
+				attr: {
+					type: "button",
+					"aria-label": `${isDone ? "Unmark" : "Mark"} step ${step.number} done`,
+					"data-key": `step-done-${step.id}`,
+				},
 				text: state === "done" ? "✓" : state === "auto" ? "◐" : "○",
 			});
 			scope.registerDomEvent(circle, "click", (evt) => {
@@ -547,20 +595,20 @@ export class PrepPanel {
 				void this.toggleStepDone(step.id);
 			});
 
-			row.createSpan({ cls: "strong-start-step-number", text: String(step.number) });
-			row.createSpan({ cls: "strong-start-step-label", text: step.shortLabel });
+			// A click anywhere on the row counts; the button is for the keyboard.
+			const open = row.createEl("button", {
+				cls: "strong-start-step-open",
+				attr: { type: "button", "aria-current": String(step.id === this.activeStepId), "data-key": `step-open-${step.id}` },
+			});
+			open.createSpan({ cls: "strong-start-step-number", text: String(step.number) });
+			open.createSpan({ cls: "strong-start-step-label", text: step.shortLabel });
 
 			const summary = summaryFor(step, session, this.bodyText);
-			if (summary) row.createSpan({ cls: "strong-start-step-summary", text: summary });
+			if (summary) open.createSpan({ cls: "strong-start-step-summary", text: summary });
 
 			scope.registerDomEvent(row, "click", () => {
-				if (isPhone(this.view.app)) {
-					this.openPhoneDetail(step.id);
-					return;
-				}
-				this.activeStepId = step.id;
-				this.renderMasterList();
-				this.renderWorkspace();
+				if (isPhone(this.view.app)) this.openPhoneDetail(step.id);
+				else this.showStep(step.id);
 			});
 		}
 	}
@@ -613,9 +661,13 @@ export class PrepPanel {
 		const campaign = this.campaign;
 		if (!session || !campaign) return;
 
-		// Phone drill-down back header (docs/plan.md M12) — CSS hides it on
-		// desktop, where both panes are always visible.
-		if (isPhone(this.view.app)) {
+		const scroll = `prep-${session.path}-${this.activeStepId}`;
+		if (workspaceEl.getAttribute("data-scroll") !== scroll) workspaceEl.scrollTop = 0;
+		workspaceEl.setAttribute("data-scroll", scroll);
+
+		// Phone drill-down back header (docs/plan.md M12) — CSS hides it on a
+		// tablet, where both panes are always visible.
+		if (isMobile(this.view.app)) {
 			const step = STEPS.find((s) => s.id === this.activeStepId);
 			const header = workspaceEl.createDiv({ cls: "strong-start-phone-back-header" });
 			const backBtn = header.createEl("button", {

@@ -1,5 +1,6 @@
 import { Component, MarkdownRenderer, Notice, setIcon } from "obsidian";
 import { renderEmptyState, renderEmptyStateAction, renderCollapsibleSection, RenderScopes, SectionState } from "../panel-kit";
+import { announce } from "../../lib/announce";
 import { currentPath, findNote, isSameNote } from "../../lib/find-note";
 import { updateNoteSection } from "../../lib/note-sections";
 import { SectionSaver } from "../../lib/section-saver";
@@ -55,6 +56,7 @@ interface AddedText {
 }
 
 interface ActivePopover {
+	buttonEl: HTMLElement;
 	anchorEl: HTMLElement;
 	popoverEl: HTMLElement;
 }
@@ -171,6 +173,7 @@ export class RunPanel {
 			this.peekedSecretId = null;
 			this.renderSecrets();
 			scope.registerDomEvent(win.document, "click", (evt) => this.handleOutsideClick(evt));
+			scope.registerDomEvent(win.document, "focusin", (evt) => this.hidePeekedOutside(evt.composedPath()));
 			scope.registerDomEvent(win.document, "keydown", (evt) => {
 				if (evt.key === "Escape") this.handleEscape();
 			});
@@ -322,7 +325,8 @@ export class RunPanel {
 		(this.domScope ?? this.view).registerDomEvent(el, type, cb);
 	};
 
-	private fullRebuild(): void {
+	/** Resolves when the rendered Markdown is in as well. */
+	private async fullRebuild(): Promise<void> {
 		this.disposeDom();
 		this.domScope = this.renderScopes.next("shell");
 		this.containerEl.empty();
@@ -349,14 +353,14 @@ export class RunPanel {
 			"Secrets stay face-down while players can see your screen — tap one to peek, then mark it revealed."
 		);
 
-		const board = shell.createDiv({ cls: "strong-start-run-board" });
+		const board = shell.createDiv({ cls: "strong-start-run-board", attr: { "data-scroll": `run-${session.path}` } });
 		const mainCol = board.createDiv({ cls: "strong-start-run-main" });
 		const glanceCol = board.createDiv({ cls: "strong-start-run-glance" });
 
 		const strongStartSection = mainCol.createDiv({ cls: "strong-start-run-section strong-start-run-strong-start" });
 		strongStartSection.createDiv({ cls: "strong-start-run-section-label", text: "Strong start" });
 		const strongStartBody = strongStartSection.createDiv({ cls: "strong-start-run-strong-start-body" });
-		void this.renderStrongStart(strongStartBody, session);
+		const strongStart = this.renderStrongStart(strongStartBody, session);
 
 		// Scenes and Secrets are collapsible (run-screen redesign: they were
 		// the panel's biggest space hogs). The collapsible body is built once
@@ -366,10 +370,11 @@ export class RunPanel {
 		const state = this.sectionStateFor(session.path);
 		const sectionsRow = mainCol.createDiv({ cls: "strong-start-run-sections-row" });
 
+		let sceneDetails: Promise<unknown> = Promise.resolve();
 		const scenesSection = sectionsRow.createDiv({ cls: "strong-start-run-section" });
 		renderCollapsibleSection(scenesSection, this.view, state, "scenes", "Scenes", (body) => {
 			this.scenesListEl = body.createDiv({ cls: "strong-start-run-scene-list" });
-			this.renderScenes();
+			sceneDetails = this.drawScenes(this.scenesListEl);
 		});
 
 		const secretCount = session.secrets.filter((s) => !s.archived).length;
@@ -386,13 +391,14 @@ export class RunPanel {
 			}
 		);
 
-		this.glancePane.render(glanceCol, session, campaign, this.bodyText, this.sectionStateFor(session.path));
+		const glance = this.glancePane.render(glanceCol, session, campaign, this.bodyText, this.sectionStateFor(session.path));
 
 		mountBottomPane(shell.createDiv(), this.bottomPaneHost(), session.path, this.bodyText);
 
 		this.renderDnd5eDrawer(shell, campaign);
 
 		this.updateTimerText();
+		await Promise.all([strongStart, sceneDetails, glance]);
 	}
 
 	private disposeDom(): void {
@@ -427,14 +433,17 @@ export class RunPanel {
 		});
 
 		const clock = container.createDiv({ cls: "strong-start-run-timer" });
-		this.clockBtnEl = clock.createEl("button", { cls: "strong-start-run-icon-button", attr: { type: "button" } });
+		this.clockBtnEl = clock.createEl("button", {
+			cls: "strong-start-run-icon-button",
+			attr: { type: "button", "data-key": "run-clock" },
+		});
 		this.timerEl = clock.createSpan({ attr: { role: "timer" } });
 		this.reg(clock, "click", () => {
 			if (this.session) this.view.plugin.runClocks.toggle(this.clockPath(this.session));
 			this.updateTimerText();
 		});
 
-		const diceAnchor = container.createDiv({ cls: "strong-start-run-popover-anchor" });
+		const diceAnchor = container.createDiv({ cls: "strong-start-run-popover-anchor", attr: { "data-key": "run-dice" } });
 		const diceBtn = diceAnchor.createEl("button", {
 			cls: "strong-start-run-icon-button",
 			attr: { "aria-label": "Roll d20", type: "button" },
@@ -444,11 +453,11 @@ export class RunPanel {
 
 		const chevronBtn = diceAnchor.createEl("button", {
 			cls: "strong-start-run-icon-button strong-start-run-chevron",
-			attr: { "aria-label": "More roll options", type: "button" },
+			attr: { "aria-label": "More roll options", "aria-expanded": "false", type: "button" },
 		});
 		setIcon(chevronBtn, "chevron-down");
 		this.reg(chevronBtn, "click", () =>
-			this.togglePopover(diceAnchor, (el) => this.buildDicePopover(el))
+			this.togglePopover(chevronBtn, diceAnchor, (el) => this.buildDicePopover(el))
 		);
 
 		const safetyBtn = container.createEl("button", {
@@ -462,13 +471,15 @@ export class RunPanel {
 		if (featureEnabled(this.view.plugin.settings, "dnd5e")) {
 			const dnd5eBtn = container.createEl("button", {
 				cls: "strong-start-run-icon-button",
-				attr: { "aria-label": "5e reference", type: "button" },
+				attr: { "aria-label": "5e reference", "aria-expanded": String(this.dnd5eOpen), type: "button" },
 			});
 			setIcon(dnd5eBtn, "swords");
 			this.dnd5eButtonEl = dnd5eBtn;
 			this.reg(dnd5eBtn, "click", (evt) => {
 				evt.stopPropagation();
 				this.setDnd5eOpen(!this.dnd5eOpen);
+				// By keyboard the drawer would be the last thing Tab gets to.
+				if (this.dnd5eOpen && evt.detail === 0) this.dnd5eDrawerEl?.querySelector("button")?.focus();
 			});
 		} else {
 			this.dnd5eButtonEl = null;
@@ -489,14 +500,14 @@ export class RunPanel {
 			if (this.session) this.openEndSessionModal(this.session);
 		});
 
-		const overflowAnchor = end.createDiv({ cls: "strong-start-run-popover-anchor" });
+		const overflowAnchor = end.createDiv({ cls: "strong-start-run-popover-anchor", attr: { "data-key": "run-more" } });
 		const overflowBtn = overflowAnchor.createEl("button", {
 			cls: "strong-start-run-icon-button",
-			attr: { "aria-label": "More options", type: "button" },
+			attr: { "aria-label": "More options", "aria-expanded": "false", type: "button" },
 		});
 		setIcon(overflowBtn, "ellipsis");
 		this.reg(overflowBtn, "click", () =>
-			this.togglePopover(overflowAnchor, (el) => this.buildOverflowPopover(el))
+			this.togglePopover(overflowBtn, overflowAnchor, (el) => this.buildOverflowPopover(el))
 		);
 	}
 
@@ -531,21 +542,25 @@ export class RunPanel {
 
 	// ---- Popovers (d20 options, overflow menu) --------------------------------
 
-	private togglePopover(anchorEl: HTMLElement, build: (el: HTMLElement) => void): void {
-		if (this.activePopover?.anchorEl === anchorEl) {
+	private togglePopover(buttonEl: HTMLElement, anchorEl: HTMLElement, build: (el: HTMLElement) => void): void {
+		if (this.activePopover?.buttonEl === buttonEl) {
 			this.closePopover();
 			return;
 		}
 		this.closePopover();
 		const popoverEl = anchorEl.createDiv({ cls: "strong-start-run-popover" });
 		build(popoverEl);
-		this.activePopover = { anchorEl, popoverEl };
+		this.activePopover = { buttonEl, anchorEl, popoverEl };
+		buttonEl.setAttribute("aria-expanded", "true");
 	}
 
 	private closePopover(): void {
 		if (!this.activePopover) return;
-		this.activePopover.popoverEl.remove();
+		const { buttonEl, popoverEl } = this.activePopover;
 		this.activePopover = null;
+		if (popoverEl.contains(popoverEl.doc.activeElement)) buttonEl.focus();
+		popoverEl.remove();
+		buttonEl.setAttribute("aria-expanded", "false");
 	}
 
 	private handleOutsideClick(evt: MouseEvent): void {
@@ -555,11 +570,16 @@ export class RunPanel {
 		const path = evt.composedPath();
 		const isIn = (el: HTMLElement | null | undefined): boolean => el != null && path.includes(el);
 		if (this.activePopover && !isIn(this.activePopover.anchorEl)) this.closePopover();
-		if (!isIn(this.secretsListEl)) this.hidePeeked();
+		this.hidePeekedOutside(path);
 		// The drawer is there to be used next to the board, so ticking a scene
 		// or opening an NPC, which redraw what was clicked, leaves it open.
 		const redrawn = !(evt.target as Node).isConnected;
 		if (this.dnd5eOpen && !redrawn && !isIn(this.dnd5eDrawerEl) && !isIn(this.dnd5eButtonEl)) this.setDnd5eOpen(false);
+	}
+
+	/** The GM is busy somewhere else now, with the mouse or the keyboard. */
+	private hidePeekedOutside(path: readonly EventTarget[]): void {
+		if (!this.secretsListEl || !path.includes(this.secretsListEl)) this.hidePeeked();
 	}
 
 	/** Closes what is open on top of the board, or turns a peeked secret back. */
@@ -648,11 +668,19 @@ export class RunPanel {
 		const kept = keepHigh ? Math.max(a.total, b.total) : Math.min(a.total, b.total);
 		// The kept die is still a natural d20 — it earns the same garnish
 		// (docs/plan.md: gold ring / wry shake "on the d20 toast only").
-		this.showDiceToast(`${a.total} / ${b.total} → ${kept}`, { nat20: kept === 20, nat1: kept === 1 });
+		this.showDiceToast(`${a.total} / ${b.total} → ${kept}`, {
+			nat20: kept === 20,
+			nat1: kept === 1,
+			spoken: `Rolled ${kept}, out of ${a.total} and ${b.total}`,
+		});
 	}
 
-	private showDiceToast(display: string, options?: { nat20?: boolean; nat1?: boolean; detail?: string }): void {
+	private showDiceToast(
+		display: string,
+		options?: { nat20?: boolean; nat1?: boolean; detail?: string; spoken?: string }
+	): void {
 		if (!this.shellEl) return;
+		announce(this.shellEl, options?.spoken ?? `Rolled ${display}`);
 		const toast = this.shellEl.createDiv({ cls: "strong-start-run-dice-toast" });
 		if (options?.nat20) toast.addClass("is-nat20");
 		if (options?.nat1) toast.addClass("is-nat1");
@@ -699,7 +727,12 @@ export class RunPanel {
 
 	private renderScenes(): void {
 		const container = this.scenesListEl;
-		if (!container) return;
+		if (container) preserveFocus(container, () => this.drawScenes(container));
+	}
+
+	/** Resolves when the details of the open scenes are in as well. */
+	private async drawScenes(container: HTMLElement): Promise<void> {
+		const details: Array<Promise<void>> = [];
 		const scope = this.renderScopes.next("scenes");
 		for (const component of this.sceneMdBucket) this.view.removeChild(component);
 		this.sceneMdBucket.length = 0;
@@ -722,6 +755,8 @@ export class RunPanel {
 		const ordered = [...indexed.filter((e) => !e.row.done), ...indexed.filter((e) => e.row.done)];
 
 		for (const { row, index } of ordered) {
+			const { text, nth } = taskRef(this.sceneRows, index);
+			const key = `run-scene-${nth}-${text}`;
 			// A row wrapper, not one big <button> — the detail chevron is its
 			// own button, and nesting buttons is invalid HTML that breaks tap
 			// handling on mobile.
@@ -729,6 +764,7 @@ export class RunPanel {
 			// invalidation) — the chevron's presence is known right here.
 			const wrap = container.createDiv({
 				cls: `strong-start-run-scene-row${row.done ? " is-done" : ""}${row.detail ? " has-detail" : ""}`,
+				attr: { "data-key": key },
 			});
 			const toggle = wrap.createEl("button", {
 				cls: "strong-start-run-scene-toggle",
@@ -751,6 +787,7 @@ export class RunPanel {
 					type: "button",
 					"aria-label": expanded ? "Hide scene detail" : "Show scene detail",
 					"aria-expanded": expanded ? "true" : "false",
+					"data-key": `${key}-detail`,
 				},
 			});
 			setIcon(expandBtn, expanded ? "chevron-down" : "chevron-right");
@@ -763,9 +800,10 @@ export class RunPanel {
 				const detailEl = container.createDiv({ cls: "strong-start-run-scene-detail" });
 				const component = this.view.addChild(new Component());
 				this.sceneMdBucket.push(component);
-				void MarkdownRenderer.render(this.view.app, detail, detailEl, this.session?.path ?? "", component);
+				details.push(MarkdownRenderer.render(this.view.app, detail, detailEl, this.session?.path ?? "", component));
 			}
 		}
+		await Promise.all(details);
 	}
 
 	/** Take the scenes from the cached note. Returns false if they are the ones
@@ -818,20 +856,24 @@ export class RunPanel {
 
 	private renderSecrets(): void {
 		const container = this.secretsListEl;
-		if (!container || !this.session) return;
+		const session = this.session;
+		if (container && session) preserveFocus(container, () => this.drawSecrets(container, session));
+	}
+
+	private drawSecrets(container: HTMLElement, session: SessionModel): void {
 		const scope = this.renderScopes.next("secrets");
 		container.empty();
 
-		const secrets = this.session.secrets.filter((s) => !s.archived);
+		const secrets = session.secrets.filter((s) => !s.archived);
 		if (secrets.length === 0) {
 			renderEmptyState(container, "No secrets yet — add some in prep step 4.");
 			return;
 		}
-		for (const secret of secrets) this.renderSecretCard(scope, container, secret);
+		secrets.forEach((secret, index) => this.renderSecretCard(scope, container, secret, index + 1));
 		this.flipSecretId = null;
 	}
 
-	private renderSecretCard(scope: Component, container: HTMLElement, secret: Secret): void {
+	private renderSecretCard(scope: Component, container: HTMLElement, secret: Secret, number: number): void {
 		const revealed = secret.revealed === true;
 		const peeked = this.peekedSecretId === secret.id;
 
@@ -842,15 +884,23 @@ export class RunPanel {
 			attr: { "data-key": `run-secret-${secret.id}` },
 		});
 
-		const icon = card.createSpan({ cls: "strong-start-run-secret-icon" });
+		// A tap anywhere on the card counts; the button in it is for the keyboard.
+		const face = revealed
+			? card
+			: card.createEl("button", {
+					cls: "strong-start-run-secret-toggle",
+					attr: { type: "button", "aria-expanded": String(peeked), "data-key": `run-secret-toggle-${secret.id}` },
+				});
+		const icon = face.createSpan({ cls: "strong-start-run-secret-icon" });
 		setIcon(icon, revealed ? "unlock" : "lock");
 
 		if (revealed || peeked) {
-			card.createDiv({ cls: "strong-start-run-secret-text", text: secret.text });
+			face.createDiv({ cls: "strong-start-run-secret-text", text: secret.text });
 		} else {
 			// One bar, one line — hidden secrets are a compact masked row now
 			// (run-screen redesign), not a three-bar card.
-			const mask = card.createDiv({ cls: "strong-start-run-secret-mask" });
+			face.setAttribute("aria-label", `Peek at secret ${number}`);
+			const mask = face.createDiv({ cls: "strong-start-run-secret-mask" });
 			mask.createSpan({ cls: "strong-start-run-secret-mask-bar" });
 		}
 
@@ -1027,7 +1077,7 @@ export class RunPanel {
 			return;
 		}
 
-		const drawer = shell.createDiv({ cls: "strong-start-run-dnd5e-drawer" });
+		const drawer = shell.createDiv({ cls: "strong-start-run-dnd5e-drawer", attr: { "data-scroll": "run-5e" } });
 		this.dnd5eDrawerEl = drawer;
 		drawer.toggleClass("is-open", this.dnd5eOpen);
 		drawer.setAttribute("aria-hidden", this.dnd5eOpen ? "false" : "true");
@@ -1083,9 +1133,12 @@ export class RunPanel {
 	}
 
 	private setDnd5eOpen(open: boolean): void {
+		const drawer = this.dnd5eDrawerEl;
 		this.dnd5eOpen = open;
-		this.dnd5eDrawerEl?.toggleClass("is-open", open);
-		this.dnd5eDrawerEl?.setAttribute("aria-hidden", open ? "false" : "true");
+		if (!open && drawer?.contains(drawer.doc.activeElement)) this.dnd5eButtonEl?.focus();
+		drawer?.toggleClass("is-open", open);
+		drawer?.setAttribute("aria-hidden", open ? "false" : "true");
+		this.dnd5eButtonEl?.setAttribute("aria-expanded", String(open));
 	}
 
 	// ---- Safety card ------------------------------------------------------

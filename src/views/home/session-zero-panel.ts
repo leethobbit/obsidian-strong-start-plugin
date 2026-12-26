@@ -232,7 +232,11 @@ export class SessionZeroPanel {
 				void MarkdownRenderer.render(this.view.app, pitch, pitchEl, campaign.path, component);
 			}
 
-			const link = body.createEl("a", { text: "Edit on the foundation tab →", attr: { href: "#" } });
+			const link = body.createEl("a", {
+				cls: "strong-start-session-zero-link",
+				text: "Edit on the foundation tab →",
+				attr: { href: "#" },
+			});
 			this.view.registerDomEvent(link, "click", (evt) => {
 				evt.preventDefault();
 				this.view.setMode("home", "foundation");
@@ -412,7 +416,8 @@ export class SessionZeroPanel {
 				attr: {
 					type: "button",
 					"aria-pressed": isDone ? "true" : "false",
-					"aria-label": isDone ? "Mark not done" : "Mark done",
+					"aria-label": item.label,
+					"data-key": `zero-item-${item.id}`,
 				},
 			});
 			setIcon(checkbox, isDone ? "check-circle" : "circle");
@@ -443,19 +448,19 @@ export class SessionZeroPanel {
 		if (items.length === 0) {
 			chipRow.createSpan({ cls: "strong-start-empty-state", text: "None yet." });
 		}
-		items.forEach((text, index) => {
+		for (const text of items) {
 			const chip = chipRow.createDiv({
 				cls: "strong-start-chip",
-				attr: { "data-key": `session-zero-${kind}-chip-${index}` },
+				attr: { "data-key": `session-zero-${kind}-chip-${text}` },
 			});
 			chip.createSpan({ cls: "strong-start-chip-label", text });
 			const removeBtn = chip.createEl("button", {
 				cls: "strong-start-icon-button",
-				attr: { "aria-label": "Remove", type: "button" },
+				attr: { "aria-label": `Remove ${text}`, type: "button" },
 			});
 			setIcon(removeBtn, "x");
 			this.view.registerDomEvent(removeBtn, "click", () => void this.commitZero(campaign, (fm) => removeZeroItem(fm, list, text)));
-		});
+		}
 
 		const inputKey = `session-zero-${kind}-add`;
 		const inputRow = container.createDiv({ cls: "strong-start-chip-input-row" });

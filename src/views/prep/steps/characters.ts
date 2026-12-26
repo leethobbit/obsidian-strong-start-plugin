@@ -32,7 +32,7 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
 	} else {
 		const list = container.createEl("ul", { cls: "strong-start-roster-list" });
 		for (const pc of pcs) {
-			const item = list.createEl("li", { cls: "strong-start-roster-row" });
+			const item = list.createEl("li", { cls: "strong-start-roster-row", attr: { "data-key": `roster-${pc.path}` } });
 			const label = pc.player ? `${pc.name} (${pc.player})` : pc.name;
 			const link = item.createEl("a", { cls: "strong-start-session-link", text: label, attr: { href: "#" } });
 			ctx.registerDomEvent(link, "click", (evt) => {

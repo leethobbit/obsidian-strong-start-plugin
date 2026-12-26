@@ -37,7 +37,7 @@ const WEEKLY_LOOP: readonly string[] = [
 ];
 
 const KEYBOARD_SHORTCUTS: ReadonlyArray<{ keys: string; text: string }> = [
-	{ keys: "Ctrl/Cmd+1–8", text: "Jump to a prep step." },
+	{ keys: "Alt+1–8", text: "Jump to a prep step." },
 	{ keys: "Alt+R", text: "Roll inspiration for the step you're working on — even mid-type." },
 	{ keys: "Enter", text: "Add a new row in scenes, rewards, and other list editors." },
 	{ keys: "Space", text: "Toggle the focused scene in run mode." },

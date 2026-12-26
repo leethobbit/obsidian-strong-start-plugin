@@ -2,8 +2,9 @@ import { Notice, setIcon } from "obsidian";
 import { openSecrets, type DerivedSecret, type SecretState } from "../../sessions/carryover";
 import { archiveSecret, restoreSecret, revealSecret, unrevealSecret } from "../../sessions/secrets-ops";
 import { patchSecretIn, type SecretChange } from "../../sessions/session-files";
+import { preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
-import { renderEmptyState, renderEmptyStateAction } from "../panel-kit";
+import { markChosen, renderEmptyState, renderEmptyStateAction } from "../panel-kit";
 import { renderHint } from "../../help/hint";
 import { RevealSecretModal } from "./reveal-secret-modal";
 import type { LazyCampaignView } from "../lazy-view";
@@ -26,8 +27,7 @@ const GROUP_ORDER: ReadonlyArray<{ state: SecretState; heading: string }> = [
 /**
  * The secrets ledger: the campaign-wide fold's UI home
  * (`sessions/carryover.ts` `openSecrets`). Read-mostly — a plain re-render on
- * every store notification is fine (AGENTS.md/plan.md); the only bit of state
- * worth preserving across that re-render is the text filter's current value.
+ * every store notification is fine (AGENTS.md/plan.md).
  */
 export class SecretsPanel {
 	private filterState: FilterState = "all";
@@ -39,6 +39,10 @@ export class SecretsPanel {
 	) {}
 
 	render(): void {
+		preserveFocus(this.containerEl, () => this.draw());
+	}
+
+	private draw(): void {
 		this.containerEl.empty();
 		const plugin = this.view.plugin;
 		const campaign = plugin.activeCampaign();
@@ -88,10 +92,11 @@ export class SecretsPanel {
 		const chipsEl = row.createDiv({ cls: "strong-start-secrets-chips" });
 		for (const chip of FILTER_CHIPS) {
 			const btn = chipsEl.createEl("button", {
-				cls: `strong-start-secrets-chip${this.filterState === chip.value ? " is-active" : ""}`,
+				cls: "strong-start-secrets-chip",
 				text: chip.label,
 				attr: { type: "button" },
 			});
+			markChosen(btn, this.filterState === chip.value, "aria-pressed");
 			this.view.registerDomEvent(btn, "click", () => {
 				this.filterState = chip.value;
 				this.render();
@@ -146,6 +151,7 @@ export class SecretsPanel {
 			cls: `strong-start-secrets-row${secret.state === "in-play" ? ` ${agedClass(secret)}` : ""}${
 				secret.state === "retired" ? " is-retired" : ""
 			}`,
+			attr: { "data-key": `ledger-${secret.id}` },
 		});
 
 		const main = row.createDiv({ cls: "strong-start-secrets-row-main" });

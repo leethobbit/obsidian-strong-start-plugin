@@ -1,4 +1,4 @@
-import { Component, setIcon } from "obsidian";
+import { Component, setIcon, type Menu } from "obsidian";
 
 /**
  * Per-render child `Component` scopes. Registering a re-rendered region's DOM
@@ -21,6 +21,26 @@ export class RenderScopes {
 		this.scopes.set(key, scope);
 		return scope;
 	}
+}
+
+/** Mark which of several buttons is the chosen one, for the eye and for a
+ * screen reader: `aria-current` for where you are, `aria-pressed` for what is
+ * switched on. */
+export function markChosen(el: HTMLElement, chosen: boolean, attr: "aria-current" | "aria-pressed" = "aria-current"): void {
+	el.toggleClass("is-active", chosen);
+	el.setAttribute(attr, String(chosen));
+}
+
+/** Open the menu of a button: at the mouse, or below the button when it was
+ * pressed with a key, since such a click says it was at 0, 0. */
+export function showMenu(menu: Menu, evt: MouseEvent): void {
+	const button = evt.currentTarget as HTMLElement;
+	if (evt.detail !== 0) {
+		menu.showAtMouseEvent(evt);
+		return;
+	}
+	const { left, bottom } = button.getBoundingClientRect();
+	menu.showAtPosition({ x: left, y: bottom }, button.doc);
 }
 
 /** A single muted line for a quiet empty state. */
@@ -153,7 +173,7 @@ export function renderCollapsibleSection(
 	const section = container.createDiv({ cls: "strong-start-collapsible" });
 	const header = section.createEl("button", {
 		cls: "strong-start-collapsible-header",
-		attr: { type: "button", "aria-expanded": collapsed ? "false" : "true" },
+		attr: { type: "button", "aria-expanded": collapsed ? "false" : "true", "data-key": `section-${key}` },
 	});
 	const chevron = header.createSpan({ cls: "strong-start-collapsible-chevron" });
 	setIcon(chevron, collapsed ? "chevron-right" : "chevron-down");

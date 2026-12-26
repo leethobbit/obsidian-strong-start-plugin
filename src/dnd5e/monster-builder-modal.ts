@@ -11,6 +11,7 @@
 
 import { TFile, Notice, type App } from "obsidian";
 import { findNote } from "../lib/find-note";
+import { preserveFocus } from "../lib/focus-preserve";
 import { FormModal } from "../lib/form-modal";
 import { dropdownField, textField } from "../lib/form-fields";
 import { tryFileOp } from "../lib/notify";
@@ -38,6 +39,7 @@ import {
 import { MONSTER_STATS_BY_CR } from "../content/monster-builder";
 import { createMonsterNote } from "./monster-files";
 import { renameEntityNote } from "../roster/entity-files";
+import { markChosen } from "../views/panel-kit";
 import type { CampaignModel } from "../campaigns/types";
 
 interface MonsterSnapshot {
@@ -350,9 +352,10 @@ class MonsterBuilderModal extends FormModal {
 		for (const ability of ABILITY_IDS) {
 			const active = this.build.abilities.includes(ability);
 			const chip = row.createEl("button", {
-				cls: active ? "strong-start-monster-chip is-active" : "strong-start-monster-chip",
+				cls: "strong-start-monster-chip",
 				text: ability.toUpperCase(),
 			});
+			markChosen(chip, active, "aria-pressed");
 			chip.addEventListener("click", () => {
 				this.build.abilities = active
 					? this.build.abilities.filter((candidate) => candidate !== ability)
@@ -447,8 +450,10 @@ class MonsterBuilderModal extends FormModal {
 	}
 
 	private rerender(): void {
-		this.contentEl.empty();
-		this.render();
+		preserveFocus(this.contentEl, () => {
+			this.contentEl.empty();
+			this.render();
+		});
 	}
 
 	private async openNoteAndClose(): Promise<void> {

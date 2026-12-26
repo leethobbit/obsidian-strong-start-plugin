@@ -9,6 +9,7 @@ import {
 	restoreSecret,
 } from "../../../sessions/secrets-ops";
 import { canHardDelete, openSecrets, syncCarried, type DerivedSecret } from "../../../sessions/carryover";
+import { preserveFocus } from "../../../lib/focus-preserve";
 import { rollTable } from "../../../tables/roll";
 import { renderInspireControl } from "../../roll-chip";
 import type { Secret } from "../../../sessions/types";
@@ -64,10 +65,13 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 	syncBtn.createSpan({ text: " Sync carried" });
 	ctx.registerDomEvent(syncBtn, "click", () => handleSync());
 
-	const carriedListEl = container.createDiv({ cls: "strong-start-secret-rows strong-start-secret-carried-strip" });
+	const carriedListEl = container.createDiv({
+		cls: "strong-start-secret-rows strong-start-secret-carried-strip",
+		attr: { "data-key": "secrets-carried" },
+	});
 
 	container.createEl("h4", { cls: "strong-start-secret-section-heading", text: "New this session" });
-	const listEl = container.createDiv({ cls: "strong-start-secret-rows" });
+	const listEl = container.createDiv({ cls: "strong-start-secret-rows", attr: { "data-key": "secrets-new" } });
 
 	const addRow = container.createDiv({ cls: "strong-start-secret-add-row" });
 	const addInput = addRow.createEl("input", {
@@ -99,14 +103,18 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 	const retiredToggleBtn = retiredToggleRow.createEl("button", {
 		cls: "strong-start-secret-retired-toggle",
 		text: "Show retired",
-		attr: { type: "button" },
+		attr: { type: "button", "aria-expanded": "false" },
 	});
 	ctx.registerDomEvent(retiredToggleBtn, "click", () => {
 		showRetired = !showRetired;
 		retiredToggleBtn.setText(showRetired ? "Hide retired" : "Show retired");
+		retiredToggleBtn.setAttribute("aria-expanded", String(showRetired));
 		renderRetired();
 	});
-	const retiredListEl = container.createDiv({ cls: "strong-start-secret-rows strong-start-secret-retired-list" });
+	const retiredListEl = container.createDiv({
+		cls: "strong-start-secret-rows strong-start-secret-retired-list",
+		attr: { "data-key": "secrets-retired" },
+	});
 
 	function isCarried(id: string): boolean {
 		const derived = derivedById.get(id);
@@ -249,9 +257,11 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 	}
 
 	function renderAll(): void {
-		renderCarried();
-		renderNew();
-		renderRetired();
+		preserveFocus(container, () => {
+			renderCarried();
+			renderNew();
+			renderRetired();
+		});
 		updateProgress();
 	}
 

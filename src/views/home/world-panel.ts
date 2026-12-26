@@ -148,13 +148,17 @@ export class WorldPanel {
 	}
 
 	private renderRow(list: HTMLElement, campaign: CampaignModel, kind: WorldKind, row: WorldRow, quest?: QuestNoteModel): void {
-		const rowEl = list.createDiv({ cls: "strong-start-world-row" });
+		const rowEl = list.createDiv({ cls: "strong-start-world-row", attr: { "data-key": `world-${row.path}` } });
 
 		// Quests get a one-tap done toggle where other kinds show nothing.
 		if (quest) {
 			const toggle = rowEl.createEl("button", {
 				cls: `strong-start-world-quest-toggle${quest.status === "done" ? " is-done" : ""}`,
-				attr: { type: "button", "aria-label": quest.status === "done" ? "Reopen quest" : "Mark quest done" },
+				attr: {
+					type: "button",
+					"aria-label": quest.status === "done" ? "Reopen quest" : "Mark quest done",
+					"data-key": `quest-${row.path}`,
+				},
 			});
 			setIcon(toggle, quest.status === "done" ? "check-circle" : "circle");
 			this.view.registerDomEvent(toggle, "click", (evt) => {

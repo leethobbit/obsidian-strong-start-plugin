@@ -408,7 +408,7 @@ export class FoundationPanel {
 			const row = portentsEl.createDiv({ cls: "strong-start-front-portent-row" });
 			const checkbox = row.createEl("button", {
 				cls: `strong-start-fronts-pip${portent.done ? " is-done" : ""}`,
-				attr: { type: "button", "aria-label": portent.done ? "Mark not happened" : "Mark happened" },
+				attr: { type: "button", "aria-label": "Happened", "aria-pressed": String(portent.done) },
 			});
 			const input = row.createEl("input", {
 				type: "text",

@@ -14,6 +14,7 @@
 
 import { Component, MarkdownRenderer, setIcon, TFile, type App } from "obsidian";
 import { renderCollapsibleSection, renderEmptyState, type SectionState } from "../panel-kit";
+import { focusKey, focusRegion, preserveFocus } from "../../lib/focus-preserve";
 import { parseBulletSection } from "../../sessions/bullet-list";
 import { removeSection, sectionContent } from "../../lib/sections";
 import { stripFrontmatter } from "../../lib/body-split";
@@ -29,7 +30,7 @@ import type { LazyCampaignView } from "../lazy-view";
 const EDITABLE_KINDS: ReadonlySet<string> = new Set<EntityKind>(["pc", "npc", "location", "quest"]);
 
 export class GlancePane {
-	private mode: { kind: "list" } | { kind: "detail"; path: string } = { kind: "list" };
+	private mode: { kind: "list" } | { kind: "detail"; path: string; from: string } = { kind: "list" };
 	/** Bumped per detail render; async body reads bail if superseded. */
 	private detailSeq = 0;
 	private containerEl: HTMLElement | null = null;
@@ -55,20 +56,21 @@ export class GlancePane {
 	}
 
 	/** Full (re)render into the run board's glance column. Mode survives —
-	 * an external-change rebuild re-reads whatever detail was open. */
+	 * an external-change rebuild re-reads whatever detail was open. Resolves
+	 * when the detail is drawn. */
 	render(
 		container: HTMLElement,
 		session: SessionModel,
 		campaign: CampaignModel,
 		sessionBody: string,
 		sectionState: SectionState
-	): void {
+	): Promise<void> {
 		this.containerEl = container;
 		this.session = session;
 		this.campaign = campaign;
 		this.sessionBody = sessionBody;
 		this.sectionState = sectionState;
-		this.rerender();
+		return this.draw(container);
 	}
 
 	private disposeMd(): void {
@@ -78,25 +80,37 @@ export class GlancePane {
 
 	private rerender(): void {
 		const container = this.containerEl;
-		if (!container) return;
+		if (container) preserveFocus(container, () => this.draw(container));
+	}
+
+	private async draw(container: HTMLElement): Promise<void> {
 		this.disposeMd();
 		container.empty();
 		container.toggleClass("is-detail", this.mode.kind === "detail");
-		if (this.mode.kind === "detail") void this.renderDetail(container, this.mode.path);
+		if (this.mode.kind === "detail") await this.renderDetail(container, this.mode.path);
 		else this.renderLists(container);
 	}
 
-	private openDetail(path: string): void {
-		this.mode = { kind: "detail", path };
-		this.rerender();
-		// In the single-column narrow layout the glance sits below the fold —
-		// bring the freshly opened detail into view.
-		this.containerEl?.scrollIntoView({ block: "nearest" });
+	/** `from` is the key of the link, for the way back. */
+	private openDetail(path: string, from: string): void {
+		const container = this.containerEl;
+		if (!container) return;
+		const focusWasInside = container.contains(container.doc.activeElement);
+		this.mode = { kind: "detail", path, from };
+		// Not `rerender`: this is another page, so it starts at its top, wherever
+		// the link was.
+		void this.draw(container);
+		if (focusWasInside) focusRegion(container);
+		container.querySelector(".strong-start-run-entity-header")?.scrollIntoView({ block: "nearest" });
 	}
 
 	private backToLists(): void {
+		const container = this.containerEl;
+		const from = this.mode.kind === "detail" ? this.mode.from : "";
+		const focusWasInside = container?.contains(container.doc.activeElement) === true;
 		this.mode = { kind: "list" };
 		this.rerender();
+		if (container && focusWasInside) focusKey(container, from);
 	}
 
 	// ---- Lists ------------------------------------------------------------
@@ -107,20 +121,20 @@ export class GlancePane {
 		if (!session || !state) return;
 
 		renderCollapsibleSection(container, this.view, state, "npcs", "NPCs", (body) =>
-			this.renderLinkList(body, session.npcs, session.path)
+			this.renderLinkList(body, "npcs", session.npcs, session.path)
 		);
 		renderCollapsibleSection(container, this.view, state, "locations", "Locations", (body) =>
-			this.renderLinkList(body, session.locations, session.path)
+			this.renderLinkList(body, "locations", session.locations, session.path)
 		);
 		renderCollapsibleSection(container, this.view, state, "monsters", "Monsters", (body) =>
-			this.renderLinkList(body, session.monsters, session.path)
+			this.renderLinkList(body, "monsters", session.monsters, session.path)
 		);
 		renderCollapsibleSection(container, this.view, state, "rewards", "Rewards", (body) =>
 			this.renderRewards(body, session.path)
 		);
 	}
 
-	private renderLinkList(body: HTMLElement, items: readonly string[], sourcePath: string): void {
+	private renderLinkList(body: HTMLElement, listKey: string, items: readonly string[], sourcePath: string): void {
 		if (items.length === 0) {
 			renderEmptyState(body, "None yet.");
 			return;
@@ -134,7 +148,7 @@ export class GlancePane {
 				const name = displayText(raw);
 				const dest = resolveLink(this.view.app, raw, sourcePath);
 				if (dest) {
-					this.renderGlanceLink(item, name, dest.path);
+					this.renderGlanceLink(item, name, dest.path, listKey);
 					const role = roleForFile(this.view.app, dest);
 					if (role) item.createSpan({ cls: "strong-start-run-glance-role", text: ` — ${role}` });
 				} else {
@@ -162,17 +176,22 @@ export class GlancePane {
 					token.kind === "link" && token.target
 						? resolveLink(this.view.app, token.target, sourcePath)
 						: null;
-				if (dest) this.renderGlanceLink(item, token.display, dest.path);
+				if (dest) this.renderGlanceLink(item, token.display, dest.path, "rewards");
 				else item.createSpan({ text: token.display });
 			}
 		}
 	}
 
-	private renderGlanceLink(item: HTMLElement, name: string, path: string): void {
-		const link = item.createEl("a", { cls: "strong-start-run-glance-link", text: name, attr: { href: "#" } });
+	private renderGlanceLink(item: HTMLElement, name: string, path: string, listKey: string): void {
+		const key = `glance-${listKey}-${path}`;
+		const link = item.createEl("a", {
+			cls: "strong-start-run-glance-link",
+			text: name,
+			attr: { href: "#", "data-key": key },
+		});
 		this.view.registerDomEvent(link, "click", (evt) => {
 			evt.preventDefault();
-			this.openDetail(path);
+			this.openDetail(path, key);
 		});
 	}
 

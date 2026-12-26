@@ -11,6 +11,11 @@ const DATA_KEY_ATTR = "data-key";
  * The value names what it adds to, so half-typed text comes back after a
  * redraw, but not in another session's field. */
 const DRAFT_ATTR = "data-draft";
+/** On something that scrolls. The value names what it shows, so a redraw keeps
+ * the position, but another session starts at the top. */
+const SCROLL_ATTR = "data-scroll";
+/** On a list that grows at the end: while its end is in view, it stays there. */
+const SCROLL_END_ATTR = "data-scroll-end";
 
 function isEditableElement(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
 	return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
@@ -25,25 +30,128 @@ export function isEditingWithin(el: HTMLElement): boolean {
 }
 
 interface CapturedFocus {
-	key: string;
-	selectionStart: number | null;
-	selectionEnd: number | null;
+	/** The control's own `data-key`. */
+	key: string | null;
+	/** The keys of what it is in, closest first. */
+	around: string[];
+	/** Without a key of its own: which one it is of the controls with its name
+	 * in the closest of those. */
+	name: string;
+	index: number;
+	count: number;
+	/** The caret, in a text field. */
+	selection: readonly [number, number] | null;
+	editable: boolean;
+	/** Not a control but a place, see `focusRegion`. */
+	region: boolean;
+	/** The focus ring shows: the GM is using the keyboard. */
+	ring: boolean;
+}
+
+function byKey(container: HTMLElement, key: string): HTMLElement | null {
+	return container.querySelector<HTMLElement>(`[${DATA_KEY_ATTR}="${CSS.escape(key)}"]`);
+}
+
+function nameOf(el: Element): string {
+	return `${el.tagName} ${el.getAttribute("aria-label") ?? el.textContent ?? ""}`;
+}
+
+function controlsNamed(scope: HTMLElement, name: string): HTMLElement[] {
+	return [...scope.querySelectorAll<HTMLElement>("button, a, select")].filter((el) => nameOf(el) === name);
 }
 
 function captureFocus(container: HTMLElement): CapturedFocus | null {
-	const active = container.ownerDocument.activeElement;
-	if (!isEditableElement(active) || !container.contains(active)) return null;
-	const key = active.getAttribute(DATA_KEY_ATTR);
-	if (!key) return null;
-	return { key, selectionStart: active.selectionStart, selectionEnd: active.selectionEnd };
+	const active = container.ownerDocument.activeElement as HTMLElement | null;
+	if (!active || active === container || !container.contains(active)) return null;
+
+	const around: string[] = [];
+	let closest: HTMLElement | null = null;
+	for (let el = active.parentElement; el && el !== container; el = el.parentElement) {
+		const key = el.getAttribute(DATA_KEY_ATTR);
+		if (!key) continue;
+		around.push(key);
+		closest ??= el;
+	}
+
+	const editable = isEditableElement(active);
+	const { selectionStart: start, selectionEnd: end } = editable ? active : { selectionStart: null, selectionEnd: null };
+	const name = nameOf(active);
+	const named = controlsNamed(closest ?? container, name);
+	return {
+		key: active.getAttribute(DATA_KEY_ATTR),
+		around,
+		name,
+		index: named.indexOf(active),
+		count: named.length,
+		selection: start !== null && end !== null ? [start, end] : null,
+		editable,
+		region: active.getAttribute("tabindex") === "-1",
+		ring: active.matches(":focus-visible"),
+	};
+}
+
+/** The same control in the new DOM. One without a key is only taken for the
+ * same if there are as many of its name as before: otherwise a row was added
+ * or removed, and the one in its place could be the next row's "Remove". */
+function findAgain(container: HTMLElement, captured: CapturedFocus): HTMLElement | null {
+	if (captured.key !== null) return byKey(container, captured.key);
+	if (captured.editable) return null;
+	const scope = captured.around.length > 0 ? byKey(container, captured.around[0]) : container;
+	const named = scope ? controlsNamed(scope, captured.name) : [];
+	return named.length === captured.count ? (named[captured.index] ?? null) : null;
 }
 
 function restoreFocus(container: HTMLElement, captured: CapturedFocus): void {
-	const match = container.querySelector(`[${DATA_KEY_ATTR}="${CSS.escape(captured.key)}"]`);
-	if (!isEditableElement(match)) return;
-	match.focus();
-	if (captured.selectionStart !== null && captured.selectionEnd !== null) {
-		match.setSelectionRange(captured.selectionStart, captured.selectionEnd);
+	const doc = container.ownerDocument;
+	// The redraw left the control alone, or has put the focus somewhere itself.
+	if (container.contains(doc.activeElement)) return;
+
+	// Don't scroll to a button clicked a while ago.
+	const options = { preventScroll: !captured.editable && !captured.ring };
+	const target = findAgain(container, captured);
+	if (target && captured.region) focusRegion(target);
+	else target?.focus(options);
+	if (captured.selection && isEditableElement(target)) target.setSelectionRange(...captured.selection);
+	if (captured.editable || (target !== null && doc.activeElement === target)) return;
+
+	// It is gone, or can't be used now.
+	const row = captured.around.map((key) => byKey(container, key)).find((el) => el !== null);
+	focusRegion(row ?? container);
+}
+
+/** Put the focus on something that isn't a control, for when the control that
+ * had it is gone: Tab goes on from there, not from the top of the window. */
+export function focusRegion(el: HTMLElement): void {
+	if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+	el.focus({ preventScroll: true });
+}
+
+/** Move the focus to the control with this `data-key`, if it is there. */
+export function focusKey(container: HTMLElement, key: string): void {
+	byKey(container, key)?.focus();
+}
+
+/** Everything in `container` that scrolls, and what it scrolls in itself. */
+function scrollers(container: HTMLElement): Map<string, Element> {
+	const found = [...container.querySelectorAll(`[${SCROLL_ATTR}]`)];
+	const outer = container.closest(`[${SCROLL_ATTR}]`);
+	if (outer) found.push(outer);
+	return new Map(found.map((el) => [el.getAttribute(SCROLL_ATTR) ?? "", el]));
+}
+
+function scrollTops(container: HTMLElement): Map<string, number> {
+	const kept = [...scrollers(container)].filter(([, el]) => !el.hasAttribute(SCROLL_END_ATTR) || !isAtEnd(el));
+	return new Map(kept.map(([name, el]) => [name, el.scrollTop]));
+}
+
+function isAtEnd(el: Element): boolean {
+	return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+}
+
+function restoreScroll(container: HTMLElement, tops: ReadonlyMap<string, number>): void {
+	for (const [name, el] of scrollers(container)) {
+		const top = tops.get(name);
+		if (top !== undefined && el.scrollTop !== top) el.scrollTop = top;
 	}
 }
 
@@ -73,19 +181,31 @@ export function handBack(field: HTMLInputElement, text: string): void {
 }
 
 /**
- * Run `rebuild()` against `container`, capturing the focused editor's
- * identity (its `data-key`) and caret/selection before the rebuild and
- * restoring both afterward if an element with the same `data-key` exists in
- * the fresh DOM. Every interactive editor element in the prep board carries a
- * stable `data-key` (step id + row id) so this can find it again. Half-typed
- * text in the add fields survives as well.
+ * Run `rebuild()` against `container` and keep what a redraw would lose: the
+ * focus, the caret, half-typed text in the add fields, and how far the parts
+ * with a `data-scroll` were scrolled. Text fields are found again by their
+ * `data-key` (step id + row id). So is a button whose label changes when it is
+ * pressed; any other button is found by its label.
+ *
+ * Return a promise from `rebuild` if part of it comes later (rendered
+ * Markdown): until then it can be too short to scroll as far as before.
  */
-export function preserveFocus(container: HTMLElement, rebuild: () => void): void {
+export function preserveFocus(container: HTMLElement, rebuild: () => unknown): void {
 	const captured = captureFocus(container);
 	const drafts = captureDrafts(container);
-	rebuild();
+	const scrolled = scrollTops(container);
+	const rest = rebuild();
 	restoreDrafts(container, drafts);
+	restoreScroll(container, scrolled);
 	if (captured) restoreFocus(container, captured);
+	if (!(rest instanceof Promise)) return;
+
+	const first = scrollTops(container);
+	void rest.then(() => {
+		// Not where the GM has scrolled in the meantime.
+		const now = scrollTops(container);
+		restoreScroll(container, new Map([...scrolled].filter(([name]) => now.get(name) === first.get(name))));
+	});
 }
 
 /**
@@ -110,7 +230,11 @@ export class DeferredRebuildQueue {
 	/** Wire the delegated `focusout` listener and the safety tick through the
 	 * view (`registerDomEvent`, `every`), which also cleans them up. */
 	bind(registerFocusOut: (el: HTMLElement, cb: (evt: FocusEvent) => void) => void, every: (ms: number, run: () => void) => void): void {
-		registerFocusOut(this.container, () => this.flushIfIdle());
+		// Not right away: the focus is still on its way, and a rebuild now would
+		// lose it, or put it somewhere else than where the GM is going.
+		registerFocusOut(this.container, () => {
+			this.container.win.setTimeout(() => this.flushIfIdle(), 0);
+		});
 		every(this.safetyMs, () => this.flushIfIdle());
 	}
 

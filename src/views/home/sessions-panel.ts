@@ -11,7 +11,7 @@ import { textField } from "../../lib/form-fields";
 import { tryFileOp } from "../../lib/notify";
 import { isIsoDate } from "../../lib/date";
 import { patchSession, renameSessionNote } from "../../sessions/session-files";
-import { renderEmptyState, renderEmptyStateAction } from "../panel-kit";
+import { renderEmptyState, renderEmptyStateAction, showMenu } from "../panel-kit";
 import type { SessionModel } from "../../sessions/types";
 import type { LazyCampaignView } from "../lazy-view";
 
@@ -47,9 +47,10 @@ export class SessionsPanel {
 	}
 
 	private renderRow(list: HTMLElement, session: SessionModel): void {
-		const row = list.createDiv({ cls: "strong-start-session-row" });
+		const row = list.createDiv({ cls: "strong-start-session-row", attr: { "data-key": `session-${session.path}` } });
 
-		const title = row.createDiv({ cls: "strong-start-session-row-title" });
+		// A click anywhere on the row counts; the button is for the keyboard.
+		const title = row.createEl("button", { cls: "strong-start-session-row-title", attr: { type: "button" } });
 		title.createSpan({ cls: "strong-start-session-row-number", text: `Session ${session.session}` });
 		// The filename is free text — show it only when the GM actually gave
 		// the session a title beyond the default "Session N".
@@ -79,7 +80,7 @@ export class SessionsPanel {
 		this.view.registerDomEvent(menuBtn, "click", (evt) => this.showRowMenu(evt, session));
 
 		this.view.registerDomEvent(row, "click", (evt) => {
-			if (evt.target instanceof Node && menuBtn.contains(evt.target)) return;
+			if (evt.composedPath().includes(menuBtn)) return;
 			this.jumpTo(session, "prep");
 		});
 	}
@@ -129,7 +130,7 @@ export class SessionsPanel {
 					if (file instanceof TFile) void this.view.app.workspace.getLeaf(true).openFile(file);
 				})
 		);
-		menu.showAtMouseEvent(evt);
+		showMenu(menu, evt);
 	}
 
 	/** Same shared-selection funnel Prep/Run use (`ui.lastSessionPath`) — both

@@ -10,9 +10,16 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 ### Added
 
 - Scene carry-over: mark scenes as played in Prep as well as in Run, and use "Bring over unplayed" in the Scenes step to add what the previous session didn't get to. With "Carry unplayed scenes" switched on in settings (it's off by default), every new session starts with those scenes. The whole feature can be switched off too. Thanks to [Kerdude](https://github.com/Kerdude) ([#2](https://github.com/leethobbit/obsidian-strong-start-plugin/pull/2)).
+- Everything in Strong Start can be used from the keyboard, including secrets in Run and the steps in Prep, and shows where the focus is.
+- Prep: Alt+1 to Alt+8 (Option on a Mac) jump to a step. Ctrl/Cmd+1 to 8, which Help listed before, are taken by Obsidian's own "Go to tab" unless you change those.
+- Screen readers hear the result of a roll, which step, tab or filter is chosen, and what a button belongs to ("Remove Tilly", not just "Remove").
 
 ### Changed
 
+- Narrow panes: the menu on the left shrinks to icons, and Tables shows either the list or the table you opened, with "All tables" to go back.
+- Run: scenes and secrets are stacked unless there is room for them side by side. In a small pane, the open log takes up less than half of it.
+- Prep: "New session…" has moved from the session list to a "+" button next to it. In the list, one press of an arrow key too many created a note.
+- Small grey text is easier to read, in dark and light themes.
 - Run: the session clock no longer starts when you open Run. It starts when you tap it, or when you first tick a scene, reveal a secret or log something. Tap it again to pause. It keeps going when Obsidian restarts, and from one hour on it reads `2h 52m`. "Reset clock" is in the "⋯" menu.
 - Ending a session now opens the list of sessions. The dashboard shows open secrets, and your players may still be looking.
 
@@ -26,6 +33,28 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Escape no longer switches from Strong Start to another open tab, which could be the session note with every secret in it.
 - Safety card: Escape closes it, long lists scroll, and it no longer tells players to tap an X that isn't there.
 - On phones, "End session" and the "⋯" menu in Run are no longer off the screen.
+
+**Working without losing your place**
+
+- Prep: when the note was changed elsewhere while you were typing, Enter no longer puts your next words into the scene or secret below, and Tab no longer loses the cursor.
+- The panel no longer jumps to the top, and the cursor stays where it was, when you tick, roll, reveal, add or move something, or when a note changes on another device.
+- Holding Enter a moment too long no longer presses a button several times, for example removing one row and then adding new ones.
+
+**Phones and tablets**
+
+- The tab bar at the bottom stays right above Obsidian's toolbar. It used to move further up each time that toolbar was hidden.
+- Prep: the "⋯" menu is no longer off the screen. "Open session note" is in it.
+- Tables: the credits no longer cover the list.
+- The page no longer scrolls sideways, and buttons are large enough to tap.
+- With the phone on its side, there is room for the content.
+- On tablets, tables of your own that replace a built-in one no longer show their name one letter per line.
+
+**Narrow panes**
+
+- Dice and the other pop-ups in Run are no longer cut off at the edge.
+- The result of a roll in Tables is on the screen, not below it.
+- Long names, filters and rows wrap instead of being cut off.
+- Run: an NPC or location you open starts at its top, not somewhere in the middle.
 
 **Notes edited by hand**
 

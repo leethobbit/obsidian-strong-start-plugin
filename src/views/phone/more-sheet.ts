@@ -6,6 +6,7 @@
 
 import { Menu } from "obsidian";
 import { destinationFor, PHONE_MORE_SHEET, type NavMode } from "../nav-model";
+import { showMenu } from "../panel-kit";
 
 export function openMoreSheet(
 	evt: MouseEvent,
@@ -25,5 +26,5 @@ export function openMoreSheet(
 				.onClick(() => go(dest.mode))
 		);
 	}
-	menu.showAtMouseEvent(evt);
+	showMenu(menu, evt);
 }

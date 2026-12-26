@@ -16,6 +16,7 @@ import { parseBulletSection } from "../../sessions/bullet-list";
 import { handBack } from "../../lib/focus-preserve";
 import { sectionContent } from "../../lib/sections";
 import { formatClockTime } from "../../lib/format-elapsed";
+import { markChosen } from "../panel-kit";
 import type { RegisterDomEvent } from "../roll-chip";
 
 export type BottomTab = "log" | "notes";
@@ -53,7 +54,10 @@ export function mountBottomPane(pane: HTMLElement, host: BottomPaneHost, session
 
 	// ---- Body: log history / notes textarea ----
 	const body = pane.createDiv({ cls: "strong-start-run-bottom-body" });
-	const history = body.createDiv({ cls: "strong-start-run-log-history" });
+	const history = body.createDiv({
+		cls: "strong-start-run-log-history",
+		attr: { "data-scroll": `run-log-${sessionPath}`, "data-scroll-end": "" },
+	});
 	let emptyRow: HTMLElement | null = null;
 	const appendHistoryRow = (text: string): HTMLElement => {
 		emptyRow?.remove();
@@ -80,7 +84,7 @@ export function mountBottomPane(pane: HTMLElement, host: BottomPaneHost, session
 
 	const notesArea = body.createEl("textarea", {
 		cls: "strong-start-run-notes-input",
-		attr: { rows: "6", placeholder: "Session notes…", "data-key": "run-notes" },
+		attr: { rows: "6", placeholder: "Session notes…", "data-key": "run-notes", "data-scroll": `run-notes-${sessionPath}` },
 	});
 	notesArea.value = sectionContent(bodyText, "Notes");
 
@@ -136,8 +140,8 @@ export function mountBottomPane(pane: HTMLElement, host: BottomPaneHost, session
 		pane.toggleClass("is-open", state.open);
 		pane.toggleClass("is-tab-log", state.tab === "log");
 		pane.toggleClass("is-tab-notes", state.tab === "notes");
-		logTabBtn.toggleClass("is-active", state.tab === "log");
-		notesTabBtn.toggleClass("is-active", state.tab === "notes");
+		markChosen(logTabBtn, state.tab === "log");
+		markChosen(notesTabBtn, state.tab === "notes");
 		// scrollHeight is 0 while the history is hidden — re-anchor whenever
 		// it becomes visible.
 		if (state.open && state.tab === "log") scrollToLatest();
@@ -150,13 +154,16 @@ export function mountBottomPane(pane: HTMLElement, host: BottomPaneHost, session
 		host.setPaneState({ tab: "notes" });
 		applyState();
 	});
+	// Each hides the button that was just pressed.
 	host.registerDomEvent(collapseBtn, "click", () => {
 		host.setPaneState({ open: false });
 		applyState();
+		expandBtn.focus();
 	});
 	host.registerDomEvent(expandBtn, "click", () => {
 		host.setPaneState({ open: true });
 		applyState();
+		collapseBtn.focus();
 	});
 	applyState();
 }

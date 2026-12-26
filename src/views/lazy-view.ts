@@ -1,10 +1,12 @@
 import { Component, DropdownComponent, ItemView, Menu, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
 import type LazyCampaignPlugin from "../../main";
 import { RenameCampaignModal, setCampaignStatus } from "../campaigns/campaign-actions";
+import type { CampaignModel } from "../campaigns/types";
 import { tryFileOp } from "../lib/notify";
 import { PointerHold } from "../lib/pointer-hold";
-import { isPhone } from "../lib/platform";
-import { RenderScopes } from "./panel-kit";
+import { isMobile } from "../lib/platform";
+import { focusRegion, preserveFocus } from "../lib/focus-preserve";
+import { markChosen, RenderScopes, showMenu } from "./panel-kit";
 import { RollTableSuggestModal } from "./tables/roll-table-modal";
 import { DESTINATIONS, type NavDestination, type NavGroup, type NavMode } from "./nav-model";
 import { PhoneShell } from "./phone/phone-shell";
@@ -49,12 +51,13 @@ export class LazyCampaignView extends ItemView {
 	private railEl!: HTMLElement;
 	private headerEl!: HTMLElement;
 	private bodyEl!: HTMLElement;
-	/** Phone bottom-bar chrome (docs/plan.md M12) — only mounted on phones;
-	 * null on desktop/tablet, where the icon rail stays. */
+	/** Phone bottom-bar chrome (docs/plan.md M12) — null on desktop. A tablet
+	 * has it too, unseen: a folding phone is a tablet when it's open. */
 	private phone: PhoneShell | null = null;
 	private readonly panels = new Map<NavMode, { el: HTMLElement; panel: Panel }>();
+	private readonly railButtons = new Map<NavMode, HTMLElement>();
 	private unsubscribe: (() => void) | null = null;
-	/** Per-render listener scopes for the header/rail chrome (panel-kit) —
+	/** Per-render listener scopes for the header chrome (panel-kit) —
 	 * without them every store notification's header rebuild pins the old
 	 * header tree on this view's cleanup list until the view closes. */
 	private readonly renderScopes = new RenderScopes(this);
@@ -96,17 +99,32 @@ export class LazyCampaignView extends ItemView {
 			});
 		});
 
+		// Pressing a button leaves the focus there, or on the field that takes its
+		// place, so holding Enter down would go on and on. In a text area it may.
+		this.registerDomEvent(
+			this.contentEl,
+			"keydown",
+			(evt) => {
+				if (!evt.repeat || evt.key !== "Enter" || (evt.target as Element).matches("textarea")) return;
+				evt.preventDefault();
+				evt.stopPropagation();
+			},
+			{ capture: true }
+		);
+
 		this.railEl = this.contentEl.createDiv({ cls: "strong-start-rail" });
 		const main = this.contentEl.createDiv({ cls: "strong-start-main" });
 		this.headerEl = main.createDiv({ cls: "strong-start-header" });
-		this.bodyEl = main.createDiv({ cls: "strong-start-body" });
+		this.bodyEl = main.createDiv({ cls: "strong-start-body", attr: { "data-scroll": "page" } });
+		this.contentEl.createDiv({ cls: "strong-start-announcer", attr: { role: "status" } });
 
+		this.buildRail();
 		this.buildPanels();
 
 		// Phone shell (docs/plan.md M12): bottom bar as a sibling AFTER the
 		// body (last child of main), so the body's per-render empty() can't
-		// tear it down. Desktop/tablet never mount it — the rail stays.
-		if (isPhone(this.app)) {
+		// tear it down.
+		if (isMobile(this.app)) {
 			const phone = new PhoneShell();
 			this.phone = phone;
 			phone.mount(main, {
@@ -124,11 +142,12 @@ export class LazyCampaignView extends ItemView {
 			const watcher = new KeyboardWatcher();
 			this.register(watcher.attach(this.contentEl, () => phone.alignAboveNavbar()));
 			this.registerEvent(this.app.workspace.on("layout-change", () => phone.alignAboveNavbar()));
+			this.register(() => phone.destroy());
 		}
 
 		const rememberedMode = this.isNavMode(this.plugin.ui.lastMode) ? this.plugin.ui.lastMode : "home";
 		this.mode = rememberedMode;
-		this.renderRail();
+		this.markRail();
 		this.renderHeader();
 		this.renderActivePanel();
 		this.phone?.setActive(this.mode);
@@ -164,14 +183,20 @@ export class LazyCampaignView extends ItemView {
 	}
 
 	setMode(mode: NavMode, subtab?: string): void {
+		const from = this.panels.get(this.mode)?.el;
+		const focusWasInside = from?.contains(from.doc.activeElement) === true;
+		if (mode !== this.mode) this.bodyEl.scrollTop = 0;
 		this.mode = mode;
 		this.plugin.ui.lastMode = mode;
 		void this.plugin.persist();
 		if (mode === "home" && this.homePanel && isHomeSubtab(subtab)) {
 			this.homePanel.setSubtab(subtab, { skipRender: true }); // renderActivePanel below renders it
 		}
-		this.renderRail();
+		this.markRail();
 		this.renderActivePanel();
+		// The button that led here is hidden now, or drawn again.
+		const to = this.panels.get(mode)?.el;
+		if (focusWasInside && to && !(to.isShown() && to.contains(to.doc.activeElement))) focusRegion(to);
 		this.phone?.setActive(mode);
 		this.phone?.alignAboveNavbar();
 	}
@@ -252,31 +277,33 @@ export class LazyCampaignView extends ItemView {
 		}
 	}
 
-	private renderRail(): void {
-		const scope = this.renderScopes.next("rail");
-		this.railEl.empty();
+	private buildRail(): void {
 		for (const group of RAIL_GROUP_ORDER) {
 			const groupEl = this.railEl.createDiv({ cls: "strong-start-rail-group" });
 			for (const dest of DESTINATIONS.filter((d) => d.group === group)) {
-				this.renderRailButton(scope, groupEl, dest);
+				this.buildRailButton(groupEl, dest);
 			}
 		}
 		const footerEl = this.railEl.createDiv({ cls: "strong-start-rail-footer" });
 		for (const dest of DESTINATIONS.filter((d) => d.group === "footer")) {
-			this.renderRailButton(scope, footerEl, dest);
+			this.buildRailButton(footerEl, dest);
 		}
 	}
 
-	private renderRailButton(scope: Component, container: HTMLElement, dest: NavDestination): void {
-		const isActive = this.mode === dest.mode;
+	private buildRailButton(container: HTMLElement, dest: NavDestination): void {
 		const button = container.createEl("button", {
-			cls: `strong-start-rail-button${isActive ? " is-active" : ""}`,
+			cls: "strong-start-rail-button",
 			attr: { "aria-label": dest.label, type: "button" },
 		});
 		const iconEl = button.createSpan({ cls: "strong-start-rail-icon" });
 		setIcon(iconEl, dest.icon);
 		button.createSpan({ cls: "strong-start-rail-label", text: dest.label });
-		scope.registerDomEvent(button, "click", () => this.setMode(dest.mode));
+		this.registerDomEvent(button, "click", () => this.setMode(dest.mode));
+		this.railButtons.set(dest.mode, button);
+	}
+
+	private markRail(): void {
+		for (const [mode, button] of this.railButtons) markChosen(button, mode === this.mode);
 	}
 
 	private renderHeader(): void {
@@ -290,12 +317,18 @@ export class LazyCampaignView extends ItemView {
 		const sig = `${campaigns.map((c) => `${c.path}|${c.name}|${c.status ?? ""}`).join(";")}@${active?.path ?? ""}`;
 		if (sig === this.lastHeaderSig) return;
 		this.lastHeaderSig = sig;
+		preserveFocus(this.headerEl, () => this.drawHeader(campaigns, active));
+	}
 
+	private drawHeader(campaigns: readonly CampaignModel[], active: CampaignModel | null): void {
+		const plugin = this.plugin;
 		const scope = this.renderScopes.next("header");
 		this.headerEl.empty();
 
 		const selectorEl = this.headerEl.createDiv({ cls: "strong-start-header-selector" });
 		const dropdown = new DropdownComponent(selectorEl);
+		dropdown.selectEl.setAttribute("data-key", "campaign");
+		dropdown.selectEl.setAttribute("aria-label", "Campaign");
 		for (const campaign of campaigns) {
 			dropdown.addOption(campaign.path, campaign.status === "archived" ? `${campaign.name} (archived)` : campaign.name);
 		}
@@ -363,7 +396,7 @@ export class LazyCampaignView extends ItemView {
 				.setIcon("plus")
 				.onClick(() => this.openCampaignCreation())
 		);
-		menu.showAtMouseEvent(evt);
+		showMenu(menu, evt);
 	}
 
 	private renderActivePanel(changedPaths?: ReadonlySet<string>): void {

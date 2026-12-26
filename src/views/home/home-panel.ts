@@ -5,6 +5,8 @@ import { FoundationPanel } from "./foundation-panel";
 import { SessionZeroPanel } from "./session-zero-panel";
 import { CampaignWizardPanel } from "./campaign-wizard";
 import { featureEnabled } from "../../features";
+import { preserveFocus } from "../../lib/focus-preserve";
+import { markChosen } from "../panel-kit";
 import type { LazyCampaignView } from "../lazy-view";
 
 export type HomeSubtab = "dashboard" | "sessions" | "world" | "foundation" | "session-zero";
@@ -67,6 +69,10 @@ export class HomePanel {
 
 	render(changedPaths?: ReadonlySet<string>): void {
 		this.ensureMounted();
+		preserveFocus(this.containerEl, () => this.draw(changedPaths));
+	}
+
+	private draw(changedPaths?: ReadonlySet<string>): void {
 
 		// The sub-tab button is hidden entirely when the feature is off
 		// (session-zero-panel.ts has its own defensive fallback besides) — bounce
@@ -157,10 +163,11 @@ export class HomePanel {
 		for (const tab of SUBTABS) {
 			if (tab.id === "session-zero" && !featureEnabled(settings, "session-zero")) continue;
 			const btn = this.subtabRowEl.createEl("button", {
-				cls: `strong-start-tables-subtab${this.subtab === tab.id && !this.wizardActive ? " is-active" : ""}`,
+				cls: "strong-start-tables-subtab",
 				text: tab.label,
-				attr: { type: "button" },
+				attr: { type: "button", "data-key": `home-${tab.id}` },
 			});
+			markChosen(btn, this.subtab === tab.id && !this.wizardActive);
 			this.view.registerDomEvent(btn, "click", () => this.setSubtab(tab.id));
 		}
 	}

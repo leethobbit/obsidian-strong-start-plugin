@@ -10,9 +10,11 @@ import {
 	saveNpcGeneratorNote,
 	saveQuestGeneratorNote,
 } from "../../generators/insert";
+import { announce } from "../../lib/announce";
+import { preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
 import { renderHint } from "../../help/hint";
-import { renderEmptyState } from "../panel-kit";
+import { renderEmptyState, showMenu } from "../panel-kit";
 import type { TableRegistry } from "../../tables/registry";
 import type { CampaignModel } from "../../campaigns/types";
 import type { SessionModel } from "../../sessions/types";
@@ -64,13 +66,20 @@ export class GeneratorsPanel {
 	}
 
 	private rerender(): void {
-		if (!this.mountEl) return;
-		this.mountEl.empty();
-		this.render(this.mountEl);
+		const mountEl = this.mountEl;
+		if (!mountEl) return;
+		preserveFocus(mountEl, () => {
+			mountEl.empty();
+			this.render(mountEl);
+		});
+	}
+
+	private say(text: string): void {
+		if (this.mountEl) announce(this.mountEl, text);
 	}
 
 	private renderCard(grid: HTMLElement, registry: TableRegistry, generator: GeneratorDef): void {
-		const card = grid.createDiv({ cls: "strong-start-generator-card" });
+		const card = grid.createDiv({ cls: "strong-start-generator-card", attr: { "data-key": `generator-${generator.id}` } });
 		const header = card.createDiv({ cls: "strong-start-generator-card-header" });
 		const iconEl = header.createSpan({ cls: "strong-start-generator-card-icon" });
 		setIcon(iconEl, generator.icon);
@@ -78,8 +87,10 @@ export class GeneratorsPanel {
 
 		const generateBtn = header.createEl("button", { cls: "mod-cta", text: "Generate" });
 		this.view.registerDomEvent(generateBtn, "click", () => {
-			this.state.set(generator.id, { result: generator.run(registry, this.view.plugin.rng) });
+			const result = generator.run(registry, this.view.plugin.rng);
+			this.state.set(generator.id, { result });
 			this.rerender();
+			this.say([result.title, ...result.lines.map((line) => `${line.label}: ${line.text}`)].join(". "));
 		});
 
 		const resultEl = card.createDiv({ cls: "strong-start-generator-card-result" });
@@ -117,6 +128,7 @@ export class GeneratorsPanel {
 				if (!rolled) return;
 				result.lines[index] = { ...line, text: rolled.text };
 				this.rerender();
+				this.say(`${line.label}: ${rolled.text}`);
 			});
 		});
 
@@ -205,7 +217,7 @@ export class GeneratorsPanel {
 			});
 		}
 
-		menu.showAtMouseEvent(evt);
+		showMenu(menu, evt);
 	}
 
 	/** The session Prep currently has selected, falling back to the latest —

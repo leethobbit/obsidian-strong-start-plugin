@@ -6,10 +6,25 @@
 // in the view's normal render path.
 
 import { buildBottomBar, phoneTabForMode, type BottomBarHandlers } from "./phone-tabs";
+import { markChosen } from "../panel-kit";
 import type { NavMode } from "../nav-model";
+
+/** Leaves a little room above Obsidian's toolbar. */
+const NAVBAR_GAP = 4;
+
+/** How far the bar has to move up from the bottom of its column. Worked out
+ * from the column, never from the bar: a lift that depends on where the last
+ * one put the bar can grow with every call. */
+export function navbarLift(columnBottom: number, navbar: { top: number; height: number }): number {
+	if (navbar.height === 0) return 0; // hidden
+	const overlap = columnBottom - navbar.top;
+	return overlap > 0 ? Math.round(overlap + NAVBAR_GAP) : 0;
+}
 
 export class PhoneShell {
 	private bar: HTMLElement | null = null;
+	private navbar: HTMLElement | null = null;
+	private observer: ResizeObserver | null = null;
 
 	/** Build the bottom bar into `parent` (the host main, after the body). */
 	mount(parent: HTMLElement, handlers: BottomBarHandlers): void {
@@ -22,33 +37,48 @@ export class PhoneShell {
 		if (!this.bar) return;
 		const active = phoneTabForMode(mode);
 		this.bar.querySelectorAll<HTMLElement>(".strong-start-bottombar-tab").forEach((el) => {
-			el.toggleClass("is-active", el.dataset.tab === active);
+			markChosen(el, el.dataset.tab === active);
 		});
 	}
 
-	/**
-	 * Obsidian's own global mobile toolbar (`.mobile-navbar`) is fixed to the
-	 * bottom of the app and overlaps our bar. Lift ours to sit flush on top of
-	 * it. Measured at runtime — navbar height + safe-area inset vary by device,
-	 * and the user can hide the toolbar entirely — and adjusted by the exact
-	 * overlap. The formula is idempotent (converges and self-corrects on
-	 * re-call / resize); no navbar → the bar drops back to the natural bottom.
-	 */
+	/** Obsidian's own toolbar floats over the bottom of the app, so lift the
+	 * bar to sit right above it. */
 	alignAboveNavbar(): void {
 		const bar = this.bar;
-		if (!bar) return;
+		const column = bar?.parentElement;
+		if (!bar || !column) return;
+
 		const navbar = bar.ownerDocument.querySelector<HTMLElement>(".mobile-navbar");
-		if (!navbar) {
-			bar.setCssProps({ "--strong-start-navbar-lift": "0px" });
-			return;
+		if (navbar && navbar !== this.navbar) {
+			// It can come after us, and be switched to another style.
+			this.destroy();
+			this.navbar = navbar;
+			this.observer = new ResizeObserver(() => this.alignAboveNavbar());
+			this.observer.observe(navbar);
+			navbar.addEventListener("transitionend", this.onNavbarMoved);
 		}
-		// Drive the lift through a CSS variable (the bar's margin-bottom reads
-		// it) via setCssProps — per obsidianmd/no-static-styles-assignment.
-		// GAP leaves a small breathing space above Obsidian's toolbar.
-		const GAP = 4;
-		const current = parseFloat(getComputedStyle(bar).marginBottom) || 0;
-		const overlap = bar.getBoundingClientRect().bottom - navbar.getBoundingClientRect().top;
-		const next = Math.max(0, Math.round(current + overlap + GAP));
-		bar.setCssProps({ "--strong-start-navbar-lift": `${next}px` });
+
+		const lift = navbar ? navbarLift(column.getBoundingClientRect().bottom, layoutBox(navbar)) : 0;
+		column.setCssProps({ "--strong-start-navbar-lift": `${lift}px` });
 	}
+
+	/** It slides back up when the keyboard closes, after everything else that
+	 * would tell us. */
+	private readonly onNavbarMoved = (evt: TransitionEvent): void => {
+		if (evt.target === this.navbar) this.alignAboveNavbar();
+	};
+
+	/** Stop watching the toolbar. */
+	destroy(): void {
+		this.observer?.disconnect();
+		this.navbar?.removeEventListener("transitionend", this.onNavbarMoved);
+	}
+}
+
+/** Where the toolbar belongs. "Full screen" slides it out of view with a
+ * transform while a note is scrolled; it comes back with the next touch. */
+function layoutBox(navbar: HTMLElement): { top: number; height: number } {
+	const { top, height } = navbar.getBoundingClientRect();
+	const { transform } = getComputedStyle(navbar);
+	return { top: top - (transform === "none" ? 0 : new DOMMatrix(transform).m42), height };
 }

@@ -12,6 +12,7 @@ import { MONSTER_STATS_BY_CR } from "../content/monster-builder";
 import { BOSS_MINION_PAIRINGS, MONSTERS_BY_LOCATION } from "../content/monster-builder-pairings";
 import { TRAVEL_DEFAULT_DC, TRAVEL_EXTRA_RULES, TRAVEL_FRAMEWORK, TRAVEL_ROLES } from "../content/wilderness";
 import { STRESS_PROCEDURE } from "../content/stress";
+import { preserveFocus } from "../lib/focus-preserve";
 import { renderEmptyState, renderStepper, type DomEventOwner } from "../views/panel-kit";
 import type { PcModel } from "../roster/types";
 
@@ -145,9 +146,11 @@ export function renderBenchmarkCard(container: HTMLElement, options: BenchmarkCa
 	}
 
 	function rerender(): void {
-		renderSummary();
-		renderReadout();
-		renderManualRow();
+		preserveFocus(card, () => {
+			renderSummary();
+			renderReadout();
+			renderManualRow();
+		});
 	}
 
 	rerender();
@@ -224,12 +227,12 @@ export function renderMonsterStatsByCrTable(container: HTMLElement, owner: DomEv
 		const toggle = wrap.createEl("a", {
 			cls: "strong-start-dnd5e-table-toggle",
 			text: expanded ? "Fewer CRs" : "All CRs",
-			attr: { href: "#" },
+			attr: { href: "#", "data-key": "monster-stats-toggle" },
 		});
 		owner.registerDomEvent(toggle, "click", (evt) => {
 			evt.preventDefault();
 			expanded = !expanded;
-			renderTable();
+			preserveFocus(wrap, renderTable);
 		});
 	};
 

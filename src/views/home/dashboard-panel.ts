@@ -1,6 +1,7 @@
 import { Notice, setIcon } from "obsidian";
 import { STEPS } from "../../sessions/steps";
 import { openSecrets, type DerivedSecret } from "../../sessions/carryover";
+import { preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
 import { sectionContent } from "../../lib/sections";
 import { readCampaignBody } from "../../campaigns/campaign-files";
@@ -65,7 +66,9 @@ export class DashboardPanel {
 		this.renderNextSessionCard(container, campaign, latest);
 		this.renderSessionZeroNudge(container, campaign);
 		this.renderSecretsCard(container, sessions);
-		this.renderFrontsCard(container, campaign, () => this.render(container, onOpenWizard));
+		this.renderFrontsCard(container, campaign, () =>
+			preserveFocus(container, () => this.render(container, onOpenWizard))
+		);
 		this.renderRecentSessions(container, sessions);
 	}
 
@@ -153,7 +156,7 @@ export class DashboardPanel {
 			front.portents.forEach((portent) => {
 				const pip = pips.createEl("button", {
 					cls: `strong-start-fronts-pip${portent.done ? " is-done" : ""}`,
-					attr: { type: "button", "aria-label": portent.text, title: portent.text },
+					attr: { type: "button", "aria-label": portent.text, "aria-pressed": String(portent.done) },
 				});
 				this.view.registerDomEvent(pip, "click", () => this.toggleFront(campaign, { index, name: front.name }, portent.text, requestRerender));
 			});

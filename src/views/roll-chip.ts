@@ -1,4 +1,7 @@
 import { setIcon } from "obsidian";
+import { announce } from "../lib/announce";
+import { preserveFocus } from "../lib/focus-preserve";
+import { markChosen } from "./panel-kit";
 import type { RollResult, RollTable } from "../tables/types";
 
 /** Shared DOM-event registration shape — matches `StepContext.registerDomEvent`
@@ -34,10 +37,14 @@ export interface RollChipOptions {
  * (docs/plan.md "Uniform inspiration-roll pattern").
  */
 export function mountRollChip(options: RollChipOptions): void {
+	const { container } = options;
 	draw();
 
 	function draw(): void {
-		const { container } = options;
+		preserveFocus(container, drawChip);
+	}
+
+	function drawChip(): void {
 		container.empty();
 
 		const result = options.roll();
@@ -56,6 +63,7 @@ export function mountRollChip(options: RollChipOptions): void {
 		setIcon(tumble, "dices");
 
 		card.createDiv({ cls: "strong-start-roll-chip-text", text: result.text });
+		announce(container, result.text);
 		card.createDiv({ cls: "strong-start-roll-chip-source", text: `From ${options.sourceLabel}` });
 
 		const buttons = card.createDiv({ cls: "strong-start-roll-chip-buttons" });
@@ -71,7 +79,7 @@ export function mountRollChip(options: RollChipOptions): void {
 			attr: { "aria-label": "Dismiss", type: "button" },
 		});
 		setIcon(dismissBtn, "x");
-		options.registerDomEvent(dismissBtn, "click", () => container.empty());
+		options.registerDomEvent(dismissBtn, "click", () => preserveFocus(container, () => container.empty()));
 	}
 }
 
@@ -126,15 +134,15 @@ export function renderInspireControl(options: InspireControlOptions): void {
 		const pillRow = header.createDiv({ cls: "strong-start-inspire-pills" });
 		for (const id of tableIds) {
 			const pill = pillRow.createEl("button", {
-				cls: `strong-start-inspire-pill${id === selectedId ? " is-active" : ""}`,
+				cls: "strong-start-inspire-pill",
 				text: labelFor(id),
 				attr: { type: "button" },
 			});
+			markChosen(pill, id === selectedId, "aria-pressed");
 			options.registerDomEvent(pill, "click", () => {
 				pillRow.querySelectorAll<HTMLElement>(".strong-start-inspire-pill").forEach((el) => {
-					el.removeClass("is-active");
+					markChosen(el, el === pill, "aria-pressed");
 				});
-				pill.addClass("is-active");
 				showChipFor(id);
 			});
 		}

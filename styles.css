@@ -21,6 +21,8 @@
 .strong-start-rail-button,
 .strong-start-header-menu,
 .strong-start-step-circle,
+.strong-start-step-open,
+.strong-start-session-row-title,
 .strong-start-icon-button,
 .strong-start-secret-sync-button,
 .strong-start-secret-retired-toggle,
@@ -28,11 +30,13 @@
 .strong-start-secrets-chip,
 .strong-start-tables-row,
 .strong-start-tables-row-name,
+.strong-start-tables-back,
 .strong-start-tables-subtab,
 .strong-start-collapsible-header,
 .strong-start-run-icon-button,
 .strong-start-run-scene-toggle,
 .strong-start-run-scene-expand,
+.strong-start-run-secret-toggle,
 .strong-start-run-secret-hide,
 .strong-start-fronts-pip,
 .strong-start-session-zero-check,
@@ -52,6 +56,8 @@
 .strong-start-rail-button,
 .strong-start-collapsible-header,
 .strong-start-run-scene-toggle,
+.strong-start-run-secret-toggle,
+.strong-start-step-open,
 .strong-start-tables-row,
 .strong-start-tables-row-name {
 	justify-content: flex-start;
@@ -62,14 +68,29 @@
 }
 
 .strong-start-run-scene-toggle,
+.strong-start-run-secret-toggle,
+.strong-start-step-open,
+.strong-start-session-row-title,
 .strong-start-tables-row,
 .strong-start-tables-row-name {
 	--text-color: var(--text-normal);
 }
 
-.strong-start-tables-row-shadowed,
-.strong-start-hint-row-close {
-	--text-color: var(--text-faint);
+.strong-start-tables-row-shadowed {
+	--text-color: var(--text-muted);
+}
+
+/* The row or card around these is what lights up. */
+.strong-start-run-secret-toggle,
+.strong-start-step-open,
+.strong-start-session-row-title {
+	--interactive-hover: transparent;
+	padding: 0;
+	font-size: inherit;
+	font-weight: inherit;
+	border: none;
+	border-radius: var(--radius-m);
+	cursor: var(--cursor-link);
 }
 
 .strong-start-inspire-pill,
@@ -82,13 +103,40 @@
 	--interactive-hover: var(--text-faint);
 }
 
+/* ---- Focus ring ----------------------------------------------------------
+   Obsidian draws one on buttons and fields, but takes it away from links. A
+   keyed row gets the focus when the button in it is gone (focus-preserve.ts). */
+
+.strong-start-view a:focus-visible,
+.strong-start-view summary:focus-visible,
+.strong-start-view [data-key][tabindex="-1"]:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: 2px;
+	border-radius: var(--radius-s);
+}
+
+/* Read out by a screen reader, never seen (lib/announce.ts). */
+.strong-start-announcer {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
 /* ---- View shell -------------------------------------------------------- */
 
 .strong-start-view {
+	container: strong-start / inline-size;
 	display: flex;
 	flex-direction: row;
 	height: 100%;
 	color: var(--text-normal);
+}
+
+/* Everything that scrolls is inside. */
+.workspace-leaf-content .view-content.strong-start-view {
+	overflow: hidden;
 }
 
 .strong-start-main {
@@ -100,14 +148,14 @@
 }
 
 /* ---- Icon rail ----------------------------------------------------------
-   Phone bottom-bar collapse is a later milestone (M1 just ensures nothing
-   breaks at narrow widths — the rail stays a rail). */
+   Phones have the bottom bar instead. */
 
 .strong-start-rail {
 	display: flex;
 	flex-direction: column;
 	flex: 0 0 auto;
 	width: 11rem;
+	overflow-y: auto;
 	padding: var(--size-4-2);
 	background-color: var(--background-secondary);
 	border-right: 1px solid var(--background-modifier-border);
@@ -168,6 +216,18 @@
 	font-size: var(--font-ui-small);
 }
 
+/* Up to here the labels would leave a board less than the 700px it needs for
+   two columns. The buttons keep their name as a tooltip. */
+@container strong-start (max-width: 910px) {
+	.strong-start-rail {
+		width: auto;
+	}
+
+	.strong-start-rail-label {
+		display: none;
+	}
+}
+
 .strong-start-rail-button:hover {
 	color: var(--text-normal);
 	background-color: var(--background-modifier-hover);
@@ -194,12 +254,24 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
+/* The campaign name gives way, not the menu next to it. */
+.strong-start-header-selector {
+	min-width: 0;
+}
+
 .strong-start-header-selector select {
+	max-width: 100%;
 	font-weight: var(--font-medium);
+}
+
+/* On phones Obsidian measures each dropdown with a hidden copy next to it. */
+.strong-start-view select.is-measuring {
+	left: 0;
 }
 
 .strong-start-header-menu {
 	display: flex;
+	flex: 0 0 auto;
 	align-items: center;
 	justify-content: center;
 	padding: var(--size-4-1) var(--size-4-2);
@@ -220,6 +292,13 @@
 	flex: 1 1 auto;
 	overflow-y: auto;
 	padding: var(--size-4-4);
+}
+
+@container strong-start (max-width: 500px) {
+	.strong-start-header,
+	.strong-start-body {
+		padding-inline: var(--size-4-3);
+	}
 }
 
 .strong-start-panel {
@@ -243,6 +322,7 @@
 
 .strong-start-card-action {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
 }
 
@@ -351,12 +431,32 @@
 	display: flex;
 	align-items: center;
 	flex: 0 0 auto;
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
 }
 
+.strong-start-prep-session-selector {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	min-width: 0;
+}
+
+.strong-start-prep-session-selector select {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.strong-start-prep-toolbar-end {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	margin-inline-start: auto;
+}
+
 .strong-start-prep-progress {
-	margin-left: auto;
 	color: var(--text-muted);
+	white-space: nowrap;
 }
 
 /* container-type lives on the SHELL (the board's parent) — an @container rule
@@ -428,8 +528,15 @@
 	color: var(--text-accent);
 }
 
+.strong-start-step-open {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
 .strong-start-step-number {
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
@@ -475,6 +582,13 @@
 	}
 }
 
+/* It is in the menu as well. */
+@container (max-width: 480px) {
+	.strong-start-prep-open-note {
+		display: none;
+	}
+}
+
 .strong-start-hint {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -510,6 +624,22 @@
 
 .strong-start-list-row-input {
 	flex: 1 1 auto;
+	min-width: 0;
+}
+
+/* The text on its own line: next to its buttons there is no room for it. */
+@container strong-start (max-width: 500px) {
+	.strong-start-list-row {
+		flex-wrap: wrap;
+	}
+
+	.strong-start-list-row-input {
+		flex-basis: 60%;
+	}
+
+	.strong-start-list-row-controls {
+		margin-inline-start: auto;
+	}
 }
 
 /* Prep's played toggle (Scenes): a played row dims and strikes through, like
@@ -543,6 +673,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
+	flex: 0 0 auto;
 	width: var(--size-4-6);
 	height: var(--size-4-6);
 	padding: 0;
@@ -580,6 +711,8 @@
 .strong-start-secret-sync-button,
 .strong-start-secret-retired-toggle {
 	display: flex;
+	max-width: 100%;
+	white-space: normal;
 	align-items: center;
 	gap: var(--size-4-1);
 	color: var(--text-muted);
@@ -618,6 +751,7 @@
 .strong-start-secret-add-input,
 .strong-start-secret-retired-text {
 	flex: 1 1 auto;
+	min-width: 0;
 }
 
 .strong-start-secret-add-row {
@@ -632,7 +766,7 @@
 
 .strong-start-secret-origin-tag {
 	flex: 0 0 auto;
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
@@ -741,6 +875,7 @@
 
 .strong-start-inspire-pill {
 	padding: var(--size-4-1) var(--size-4-2);
+	white-space: normal;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	background-color: var(--background-secondary);
@@ -778,7 +913,7 @@
 }
 
 .strong-start-roll-chip-source {
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
@@ -796,12 +931,6 @@
 	flex-direction: column;
 	gap: var(--size-4-3);
 	height: 100%;
-}
-
-/* Same shell-owns-the-container rule as the prep board: an @container query
-   cannot restyle the container element itself. */
-.strong-start-tables-shell {
-	container-type: inline-size;
 }
 
 .strong-start-tables-board {
@@ -822,7 +951,7 @@
 
 .strong-start-tables-category {
 	margin: var(--size-4-3) 0 var(--size-4-1);
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	text-transform: uppercase;
 }
@@ -889,7 +1018,7 @@
 
 .strong-start-tables-footer {
 	flex: 0 0 auto;
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
@@ -898,10 +1027,11 @@
 .strong-start-tables-row-shadowed {
 	display: flex;
 	flex-wrap: wrap;
+	column-gap: var(--size-4-1);
 }
 
 .strong-start-tables-shadowed-label {
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	font-style: italic;
 }
@@ -943,6 +1073,7 @@
 
 .strong-start-tables-user-row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--size-4-1);
 	padding: var(--size-4-1) var(--size-4-2);
@@ -958,7 +1089,7 @@
 }
 
 .strong-start-tables-row-name {
-	flex: 1 1 auto;
+	flex: 1 1 8rem;
 	padding: 0;
 	border: none;
 	cursor: var(--cursor-link);
@@ -1006,20 +1137,43 @@
 	color: var(--text-normal);
 }
 
-/* Two-pane collapses to a single column in a narrow phone-emulation panel. */
-@container (max-width: 700px) {
-	.strong-start-tables-board {
-		flex-direction: column;
+.strong-start-tables-back {
+	display: none;
+	align-items: center;
+	gap: var(--size-4-1);
+	padding: var(--size-4-1) var(--size-4-2) var(--size-4-1) 0;
+	border: none;
+	cursor: var(--cursor-link);
+}
+
+/* No room for two panes: the list and the table take turns, each as long as
+   it is, and the page scrolls. */
+@container strong-start (max-width: 700px) {
+	.strong-start-tables-shell,
+	.strong-start-generators-shell {
+		height: auto;
 	}
 
 	.strong-start-tables-list {
 		width: 100%;
 		border-right: none;
-		border-bottom: 1px solid var(--background-modifier-border);
 	}
 
 	.strong-start-tables-detail {
+		display: none;
 		padding-left: 0;
+	}
+
+	.strong-start-tables-board.is-detail .strong-start-tables-list {
+		display: none;
+	}
+
+	.strong-start-tables-board.is-detail .strong-start-tables-detail {
+		display: block;
+	}
+
+	.strong-start-tables-back {
+		display: flex;
 	}
 }
 
@@ -1062,7 +1216,7 @@
 
 .strong-start-generators-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
 	gap: var(--size-4-3);
 }
 
@@ -1108,7 +1262,7 @@
 }
 
 .strong-start-generator-line-label {
-	flex: 0 0 auto;
+	flex: 0 1 auto;
 	color: var(--text-muted);
 }
 
@@ -1213,13 +1367,14 @@
 
 .strong-start-secrets-group-heading {
 	margin: 0 0 var(--size-4-1);
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	text-transform: uppercase;
 }
 
 .strong-start-secrets-row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: var(--size-4-3);
@@ -1248,6 +1403,7 @@
 }
 
 .strong-start-secrets-row-main {
+	flex: 1 1 14rem;
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-1);
@@ -1262,7 +1418,7 @@
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-2);
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
@@ -1357,7 +1513,10 @@
 }
 
 .strong-start-run-session-label {
+	min-width: 0;
+	overflow: hidden;
 	font-weight: var(--font-semibold);
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
@@ -1446,7 +1605,7 @@
 	min-height: 44px;
 }
 
-.strong-start-run-dice-die.is-selected {
+.strong-start-run-dice-die.is-active {
 	background-color: var(--interactive-accent);
 	color: var(--text-on-accent);
 }
@@ -1516,12 +1675,6 @@
 		flex-direction: column;
 	}
 
-	/* Side-by-side Scenes/Secrets columns don't fit a narrow pane. */
-	.strong-start-run-sections-row {
-		flex-direction: column;
-		align-items: stretch;
-	}
-
 	.strong-start-run-glance,
 	.strong-start-run-glance.is-detail {
 		width: 100%;
@@ -1530,7 +1683,23 @@
 	/* Narrow pane (not just phones): let the top bar wrap instead of clipping
 	   the End button behind a horizontal scrollbar. */
 	.strong-start-run-topbar {
+		position: relative;
 		flex-wrap: wrap;
+	}
+
+	/* The header above names the campaign. */
+	.strong-start-run-session-campaign {
+		display: none;
+	}
+
+	/* Popovers hang from the bar, at the edge of the pane. From their own button
+	   they would reach past the other edge. */
+	.strong-start-run-popover-anchor {
+		position: static;
+	}
+
+	.strong-start-run-popover {
+		max-width: 100%;
 	}
 }
 
@@ -1557,6 +1726,14 @@
 .strong-start-run-sections-row > .strong-start-run-section {
 	flex: 1 1 0;
 	min-width: 0;
+}
+
+/* Scenes and secrets side by side, next to the glance column, need the room. */
+@container (max-width: 850px) {
+	.strong-start-run-sections-row {
+		flex-direction: column;
+		align-items: stretch;
+	}
 }
 
 .strong-start-run-scene-list,
@@ -1719,7 +1896,18 @@
 	border-left: 2px solid var(--interactive-accent);
 }
 
+/* Fills the card, whose own click listener it shares. */
+.strong-start-run-secret-toggle {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: var(--size-4-2);
+	width: 100%;
+	min-height: 36px;
+}
+
 .strong-start-run-secret-icon {
+	flex: 0 0 auto;
 	display: flex;
 	color: var(--text-muted);
 }
@@ -1811,11 +1999,13 @@
 	overflow-wrap: anywhere;
 }
 
+/* Never more than the board above it, however low the pane is. */
 .strong-start-run-bottom {
 	display: flex;
 	flex: 0 0 auto;
 	flex-direction: column;
 	gap: var(--size-4-1);
+	max-height: 45%;
 	padding-top: var(--size-4-2);
 	border-top: 1px solid var(--background-modifier-border);
 }
@@ -1839,14 +2029,15 @@
 }
 
 .strong-start-run-bottom.is-open .strong-start-run-bottom-body {
-	display: block;
+	display: flex;
+	flex-direction: column;
 }
 
 .strong-start-run-log-history {
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-2-2);
-	max-height: 35cqh;
+	min-height: 0;
 	overflow-y: auto;
 	padding-right: var(--size-4-1);
 }
@@ -1868,8 +2059,7 @@
 .strong-start-run-notes-input {
 	display: none;
 	width: 100%;
-	max-height: 35cqh;
-	min-height: 8em;
+	min-height: 4em;
 	resize: vertical;
 	font-size: inherit;
 }
@@ -2219,6 +2409,7 @@
 
 .strong-start-wizard-nav {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	flex: 0 0 auto;
@@ -2229,6 +2420,7 @@
 
 .strong-start-wizard-nav-right {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
 }
 
@@ -2466,7 +2658,7 @@
 	z-index: 15;
 	display: flex;
 	flex-direction: column;
-	width: min(24em, 90%);
+	width: min(24em, 100%);
 	padding: var(--size-4-4);
 	overflow-y: auto;
 	background-color: var(--background-primary);
@@ -2543,7 +2735,7 @@
 	padding: 0;
 	width: var(--size-4-6);
 	height: var(--size-4-6);
-	color: var(--text-faint);
+	color: var(--text-muted);
 	background: transparent;
 	border: none;
 	box-shadow: none;
@@ -2595,7 +2787,7 @@
 }
 
 .strong-start-welcome-attribution {
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
@@ -2630,6 +2822,12 @@
 	gap: var(--size-4-2);
 }
 
+@container strong-start (max-width: 500px) {
+	.strong-start-help-step-row {
+		flex-wrap: wrap;
+	}
+}
+
 .strong-start-help-step-label {
 	flex: 0 0 auto;
 	width: 12rem;
@@ -2658,6 +2856,7 @@
 
 .strong-start-help-links-row {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--size-4-3);
 	margin-top: var(--size-4-2);
 }
@@ -2671,8 +2870,9 @@
 
 .strong-start-session-row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--size-4-3);
+	gap: var(--size-4-1) var(--size-4-3);
 	min-height: 44px;
 	padding: var(--size-4-1) var(--size-4-2);
 	border-radius: var(--radius-m);
@@ -2684,9 +2884,11 @@
 }
 
 .strong-start-session-row-title {
-	flex: 1 1 auto;
+	display: block;
+	flex: 1 1 12rem;
 	min-width: 0;
 	overflow: hidden;
+	text-align: start;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
@@ -2701,8 +2903,10 @@
 
 .strong-start-session-row-meta {
 	display: flex;
-	flex: 0 0 auto;
+	flex: 0 1 auto;
+	flex-wrap: wrap;
 	align-items: center;
+	margin-inline-end: auto;
 	gap: var(--size-4-2);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -2720,7 +2924,7 @@
 }
 
 .strong-start-session-recap {
-	color: var(--text-faint);
+	color: var(--text-muted);
 }
 
 /* ---- Delight details (M13) -----------------------------------------------------
@@ -2728,7 +2932,7 @@
    animation here is disabled under prefers-reduced-motion. */
 
 .strong-start-prep-timer {
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
@@ -2860,6 +3064,10 @@
 	gap: var(--size-4-3);
 }
 
+.strong-start-foundation-system-row input {
+	min-width: 0;
+}
+
 .strong-start-session-zero-section {
 	position: relative;
 	margin-bottom: var(--size-4-2);
@@ -2880,11 +3088,6 @@
 	min-width: 28px;
 	min-height: 28px;
 	padding: 0;
-}
-
-body.is-phone .strong-start-chip .strong-start-chip-edit {
-	min-width: 40px;
-	min-height: 40px;
 }
 
 /* ---- End-session recap, stars & wishes (M16) ----------------------------------- */
@@ -2917,10 +3120,77 @@ body.is-phone .strong-start-bottombar {
 	flex-shrink: 0;
 	border-top: 1px solid var(--background-modifier-border);
 	background: var(--background-secondary);
-	padding-bottom: env(safe-area-inset-bottom);
+	padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - var(--strong-start-navbar-lift, 0px)));
 	/* Lifted at runtime to sit flush above Obsidian's global mobile navbar
 	   (PhoneShell.alignAboveNavbar measures the overlap). */
 	margin-bottom: var(--strong-start-navbar-lift, 0px);
+}
+
+/* A phone on its side is about 390px high, and Obsidian's own bars take half
+   of that. The tabs move up next to the campaign, so the content gets their
+   row. */
+@media (min-width: 560px) and (max-height: 480px) {
+	body.is-phone .strong-start-main {
+		display: grid;
+		grid-template-rows: auto minmax(0, 1fr);
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+	}
+
+	body.is-phone .strong-start-body {
+		grid-row: 2;
+		grid-column: 1 / -1;
+		padding-bottom: calc(var(--strong-start-navbar-lift, 0px) + var(--size-4-2));
+	}
+
+	/* No room for panes that scroll by themselves: the page scrolls. */
+	body.is-phone .strong-start-panel,
+	body.is-phone .strong-start-prep-shell,
+	body.is-phone .strong-start-tables-shell,
+	body.is-phone .strong-start-generators-shell,
+	body.is-phone .strong-start-run-shell,
+	body.is-phone .strong-start-home-shell,
+	body.is-phone .strong-start-home-body,
+	body.is-phone .strong-start-home-wizard-mount,
+	body.is-phone .strong-start-wizard-shell {
+		height: auto;
+	}
+
+	/* The list and the opened table take turns, as in a narrow pane. */
+	body.is-phone .strong-start-tables-list {
+		width: 100%;
+		border-right: none;
+	}
+
+	body.is-phone .strong-start-tables-detail,
+	body.is-phone .strong-start-tables-board.is-detail .strong-start-tables-list {
+		display: none;
+		padding-left: 0;
+	}
+
+	body.is-phone .strong-start-tables-board.is-detail .strong-start-tables-detail {
+		display: block;
+	}
+
+	body.is-phone .strong-start-tables-back {
+		display: flex;
+	}
+
+	body.is-phone .strong-start-bottombar {
+		grid-row: 1;
+		grid-column: 2;
+		margin-bottom: 0;
+		padding-bottom: 0;
+		border-top: none;
+		border-bottom: 1px solid var(--background-modifier-border);
+	}
+
+	body.is-phone .strong-start-view.is-keyboard-open .strong-start-header {
+		grid-column: 1 / -1;
+	}
+
+	body.is-phone .strong-start-view.is-keyboard-open .strong-start-body {
+		padding-bottom: var(--size-4-2);
+	}
 }
 
 .strong-start-bottombar-tab {
@@ -3093,16 +3363,6 @@ body.is-phone .strong-start-run-session-label {
 	font-size: var(--font-ui-small);
 }
 
-/* The header above already names the campaign — drop the duplicate here. */
-body.is-phone .strong-start-run-session-campaign {
-	display: none;
-}
-
-body.is-phone .strong-start-run-icon-button {
-	min-width: 40px;
-	min-height: 40px;
-}
-
 body.is-phone .strong-start-run-end-button {
 	padding: var(--size-4-1) var(--size-4-2);
 	font-size: var(--font-ui-small);
@@ -3110,16 +3370,103 @@ body.is-phone .strong-start-run-end-button {
 
 /* The bottom pane rides above the soft keyboard: Obsidian shrinks the app
    container, and with the bottom bar hidden while typing the flex column's
-   natural bottom IS the keyboard top. Safe-area padding for the no-keyboard
-   case. */
-body.is-phone .strong-start-run-bottom {
-	padding-bottom: env(safe-area-inset-bottom);
+   natural bottom IS the keyboard top. */
+body.is-phone .strong-start-view.is-keyboard-open .strong-start-run-bottom {
+	max-height: none;
 }
 
 /* An expanded log history would squeeze the board to nothing behind the soft
    keyboard while typing a log line — hide it until the keyboard drops. */
 body.is-phone .strong-start-view.is-keyboard-open .strong-start-run-log-history {
 	display: none;
+}
+
+/* ---- Touch targets --------------------------------------------------------------
+   44px, on phones and tablets. */
+
+body.is-mobile .strong-start-icon-button,
+body.is-mobile .strong-start-header-menu,
+body.is-mobile .strong-start-hint-row-close,
+body.is-mobile .strong-start-step-circle,
+body.is-mobile .strong-start-stepper-btn,
+body.is-mobile .strong-start-world-quest-toggle,
+body.is-mobile .strong-start-session-zero-check,
+body.is-mobile .strong-start-chip .strong-start-chip-edit {
+	min-width: 44px;
+	min-height: 44px;
+}
+
+/* Obsidian gives every button on a tablet 20px of padding at the sides. */
+body.is-mobile .strong-start-icon-button,
+body.is-mobile .strong-start-hint-row-close,
+body.is-mobile .strong-start-stepper-btn,
+body.is-mobile .strong-start-world-quest-toggle,
+body.is-mobile .strong-start-chip-edit,
+body.is-mobile .strong-start-run-scene-expand,
+body.is-mobile .strong-start-run-secret-hide,
+body.is-mobile .strong-start-run-secret-toggle,
+body.is-mobile .strong-start-step-open,
+body.is-mobile .strong-start-session-row-title,
+body.is-mobile .strong-start-tables-row-name,
+body.is-mobile .strong-start-fronts-pip {
+	padding: 0;
+}
+
+body.is-mobile .strong-start-rail-button,
+body.is-mobile .strong-start-tables-subtab,
+body.is-mobile .strong-start-tables-row,
+body.is-mobile .strong-start-tables-row-name,
+body.is-mobile .strong-start-tables-back,
+body.is-mobile .strong-start-inspire-pill,
+body.is-mobile .strong-start-secrets-chip,
+body.is-mobile .strong-start-chip-create,
+body.is-mobile .strong-start-secret-sync-button,
+body.is-mobile .strong-start-secret-retired-toggle,
+body.is-mobile .strong-start-secret-action-button,
+body.is-mobile .strong-start-run-secret-toggle,
+body.is-mobile .strong-start-step-open {
+	min-width: 44px;
+	min-height: 44px;
+}
+
+body.is-mobile .strong-start-session-row-title {
+	height: 44px;
+	line-height: 44px;
+}
+
+body.is-mobile .strong-start-roster-row .strong-start-session-link,
+body.is-mobile .strong-start-session-list .strong-start-session-link,
+body.is-mobile .strong-start-secrets-card-link,
+body.is-mobile .strong-start-session-zero-link,
+body.is-mobile .strong-start-run-glance-link,
+body.is-mobile .strong-start-chip-label.is-linked,
+body.is-mobile .strong-start-dnd5e-table-toggle,
+body.is-mobile .strong-start-help-shell a {
+	display: inline-block;
+	min-width: 44px;
+	min-height: 44px;
+	padding-block: var(--size-4-3);
+}
+
+body.is-mobile .strong-start-step-row {
+	padding-block: 0;
+}
+
+body.is-mobile .strong-start-fronts-pip {
+	position: relative;
+	width: 28px;
+	height: 28px;
+}
+
+body.is-mobile .strong-start-fronts-pip::after {
+	position: absolute;
+	inset: -8px;
+	content: "";
+}
+
+body.is-mobile .strong-start-fronts-card-pips {
+	flex-wrap: wrap;
+	gap: var(--size-4-4);
 }
 
 /* ---- 5e Monster Builder (M18) ------------------------------------------- */

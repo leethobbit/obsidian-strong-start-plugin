@@ -7,6 +7,7 @@ import {
 	renderTaskBulletRows,
 	type TaskRow,
 } from "../../../sessions/bullet-list";
+import { preserveFocus } from "../../../lib/focus-preserve";
 import { mountRollChip, type RegisterDomEvent } from "../../roll-chip";
 import type { RollResult } from "../../../tables/types";
 
@@ -60,6 +61,8 @@ export interface ListSectionOptions {
 }
 
 const ROW_INPUT_SELECTOR = ".strong-start-list-row-input";
+const MOVE_UP = '[aria-label="Move up"]';
+const MOVE_DOWN = '[aria-label="Move down"]';
 
 /** Editing-surface row: `TaskRow` plus a transient open flag for the detail
  * textarea. The flag lives on the row (not an index set) so move/remove carry
@@ -114,7 +117,6 @@ export function renderListSectionEditor(
 	}
 
 	let rows: EditorRow[] = parsed.rows.length > 0 ? parsed.rows : [{ text: "", done: false }];
-	let focusIndex: number | null = null;
 
 	const listEl = container.createDiv({ cls: "strong-start-list-rows" });
 	if (options.hint.length > 0) container.createEl("p", { cls: "strong-start-hint", text: options.hint });
@@ -126,12 +128,31 @@ export function renderListSectionEditor(
 		void ctx.writeSection(options.heading, render(rows, taskAware));
 	}
 
-	function rebuildRows(): void {
+	/** Redraw, then put the focus on the first of `controls` that can be used in
+	 * the row at `focusRow`. */
+	function rebuildRows(focusRow?: number, ...controls: string[]): void {
+		preserveFocus(listEl, drawRows);
+		if (focusRow === undefined) return;
+		const rowEl = listEl.querySelectorAll(".strong-start-list-row").item(focusRow);
+		const usable = controls.map((selector) => rowEl?.querySelector<HTMLElement>(`${selector}:enabled`)).find((el) => el);
+		usable?.focus();
+	}
+
+	/** By what it says, so that after an outside edit the focus isn't on
+	 * another row's "Remove row". */
+	function rowKey(index: number): string {
+		const { text } = rows[index];
+		const nth = rows.slice(0, index).filter((row) => row.text === text).length;
+		return `${options.stepId}-${nth}-${text}`;
+	}
+
+	function drawRows(): void {
 		listEl.empty();
 
 		rows.forEach((row, index) => {
 			const rowEl = listEl.createDiv({
 				cls: `strong-start-list-row${withDoneToggle && row.done ? " is-done" : ""}`,
+				attr: { "data-key": rowKey(index) },
 			});
 			if (withDoneToggle) {
 				const doneBtn = rowEl.createEl("button", {
@@ -150,8 +171,7 @@ export function renderListSectionEditor(
 				});
 				ctx.registerDomEvent(doneBtn, "click", () => {
 					rows[index] = { ...rows[index], done: !rows[index].done };
-					focusIndex = null;
-					rebuildRows();
+					rebuildRows(index, ".strong-start-list-row-done-toggle");
 					commit();
 				});
 			}
@@ -164,6 +184,7 @@ export function renderListSectionEditor(
 
 			ctx.registerDomEvent(input, "input", () => {
 				rows[index] = { ...rows[index], text: input.value };
+				rowEl.setAttribute("data-key", rowKey(index));
 				debouncedCommit();
 			});
 			ctx.registerDomEvent(input, "blur", () => debouncedCommit.run());
@@ -172,8 +193,7 @@ export function renderListSectionEditor(
 			if (evt.key !== "Enter") return;
 				evt.preventDefault();
 				rows.splice(index + 1, 0, { text: "", done: false });
-				focusIndex = index + 1;
-				rebuildRows();
+				rebuildRows(index + 1, ROW_INPUT_SELECTOR);
 				commit();
 			});
 
@@ -192,34 +212,31 @@ export function renderListSectionEditor(
 				setIcon(detailBtn, "text");
 				ctx.registerDomEvent(detailBtn, "click", () => {
 					rows[index] = { ...rows[index], detailOpen: !rows[index].detailOpen };
-					focusIndex = null;
-					rebuildRows();
+					rebuildRows(index, ".strong-start-list-row-detail-toggle");
 				});
 			}
 			addIconButton(controls, "arrow-up", "Move up", index === 0, () => {
 				[rows[index - 1], rows[index]] = [rows[index], rows[index - 1]];
-				focusIndex = index - 1;
-				rebuildRows();
+				rebuildRows(index - 1, MOVE_UP, MOVE_DOWN);
 				commit();
 			});
 			addIconButton(controls, "arrow-down", "Move down", index === rows.length - 1, () => {
 				[rows[index], rows[index + 1]] = [rows[index + 1], rows[index]];
-				focusIndex = index + 1;
-				rebuildRows();
+				rebuildRows(index + 1, MOVE_DOWN, MOVE_UP);
 				commit();
 			});
-			addIconButton(controls, "x", "Remove row", false, () => {
+			addIconButton(controls, "x", "Remove row", false, (evt) => {
 				rows.splice(index, 1);
 				if (rows.length === 0) rows = [{ text: "", done: false }];
-				focusIndex = null;
-				rebuildRows();
+				// By keyboard, on to the next row. A tap would open a phone's keyboard.
+				if (evt.detail === 0) rebuildRows(Math.min(index, rows.length - 1), ROW_INPUT_SELECTOR);
+				else rebuildRows();
 				commit();
 			});
 
 			if (options.dice && row.text.trim().length === 0) {
 				renderRowDice(rowEl, options.dice, (text) => {
 					rows[index] = { ...rows[index], text };
-					focusIndex = null;
 					rebuildRows();
 					commit();
 				});
@@ -244,12 +261,6 @@ export function renderListSectionEditor(
 				ctx.registerDomEvent(detailArea, "blur", () => debouncedCommit.run());
 			}
 		});
-
-		if (focusIndex !== null) {
-			const inputs = listEl.querySelectorAll<HTMLInputElement>(ROW_INPUT_SELECTOR);
-			inputs.item(focusIndex)?.focus();
-			focusIndex = null;
-		}
 	}
 
 	function addIconButton(
@@ -257,7 +268,7 @@ export function renderListSectionEditor(
 		icon: string,
 		label: string,
 		disabled: boolean,
-		onClick: () => void
+		onClick: (evt: MouseEvent) => void
 	): void {
 		const button = controlsEl.createEl("button", {
 			cls: "strong-start-icon-button",
@@ -297,7 +308,6 @@ export function renderListSectionEditor(
 			} else {
 				rows = [...rows, { text: trimmed, done: false }];
 			}
-			focusIndex = null;
 			rebuildRows();
 			commit();
 		},

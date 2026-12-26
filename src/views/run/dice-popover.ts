@@ -5,7 +5,7 @@
 // rerolling the same pool is the common case at the table; outside-click
 // still closes it through the panel's existing handler.
 
-import { renderStepper, type DomEventOwner, type StepperOptions } from "../panel-kit";
+import { markChosen, renderStepper, type DomEventOwner, type StepperOptions } from "../panel-kit";
 import { rollDice, type DiceRollResult } from "../../tables/dice";
 
 /** The composed pool, owned by the run panel so it survives popover
@@ -66,14 +66,15 @@ export function mountDicePopover(el: HTMLElement, host: DicePopoverHost, config:
 	const dieButtons = new Map<number, HTMLButtonElement>();
 	for (const sides of DIE_SIDES) {
 		const btn = dieGrid.createEl("button", {
-			cls: `strong-start-run-dice-die${config.sides === sides ? " is-selected" : ""}`,
+			cls: "strong-start-run-dice-die",
 			text: `d${sides}`,
 			attr: { type: "button", "aria-label": `${sides}-sided die` },
 		});
+		markChosen(btn, config.sides === sides, "aria-pressed");
 		dieButtons.set(sides, btn);
 		host.registerDomEvent(btn, "click", () => {
 			config.sides = sides;
-			for (const [value, dieBtn] of dieButtons) dieBtn.toggleClass("is-selected", value === sides);
+			for (const [value, dieBtn] of dieButtons) markChosen(dieBtn, value === sides, "aria-pressed");
 			updateRollLabel();
 		});
 	}

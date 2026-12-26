@@ -8,8 +8,10 @@ import {
 	MONSTER_BUILDER_ATTRIBUTION_TEXT,
 	MONSTER_BUILDER_ATTRIBUTION_URL,
 } from "../../content/attribution";
+import { announce } from "../../lib/announce";
+import { focusKey, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
-import { renderEmptyState, RenderScopes } from "../panel-kit";
+import { markChosen, renderEmptyState, RenderScopes } from "../panel-kit";
 import { renderHint } from "../../help/hint";
 import { TableEditorModal } from "./table-editor-modal";
 import { GeneratorsPanel } from "./generators-panel";
@@ -37,9 +39,9 @@ interface StackEntry {
  * (M5's user-authored tables, with New/Edit/Open-note affordances and a
  * shadowing indicator for ones that replace a core table by id); right pane
  * with the selected table's roll button and a result stack. Generators
- * delegates to `GeneratorsPanel` (docs/plan.md M7). Rebuilds its whole DOM on
- * every `render()` (no focus-sensitive inputs live here, unlike the prep
- * board) but keeps `selectedTableId`/`stack`/`generatorsPanel` as instance
+ * delegates to `GeneratorsPanel` (docs/plan.md M7). In a narrow pane the list
+ * and the selected table take turns, and the page scrolls instead of the two
+ * panes. Rebuilds its whole DOM on every `render()` but keeps `selectedTableId`/`stack`/`generatorsPanel` as instance
  * fields so their state survives that rebuild — session-only, never
  * persisted. Scroll positions survive the rebuild the same way: the list's
  * scrollTop always, the detail pane's only while the selected table is
@@ -53,6 +55,10 @@ export class TablesPanel {
 	 * "hidden" row to peek at the built-in's own rows (docs/plan.md's
 	 * shadowing indicator). Reset by any other row's click handler. */
 	private peekingShadowedCore = false;
+	/** Which of the two a narrow pane shows. */
+	private showDetail = false;
+	/** How far the page was scrolled when a table was picked from the list. */
+	private listPageTop = 0;
 	private stack: StackEntry[] = [];
 	private listScrollTop = 0;
 	private detailScrollTop = 0;
@@ -84,6 +90,10 @@ export class TablesPanel {
 	}
 
 	render(): void {
+		preserveFocus(this.containerEl, () => this.draw());
+	}
+
+	private draw(): void {
 		this.captureScroll();
 		this.domScope = this.renderScopes.next("shell");
 		this.containerEl.empty();
@@ -108,7 +118,9 @@ export class TablesPanel {
 		}
 
 		const registry = this.view.plugin.tables;
-		const board = shell.createDiv({ cls: "strong-start-tables-board" });
+		// Renamed, deleted or switched off: back to the list.
+		if (registry && !this.selectedTable(registry)) this.showDetail = false;
+		const board = shell.createDiv({ cls: `strong-start-tables-board${this.showDetail ? " is-detail" : ""}` });
 		const listEl = board.createDiv({ cls: "strong-start-tables-list" });
 		const detailEl = board.createDiv({ cls: "strong-start-tables-detail" });
 
@@ -127,6 +139,12 @@ export class TablesPanel {
 		this.renderFooter(shell);
 	}
 
+	private selectedTable(registry: TableRegistry): RollTable | undefined {
+		const id = this.selectedTableId;
+		if (id === null) return undefined;
+		return this.peekingShadowedCore ? this.view.plugin.coreTables().find((t) => t.id === id) : registry.get(id);
+	}
+
 	private detailKey(): string {
 		return `${this.selectedTableId ?? ""}|${this.peekingShadowedCore}`;
 	}
@@ -135,10 +153,10 @@ export class TablesPanel {
 	 * down. Instance fields (not locals) so the positions also survive a
 	 * round-trip through the Generators subtab, where neither pane exists. */
 	private captureScroll(): void {
-		const list = this.containerEl.querySelector(".strong-start-tables-list");
-		if (list) this.listScrollTop = list.scrollTop;
-		const detail = this.containerEl.querySelector(".strong-start-tables-detail");
-		if (detail) this.detailScrollTop = this.lastDetailKey === this.detailKey() ? detail.scrollTop : 0;
+		const list = this.containerEl.querySelector<HTMLElement>(".strong-start-tables-list");
+		if (list?.isShown()) this.listScrollTop = list.scrollTop;
+		const detail = this.containerEl.querySelector<HTMLElement>(".strong-start-tables-detail");
+		if (detail?.isShown()) this.detailScrollTop = this.lastDetailKey === this.detailKey() ? detail.scrollTop : 0;
 	}
 
 	private renderSubtabRow(shell: HTMLElement): void {
@@ -148,10 +166,11 @@ export class TablesPanel {
 			["generators", "Generators"],
 		] as const) {
 			const btn = row.createEl("button", {
-				cls: `strong-start-tables-subtab${this.subtab === id ? " is-active" : ""}`,
+				cls: "strong-start-tables-subtab",
 				text: label,
-				attr: { type: "button" },
+				attr: { type: "button", "data-key": `tables-${id}` },
 			});
+			markChosen(btn, this.subtab === id);
 			this.reg(btn, "click", () => {
 				this.subtab = id;
 				this.render();
@@ -174,6 +193,28 @@ export class TablesPanel {
 		this.renderMyTables(listEl, registry);
 	}
 
+	private select(id: string, peekingShadowedCore = false): void {
+		const page = this.containerEl.closest(".strong-start-body");
+		if (page && !this.showDetail) this.listPageTop = page.scrollTop;
+		this.selectedTableId = id;
+		this.peekingShadowedCore = peekingShadowedCore;
+		this.showDetail = true;
+		this.render();
+
+		const row = this.containerEl.querySelector<HTMLElement>(".strong-start-tables-list");
+		if (row?.isShown()) return; // room for both
+		if (page) page.scrollTop = 0;
+		focusKey(this.containerEl, peekingShadowedCore ? "tables-back" : "tables-do-roll");
+	}
+
+	private backToList(): void {
+		this.showDetail = false;
+		this.render();
+		focusKey(this.containerEl, "tables-selected");
+		const page = this.containerEl.closest(".strong-start-body");
+		if (page) page.scrollTop = this.listPageTop;
+	}
+
 	private renderCoreRow(listEl: HTMLElement, registry: TableRegistry, core: RollTable): void {
 		const resolved = registry.get(core.id);
 		const shadowed = resolved?.source === "user";
@@ -181,30 +222,26 @@ export class TablesPanel {
 		if (shadowed) {
 			const isActive = this.selectedTableId === core.id && this.peekingShadowedCore;
 			const row = listEl.createEl("button", {
-				cls: `strong-start-tables-row strong-start-tables-row-shadowed${isActive ? " is-active" : ""}`,
+				cls: "strong-start-tables-row strong-start-tables-row-shadowed",
 				attr: { type: "button" },
 			});
+			this.markRow(row, row, isActive);
 			row.createSpan({ text: core.name });
 			row.createSpan({ cls: "strong-start-tables-shadowed-label", text: " hidden — replaced by your table" });
-			this.reg(row, "click", () => {
-				this.selectedTableId = core.id;
-				this.peekingShadowedCore = true;
-				this.render();
-			});
+			this.reg(row, "click", () => this.select(core.id, true));
 			return;
 		}
 
 		const isActive = this.selectedTableId === core.id && !this.peekingShadowedCore;
-		const row = listEl.createEl("button", {
-			cls: `strong-start-tables-row${isActive ? " is-active" : ""}`,
-			text: core.name,
-			attr: { type: "button" },
-		});
-		this.reg(row, "click", () => {
-			this.selectedTableId = core.id;
-			this.peekingShadowedCore = false;
-			this.render();
-		});
+		const row = listEl.createEl("button", { cls: "strong-start-tables-row", text: core.name, attr: { type: "button" } });
+		this.markRow(row, row, isActive);
+		this.reg(row, "click", () => this.select(core.id));
+	}
+
+	private markRow(row: HTMLElement, button: HTMLElement, selected: boolean): void {
+		row.toggleClass("is-active", selected);
+		button.setAttribute("aria-current", String(selected));
+		if (selected) button.setAttribute("data-key", "tables-selected");
 	}
 
 	private renderMyTables(listEl: HTMLElement, registry: TableRegistry): void {
@@ -233,18 +270,15 @@ export class TablesPanel {
 
 	private renderUserRow(listEl: HTMLElement, table: RollTable): void {
 		const isActive = this.selectedTableId === table.id && !this.peekingShadowedCore;
-		const row = listEl.createDiv({ cls: `strong-start-tables-user-row${isActive ? " is-active" : ""}` });
+		const row = listEl.createDiv({ cls: "strong-start-tables-user-row", attr: { "data-key": `table-${table.id}` } });
 
 		const nameBtn = row.createEl("button", {
 			cls: "strong-start-tables-row-name",
 			text: table.name,
 			attr: { type: "button" },
 		});
-		this.reg(nameBtn, "click", () => {
-			this.selectedTableId = table.id;
-			this.peekingShadowedCore = false;
-			this.render();
-		});
+		this.markRow(row, nameBtn, isActive);
+		this.reg(nameBtn, "click", () => this.select(table.id));
 
 		if (this.view.plugin.coreTables().some((c) => c.id === table.id)) {
 			row.createSpan({ cls: "strong-start-tables-badge", text: "replaces built-in" });
@@ -271,25 +305,22 @@ export class TablesPanel {
 	}
 
 	private renderDetail(detailEl: HTMLElement, registry: TableRegistry): void {
-		const selectedId = this.selectedTableId;
-		if (!selectedId) {
-			renderEmptyState(detailEl, "Pick a table, then roll.");
-			return;
-		}
-
-		if (this.peekingShadowedCore) {
-			const core = this.view.plugin.coreTables().find((t) => t.id === selectedId);
-			if (!core) {
-				renderEmptyState(detailEl, "Pick a table, then roll.");
-				return;
-			}
-			this.renderShadowedCorePeek(detailEl, core);
-			return;
-		}
-
-		const table = registry.get(selectedId);
+		const table = this.selectedTable(registry);
 		if (!table) {
 			renderEmptyState(detailEl, "Pick a table, then roll.");
+			return;
+		}
+
+		const backBtn = detailEl.createEl("button", {
+			cls: "strong-start-tables-back",
+			attr: { type: "button", "data-key": "tables-back" },
+		});
+		setIcon(backBtn.createSpan(), "arrow-left");
+		backBtn.createSpan({ text: "All tables" });
+		this.reg(backBtn, "click", () => this.backToList());
+
+		if (this.peekingShadowedCore) {
+			this.renderShadowedCorePeek(detailEl, table);
 			return;
 		}
 
@@ -299,7 +330,11 @@ export class TablesPanel {
 			text: `d${table.rows.length} · ${table.rows.length} ${table.rows.length === 1 ? "entry" : "entries"}`,
 		});
 
-		const rollBtn = detailEl.createEl("button", { cls: "mod-cta strong-start-tables-roll-button", text: "Roll" });
+		const rollBtn = detailEl.createEl("button", {
+			cls: "mod-cta strong-start-tables-roll-button",
+			text: "Roll",
+			attr: { "data-key": "tables-do-roll" },
+		});
 		this.reg(rollBtn, "click", () => this.rollAndPush(table.id));
 
 		const stackEl = detailEl.createDiv({ cls: "strong-start-tables-result-stack" });
@@ -395,6 +430,7 @@ export class TablesPanel {
 		}
 		this.stack.unshift({ tableId, result });
 		this.render();
+		announce(this.containerEl, result.text);
 	}
 
 	private rerollEntry(entry: StackEntry): void {
@@ -404,6 +440,7 @@ export class TablesPanel {
 		if (!result) return;
 		entry.result = result;
 		this.render();
+		announce(this.containerEl, result.text);
 	}
 
 	private async copyText(text: string): Promise<void> {
