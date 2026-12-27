@@ -132,7 +132,7 @@ export async function createDemoCampaign(app: App, campaignRoot: string): Promis
 		"Scenes",
 		"- [x] Panic in the Cinder Market\n- [x] Orsina requests a quiet favor\n- [x] Descent to the undercity\n- [ ] Hush names a price"
 	);
-	s1Body = replaceSection(s1Body, "Rewards", "- A firemage license, blank and pre-signed\n- 120 gp in cult tithe-marks");
+	s1Body = replaceSection(s1Body, "Rewards", "- [x] A firemage license, blank and pre-signed\n- [ ] 120 gp in cult tithe-marks");
 	s1Body = replaceSection(
 		s1Body,
 		"Log",

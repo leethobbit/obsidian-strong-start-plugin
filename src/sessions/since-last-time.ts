@@ -1,19 +1,23 @@
 // Pure — no `obsidian` import. "Since last time" in prep step 1: what earlier
 // sessions left unresolved. Read from where it lives (the previous session's
 // note, the quest notes, the campaign's fronts) on every draw, never stored in
-// the session: a line only gets in there when the GM makes it a scene or a
-// secret.
+// the session: a line only gets in there when the GM makes it a scene, a secret
+// or a reward.
 
 import { nextPortent, parseFronts } from "../campaigns/fronts";
 import { sectionContent } from "../lib/sections";
 import type { TaskRow } from "./bullet-list";
+import { rewardsLeft } from "./rewards";
 import { isSameText, unplayedScenes } from "./scene-carryover";
 
-/** One line that can become a scene or a secret. */
+/** What a line can become in the open session. */
+export type ThreadKind = "scene" | "secret" | "reward";
+
+/** One line that can become one of those. */
 export interface Thread {
 	/** Tells it from the others, also after a redraw. */
 	key: string;
-	/** What the scene or the secret will say. */
+	/** What the scene, secret or reward will say. */
 	text: string;
 	/** A scene's own detail block. */
 	detail?: string;
@@ -26,11 +30,11 @@ export interface Thread {
 }
 
 export interface ThreadGroup {
-	id: "scenes" | "wishes" | "quests" | "fronts";
+	id: "scenes" | "rewards" | "wishes" | "quests" | "fronts";
 	label: string;
 	threads: Thread[];
-	/** False for scenes: they are scenes already. */
-	canBeSecret: boolean;
+	/** In the order of the buttons. */
+	canBe: readonly ThreadKind[];
 }
 
 export interface ThreadSources {
@@ -41,6 +45,8 @@ export interface ThreadSources {
 	/** Off when unplayed scenes are carried over anyway, or not wanted at all. */
 	withScenes: boolean;
 }
+
+const SCENE_OR_SECRET: readonly ThreadKind[] = ["scene", "secret"];
 
 /** Everything unresolved, in the order it is shown. Empty groups are left out. */
 export function openThreads(sources: ThreadSources): ThreadGroup[] {
@@ -53,19 +59,26 @@ export function openThreads(sources: ThreadSources): ThreadGroup[] {
 				const hasTwin = scenes.some((other) => isSameText(other, row) && !isSameDetail(other, row));
 				return { ...asThread(row), key: hasTwin ? `scene-${row.text}-${row.detail ?? ""}` : `scene-${row.text}`, hasTwin };
 			}),
-			canBeSecret: false,
+			canBe: ["scene"],
+		},
+		{
+			id: "rewards",
+			label: "Rewards not handed out",
+			threads: rewardsLeft(sources.priorBody).map(({ text }) => ({ key: `reward-${text}`, text })),
+			// Again, or a hint at where it lies.
+			canBe: ["reward", "secret"],
 		},
 		{
 			id: "wishes",
 			label: "Wishes",
 			threads: wishesOf(sources.priorBody).map((text) => ({ key: `wish-${text}`, text })),
-			canBeSecret: true,
+			canBe: SCENE_OR_SECRET,
 		},
 		{
 			id: "quests",
 			label: "Open quests",
 			threads: sources.openQuests.map(({ name, path }) => ({ key: `quest-${path}`, text: name, path })),
-			canBeSecret: true,
+			canBe: SCENE_OR_SECRET,
 		},
 		{
 			id: "fronts",
@@ -75,7 +88,7 @@ export function openThreads(sources: ThreadSources): ThreadGroup[] {
 				if (!next) return [];
 				return [{ key: `front-${front.name}-${next.text}`, text: next.text, from: next.isDoom ? `${front.name}: doom` : front.name }];
 			}),
-			canBeSecret: true,
+			canBe: SCENE_OR_SECRET,
 		},
 	];
 	return groups.map((group) => ({ ...group, threads: eachOnce(group.threads) })).filter((group) => group.threads.length > 0);
@@ -109,7 +122,7 @@ export function wishesOf(priorBody: string): string[] {
 	return wishes;
 }
 
-/** True if `row`, a scene or a secret of the open session, is this line. The
+/** True if `row`, a scene, secret or reward of the open session, is this line. The
  * detail can be reworded there, so it only counts where it has to. */
 export function isMadeFrom(thread: Pick<Thread, "text" | "detail" | "hasTwin">, row: { text: string; detail?: string }): boolean {
 	return isSameText(thread, row) && (!thread.hasTwin || isSameDetail(thread, row));

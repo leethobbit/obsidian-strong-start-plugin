@@ -32,7 +32,8 @@ import {
 	renderWildernessTravelSection,
 } from "../../dnd5e/dnd5e-cards";
 import { openMonsterBuilder } from "../../dnd5e/monster-builder-modal";
-import { EndSessionModal } from "./end-session-modal";
+import { npcGroup, portentGroup, questGroup, rewardGroup, saveReview } from "./end-review";
+import { EndSessionModal, type EndSessionInput } from "./end-session-modal";
 import { mountDicePopover, rollDetail, type DiceConfig } from "./dice-popover";
 import { mountBottomPane, type BottomPaneHost } from "./bottom-pane";
 import { GlancePane } from "./glance-pane";
@@ -1206,6 +1207,9 @@ export class RunPanel {
 	// ---- End session ------------------------------------------------------
 
 	private openEndSessionModal(session: SessionModel): void {
+		const { app, plugin } = this.view;
+		const { campaign } = this;
+		if (!campaign) return;
 		const tallies = deriveRunTallies(session, this.sceneRows);
 		// Carry-forward lands in the next NEW session: max existing number + 1
 		// (not session.session + 1 — the GM may be re-running an older session).
@@ -1214,27 +1218,33 @@ export class RunPanel {
 		// Scenes only carry from the latest session, so re-running an older
 		// one shows no scene notice.
 		const sceneCarryCount =
-			autoCarryScenes(this.view.plugin.settings) && latestSession(all)?.path === session.path
+			autoCarryScenes(plugin.settings) && latestSession(all)?.path === session.path
 				? tallies.scenesTotal - tallies.scenesDone
 				: 0;
+		const isRead = this.bodyPath !== null && isSameNote(app, this.bodyPath, session.path);
 		const added = new Map<string, AddedText>();
-		new EndSessionModal(this.view.app, {
+		new EndSessionModal(app, {
 			tallies,
 			nextSessionNumber,
 			sceneCarryCount,
-			onSubmit: (recapText, stars, wishes) => this.handleEndSession(session, added, recapText, stars, wishes),
+			review: [
+				questGroup(app, plugin.store?.questsOf(campaign.path) ?? []),
+				rewardGroup(app, session, isRead ? this.bodyText : ""),
+				npcGroup(app, session, plugin.store?.npcNotesOf(campaign.path) ?? []),
+			],
+			portents: portentGroup(app, campaign),
+			onSubmit: (input) => this.handleEndSession(campaign, session, added, input),
 		}).open();
 	}
 
 	/** Returns false when something couldn't be saved: the dialog stays open
-	 * with what was typed. `added` is what its earlier tries did get into the
+	 * with what was filled in. `added` is what its earlier tries did get into the
 	 * note, so that the next one replaces that instead of repeating it. */
 	private async handleEndSession(
+		campaign: CampaignModel,
 		session: SessionModel,
 		added: Map<string, AddedText>,
-		recapText: string,
-		stars: string,
-		wishes: string
+		{ recap, stars, wishes, ticks, looseEnds }: EndSessionInput
 	): Promise<boolean> {
 		// The dialog starts out empty, so what the note already has under these
 		// headings (an earlier recap, say) is added to, never replaced.
@@ -1249,8 +1259,8 @@ export class RunPanel {
 			added.set(heading, { text, before, section: sectionContent(saved, heading) });
 		};
 
-		const result = await tryFileOp(async () => {
-			await addTo("Recap", recapText);
+		const failed = await tryFileOp(async () => {
+			await addTo("Recap", recap);
 			// Stars & wishes land in their OWN section, not the recap — the
 			// player-recap export shares `## Recap` verbatim, and table
 			// feedback is the GM's working material, not story-so-far.
@@ -1261,9 +1271,17 @@ export class RunPanel {
 				.filter((line): line is string => line !== null)
 				.join("\n\n");
 			await addTo("Stars and wishes", feedback);
-			return patchSession(this.view.app, session.path, (fm) => ({ ...fm, status: "played" }));
+			const unsaved = await saveReview(this.view.app, campaign, session, ticks, looseEnds);
+			// Last, so that a session that has ended has been saved.
+			if (unsaved.length === 0) await patchSession(this.view.app, session.path, (fm) => ({ ...fm, status: "played" }));
+			return unsaved;
 		}, "Couldn't end the session — check the console for details.");
-		if (result === null) return false;
+		if (failed === null) return false;
+		if (failed.length > 0) {
+			const it = failed.length === 1 ? "it" : "them";
+			new Notice(`The session hasn't ended yet. This couldn't be saved: ${failed.join(", ")}. Try again, or take ${it} out.`, 10000);
+			return false;
+		}
 
 		this.view.plugin.runClocks.pause(this.clockPath(session));
 		// Not the dashboard: it lists open secrets, and the players are still

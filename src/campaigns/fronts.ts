@@ -5,7 +5,7 @@
 // concern.
 //
 // Editing an existing section never goes through parse-then-render: the
-// `renameFront`/`setFront*`/`addFront`/`removeFront`/`toggle*` functions change single lines
+// `renameFront`/`set*`/`addFront`/`removeFront`/`toggle*` functions change single lines
 // of the raw section text, so whatever the parser doesn't model — an intro
 // before the first front, tables, notes, spacing — survives untouched.
 // `renderFronts` is only for fronts that don't exist in a note yet.
@@ -100,6 +100,23 @@ export interface FrontRef {
 	name: string;
 }
 
+/** A portent as it was shown. */
+export interface PortentRef {
+	front: FrontRef;
+	/** Where it stood among the front's portents. */
+	index: number;
+	text: string;
+}
+
+/** The portent that comes next on each front. A doom isn't one: it has no box
+ * to tick. */
+export function nextPortents(section: string): PortentRef[] {
+	return parseFronts(section).flatMap(({ name, portents }, i) => {
+		const index = portents.findIndex((portent) => !portent.done && portent.text.length > 0);
+		return index === -1 ? [] : [{ front: { index: i, name }, index, text: portents[index].text }];
+	});
+}
+
 function findFrontIndex(blocks: readonly FrontBlock[], ref: FrontRef): number {
 	return blocks[ref.index]?.name === ref.name ? ref.index : blocks.findIndex((b) => b.name === ref.name);
 }
@@ -175,15 +192,8 @@ export function setFrontPortent(
 	done = false
 ): string | null {
 	return editFront(section, ref, (lines, block) => {
-		const textAt = (i: number | undefined): string | null =>
-			i === undefined ? null : (TASK_BULLET_RE.exec(lines[i])?.[2].trim() ?? null);
 		const text = to.trim();
-		const at =
-			from.length === 0
-				? undefined
-				: textAt(block.portents[index]) === from
-					? block.portents[index]
-					: block.portents.find((i) => textAt(i) === from);
+		const at = from.length === 0 ? undefined : findPortent(lines, block, index, from);
 		if (at === undefined) {
 			if (text.length === 0) return;
 			const before = block.portents[index] ?? lastOf(block.heading, block.goal, ...block.portents) + 1;
@@ -191,6 +201,25 @@ export function setFrontPortent(
 		} else if (text.length === 0) lines.splice(at, 1);
 		else lines[at] = lines[at].slice(0, lines[at].indexOf("]") + 1) + ` ${text}`;
 	});
+}
+
+/** The line of the portent that reads `text`: the `index`th if that is it. */
+function findPortent(lines: readonly string[], block: FrontBlock, index: number, text: string): number | undefined {
+	const isIt = (i: number | undefined): boolean => i !== undefined && TASK_BULLET_RE.exec(lines[i])?.[2].trim() === text;
+	return isIt(block.portents[index]) ? block.portents[index] : block.portents.find(isIt);
+}
+
+/** Say whether a portent has come true. Safe to apply twice, unlike the
+ * toggles. Null when the front or the portent is no longer there. */
+export function setPortentDone(section: string, { front, index, text }: PortentRef, done: boolean): string | null {
+	let isThere = false;
+	const next = editFront(section, front, (lines, block) => {
+		const at = findPortent(lines, block, index, text);
+		if (at === undefined) return;
+		isThere = true;
+		lines[at] = lines[at].replace(CHECKBOX_RE, done ? "[x]" : "[ ]");
+	});
+	return isThere ? next : null;
 }
 
 /** Flip the portent reading `text` — see `toggleFrontPortent`. Null when the

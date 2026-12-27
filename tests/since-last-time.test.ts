@@ -70,6 +70,11 @@ describe("openThreads", () => {
 		expect(lines.filter((t) => t.from).map((t) => t.from)).toEqual(["Thieves' guild", "Necromancer: doom"]);
 	});
 
+	it("names the rewards that weren't handed out, not those that don't say", () => {
+		const [group] = threads({ priorBody: "## Rewards\n- [ ] A ring\n- [x] 120 gp\n- From before the boxes\n- [ ] A ring\n" });
+		expect([group.id, group.canBe, group.threads.map((t) => t.text)]).toEqual(["rewards", ["reward", "secret"], ["A ring"]]);
+	});
+
 	it("leaves the scenes out when they are carried over anyway", () => {
 		expect(threads({ priorBody: PRIOR, withScenes: false }).map((g) => g.id)).toEqual(["wishes"]);
 	});

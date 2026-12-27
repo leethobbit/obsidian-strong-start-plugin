@@ -2062,6 +2062,11 @@ body.is-tablet .strong-start-last-recap-toggle {
 	color: var(--text-normal);
 }
 
+.strong-start-run-glance-item.is-done > :not(.strong-start-run-glance-role) {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
 .strong-start-run-glance-link {
 	cursor: var(--cursor-link);
 }
@@ -3205,8 +3210,66 @@ body.is-tablet .strong-start-last-recap-toggle {
 	resize: vertical;
 }
 
-.strong-start-end-session-feedback {
+.strong-start-end-session-textarea + .strong-start-end-session-textarea {
 	margin-top: var(--size-4-2);
+}
+
+.strong-start-end-review-group {
+	margin-top: var(--size-4-3);
+}
+
+.strong-start-end-review-heading {
+	margin: 0 0 var(--size-4-1);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+}
+
+.strong-start-end-review-tick {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	padding-block: var(--size-2-1);
+	overflow-wrap: anywhere;
+}
+
+.strong-start-end-review-tick input {
+	flex-shrink: 0;
+	margin: 0;
+	/* The box has no text to line up by. */
+	transform: translateY(var(--size-2-1));
+}
+
+.strong-start-loose-end {
+	display: flex;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-1);
+}
+
+.strong-start-loose-end input {
+	flex: 1;
+	min-width: 0;
+}
+
+/* A phone's dialog is a flex column: a long list would squash the fields. */
+.strong-start-end-session .modal-content > * {
+	flex-shrink: 0;
+}
+
+/* Tabbing on must not stop behind the buttons. */
+.strong-start-end-session,
+.strong-start-end-session .modal-content {
+	scroll-padding-bottom: calc(var(--input-height) + var(--size-4-12));
+}
+
+/* The list can be longer than the screen: ending without it stays one tap.
+   The row covers the dialog's own padding too, or the list shows below it. */
+.strong-start-end-session .strong-start-form-modal-buttons {
+	position: sticky;
+	bottom: calc(-1 * var(--size-4-4));
+	margin-bottom: calc(-1 * var(--size-4-4));
+	padding-block: var(--size-4-2) var(--size-4-4);
+	background-color: var(--modal-background);
 }
 
 /* ---- Phone shell (M12) --------------------------------------------------------
@@ -3543,6 +3606,21 @@ body.is-mobile .strong-start-step-open {
 body.is-mobile .strong-start-session-row-title {
 	height: 44px;
 	line-height: 44px;
+}
+
+body.is-mobile .strong-start-end-review-tick,
+body.is-mobile details.strong-start-end-review-group > summary,
+body.is-mobile .strong-start-loose-end > * {
+	min-height: 44px;
+	align-content: center;
+}
+
+body.is-mobile .strong-start-end-review-tick {
+	align-items: center;
+}
+
+body.is-mobile .strong-start-end-review-tick input {
+	transform: none;
 }
 
 body.is-mobile .strong-start-roster-row .strong-start-session-link,

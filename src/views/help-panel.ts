@@ -32,7 +32,7 @@ const WEEKLY_LOOP: readonly string[] = [
 	"Create a campaign — a pitch, six truths, a front or two.",
 	"Prep a session — the eight steps, about thirty minutes.",
 	"Run it — read-optimized, tap to reveal, log as you go.",
-	"End the session — tallies and a recap.",
+	"End the session — a recap, and what changed: quests, rewards, NPCs, portents.",
 	"Unrevealed secrets carry forward, and step 1 of the next prep shows what else is open.",
 ];
 

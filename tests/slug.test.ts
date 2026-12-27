@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asciiSlug, slugify, toSafeFilename } from "../src/lib/slug";
+import { asciiSlug, noteNameFor, slugify, toSafeFilename } from "../src/lib/slug";
 
 describe("toSafeFilename", () => {
 	it("strips characters invalid in filenames", () => {
@@ -27,6 +27,19 @@ describe("toSafeFilename", () => {
 		expect(toSafeFilename("CON")).toBe("CON note");
 		expect(toSafeFilename("nul")).toBe("nul note");
 		expect(toSafeFilename("Console")).toBe("Console"); // prefix only, not reserved
+	});
+});
+
+describe("noteNameFor", () => {
+	it("keeps a short text and cuts a long one between words", () => {
+		expect(noteNameFor("Who paid Krek?")).toBe("Who paid Krek");
+		const name = noteNameFor("The baker saw them leave by the north gate, long after the bells, with a cart that nobody has asked about");
+		expect(name).toBe("The baker saw them leave by the north gate, long after the bells, with a cart");
+	});
+
+	it("cuts one without spaces, but not through an emoji", () => {
+		expect(noteNameFor("酒".repeat(100))).toHaveLength(80);
+		expect(noteNameFor("a" + "🗡".repeat(60))).toBe("a" + "🗡".repeat(39));
 	});
 });
 

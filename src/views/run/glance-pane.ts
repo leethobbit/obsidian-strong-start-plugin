@@ -17,6 +17,7 @@ import { renderMarkdown } from "../../lib/rendered-text";
 import { renderCollapsibleSection, renderEmptyState, type SectionState } from "../panel-kit";
 import { focusKey, focusRegion, preserveFocus } from "../../lib/focus-preserve";
 import { parseBulletSection } from "../../sessions/bullet-list";
+import { parseRewards } from "../../sessions/rewards";
 import { removeSection, sectionContent } from "../../lib/sections";
 import { stripFrontmatter } from "../../lib/body-split";
 import { displayText, isWikilink, tokenizeWikilinks } from "../../sessions/link-list";
@@ -179,16 +180,16 @@ export class GlancePane {
 	/** Rewards rows are prose, but inline `[[links]]` in them ("Nightculler —
 	 * stashed in [[The Lost Throne]]") deserve the same focus-pane tap. */
 	private renderRewards(body: HTMLElement, sourcePath: string, ownNotes: OwnNotes): void {
-		const rows = parseBulletSection(sectionContent(this.sessionBody, "Rewards")).rows;
+		const { rows } = parseRewards(sectionContent(this.sessionBody, "Rewards"));
 		if (rows.length === 0) {
 			renderEmptyState(body, "None yet.");
 			return;
 		}
-		const own = rows.some((row) => row.includes("[[")) ? ownNotes() : [];
+		const own = rows.some((row) => row.text.includes("[[")) ? ownNotes() : [];
 		const list = body.createEl("ul", { cls: "strong-start-run-glance-list" });
 		for (const row of rows) {
-			const item = list.createEl("li", { cls: "strong-start-run-glance-item" });
-			for (const token of tokenizeWikilinks(row)) {
+			const item = list.createEl("li", { cls: `strong-start-run-glance-item${row.done ? " is-done" : ""}` });
+			for (const token of tokenizeWikilinks(row.text)) {
 				const dest =
 					token.kind === "link" && token.target
 						? resolveLink(this.view.app, token.target, sourcePath, own)
@@ -196,6 +197,7 @@ export class GlancePane {
 				if (dest) this.renderGlanceLink(item, token.display, dest.path, "rewards");
 				else item.createSpan({ text: token.display });
 			}
+			if (row.done) item.createSpan({ cls: "strong-start-run-glance-role", text: " Handed out" });
 		}
 	}
 

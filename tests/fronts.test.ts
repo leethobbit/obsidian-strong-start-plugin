@@ -5,12 +5,14 @@ import {
 	blankFront,
 	frontFromWizardInput,
 	nextPortent,
+	nextPortents,
 	parseFronts,
 	removeFront,
 	renameFront,
 	renderFronts,
 	setFrontLine,
 	setFrontPortent,
+	setPortentDone,
 	storedFrontLine,
 	toggleFrontPortent,
 	togglePortentByText,
@@ -389,5 +391,32 @@ describe("nextPortent", () => {
 		expect(next("A goal\n**Doom:** End")).toBeNull();
 		expect(next("- [x] One")).toBeNull();
 		expect(next("- [ ] \n**Doom:** End")).toBeNull();
+	});
+});
+
+describe("nextPortents and setPortentDone", () => {
+	const section = "### Guild\n- [x] Fire\n- [ ] \n- [ ] Fire\n- [ ] Mask\n**Doom:** All.\n\n### Cult\n- [x] Bells\n**Doom:** Flood.\n\n### Guild\n- [ ] Mask";
+
+	it("names the next one of each front, but no doom", () => {
+		expect(nextPortents(section)).toEqual([
+			{ front: { index: 0, name: "Guild" }, index: 2, text: "Fire" },
+			{ front: { index: 2, name: "Guild" }, index: 0, text: "Mask" },
+		]);
+	});
+
+	it("ticks that one, once, among others that read the same", () => {
+		const [fire, mask] = nextPortents(section);
+		const once = setPortentDone(section, fire, true) ?? "";
+		expect(once).toBe(section.replace("- [ ] Fire", "- [x] Fire"));
+		expect(setPortentDone(once, fire, true)).toBe(once);
+		expect(setPortentDone(once, fire, false)).toBe(section);
+		expect(setPortentDone(section, mask, true)).toBe(section.replace(/- \[ \] Mask$/, "- [x] Mask"));
+	});
+
+	it("finds it after lines were added above, and says when it is gone", () => {
+		const [fire] = nextPortents("### Guild\n- [ ] Mask");
+		expect(setPortentDone("### Guild\n- [ ] New\n- [ ] Mask", fire, true)).toBe("### Guild\n- [ ] New\n- [x] Mask");
+		expect(setPortentDone("### Guild\n- [ ] New", fire, true)).toBeNull();
+		expect(setPortentDone("### Cult\n- [ ] Mask", fire, true)).toBeNull();
 	});
 });

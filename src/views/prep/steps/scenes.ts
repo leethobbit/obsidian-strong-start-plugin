@@ -1,6 +1,7 @@
 import { Notice, setIcon } from "obsidian";
 import { renderListSectionEditor } from "./list-section-editor";
 import { sectionEditorCtxFrom } from "./section-editor-ctx";
+import { TASK_LIST } from "../../../sessions/bullet-list";
 import { bringOverScenes, sceneCarryEnabled } from "../../../sessions/scene-carryover";
 import { findNote } from "../../../lib/find-note";
 import { tryFileOp } from "../../../lib/notify";
@@ -38,8 +39,8 @@ export function renderScenesStep(container: HTMLElement, ctx: StepContext): void
 		// Run mode toggles scenes done one-tap (`- [ ]`/`- [x]`, M6); with scene
 		// carry-over on, prep can too, so scenes played without Run mode can
 		// still be marked.
-		taskAware: true,
-		withDoneToggle: carryOn,
+		format: TASK_LIST,
+		doneToggle: carryOn ? { done: "Played — mark unplayed", notDone: "Mark played" } : undefined,
 		// Per-scene detail block (run-screen redesign): the indented text run
 		// mode expands under the scene's chevron.
 		withDetail: true,

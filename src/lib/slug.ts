@@ -27,6 +27,16 @@ export function toSafeFilename(name: string): string {
 	return RESERVED_BASENAMES.test(cleaned) ? `${cleaned} note` : cleaned;
 }
 
+/** The name for a note about `text`, which can be a whole sentence: that is
+ * longer than some systems let a file's name be. */
+export function noteNameFor(text: string, max = 80): string {
+	const name = toSafeFilename(text);
+	if (name.length <= max) return name;
+	const lastSpace = name.lastIndexOf(" ", max);
+	// Without a space: not through the middle of an emoji.
+	return toSafeFilename(name.slice(0, lastSpace > 0 ? lastSpace : max).replace(/[\uD800-\uDBFF]$/, ""));
+}
+
 /**
  * Lowercase, dash-separated slug — a custom table's default `tableId`
  * (SCHEMA.md). Letters of every alphabet count, in the form Windows and Linux

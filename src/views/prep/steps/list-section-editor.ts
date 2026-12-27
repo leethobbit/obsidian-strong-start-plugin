@@ -1,12 +1,6 @@
 import { debounce, setIcon } from "obsidian";
 import { sectionContent } from "../../../lib/sections";
-import {
-	parseBulletSection,
-	parseTaskBulletSection,
-	renderBulletRows,
-	renderTaskBulletRows,
-	type TaskRow,
-} from "../../../sessions/bullet-list";
+import { PLAIN_LIST, TASK_LIST, type ListFormat, type TaskRow } from "../../../sessions/bullet-list";
 import { preserveFocus } from "../../../lib/focus-preserve";
 import { mountRollChip, type RegisterDomEvent } from "../../roll-chip";
 import type { RollResult } from "../../../tables/types";
@@ -40,14 +34,12 @@ export interface ListSectionOptions {
 	heading: string;
 	placeholder: string;
 	hint: string;
-	/** Round-trip `- [ ]`/`- [x]` done flags. Without `withDoneToggle` the
-	 * editor only edits row text and run mode owns toggling done. Defaults to
-	 * false: Rewards has no done concept and stays on plain `-` bullets
-	 * (docs/plan.md M6). */
-	taskAware?: boolean;
-	/** Per-row played/done toggle, so prep can mark scenes played after the
-	 * fact (scene carry-over keys off it). Requires `taskAware`. Scenes only. */
-	withDoneToggle?: boolean;
+	/** How the rows are written in the note. Bullets without boxes by default. */
+	format?: ListFormat;
+	/** A button on each row that ticks its box, and what it is called while the
+	 * row is and isn't ticked. For groups that don't use run mode. Not for
+	 * `PLAIN_LIST`. */
+	doneToggle?: { done: string; notDone: string };
 	/** Optional roll affordance shown beside any currently-empty row — the
 	 * uniform suggestion chip (Insert/Reroll/×), never auto-filling
 	 * (AGENTS.md "Rolls never auto-insert"). Foundation's Six truths editor
@@ -55,8 +47,7 @@ export interface ListSectionOptions {
 	dice?: ListSectionDiceOptions;
 	/** Per-row detail editing (`TaskRow.detail` — the indented block run mode
 	 * expands under a scene). Adds a toggle button per row opening an indented
-	 * textarea. Requires `taskAware`; ignored otherwise. Scenes only —
-	 * Rewards/Six truths have no detail concept. */
+	 * textarea. Only with `TASK_LIST`: the others have no detail. */
 	withDetail?: boolean;
 }
 
@@ -66,8 +57,7 @@ const MOVE_DOWN = '[aria-label="Move down"]';
 
 /** Editing-surface row: `TaskRow` plus a transient open flag for the detail
  * textarea. The flag lives on the row (not an index set) so move/remove carry
- * it with the row; `renderTaskBulletRows` only reads text/done/detail, so it
- * never leaks into the note. */
+ * it with the row; no `ListFormat` writes it into the note. */
 interface EditorRow extends TaskRow {
 	detailOpen?: boolean;
 }
@@ -80,20 +70,10 @@ export interface ListSectionEditorHandle {
 	addRow(text: string): void;
 }
 
-function parse(content: string, taskAware: boolean): { rows: TaskRow[]; malformed: boolean } {
-	if (taskAware) return parseTaskBulletSection(content);
-	const plain = parseBulletSection(content);
-	return { rows: plain.rows.map((text) => ({ text, done: false })), malformed: plain.malformed };
-}
-
-function render(rows: readonly TaskRow[], taskAware: boolean): string {
-	return taskAware ? renderTaskBulletRows(rows) : renderBulletRows(rows.map((row) => row.text));
-}
-
 /**
  * Shared one-line-row list editor bound to a managed body section — used by
  * the Scenes and Rewards prep steps and the Foundation sub-tab's Six truths
- * editor (only heading/copy/`taskAware`/`dice` differ). Keeps its own local
+ * editor (only heading/copy/`format`/`dice` differ). Keeps its own local
  * `rows` array as the editing surface's source of truth; writes through
  * `ctx.writeSection` on idle debounce and on blur, and never reads back
  * through a fresh body snapshot after a local edit (that would replay the
@@ -105,10 +85,10 @@ export function renderListSectionEditor(
 	body: string,
 	options: ListSectionOptions
 ): ListSectionEditorHandle {
-	const taskAware = options.taskAware ?? false;
-	const withDetail = (options.withDetail ?? false) && taskAware;
-	const withDoneToggle = (options.withDoneToggle ?? false) && taskAware;
-	const parsed = parse(sectionContent(body, options.heading), taskAware);
+	const format = options.format ?? PLAIN_LIST;
+	const withDetail = (options.withDetail ?? false) && format === TASK_LIST;
+	const { doneToggle } = options;
+	const parsed = format.parse(sectionContent(body, options.heading));
 
 	if (parsed.malformed) {
 		renderMalformedBanner(container, ctx, options.heading);
@@ -125,7 +105,7 @@ export function renderListSectionEditor(
 	ctx.registerDebounce(debouncedCommit);
 
 	function commit(): void {
-		void ctx.writeSection(options.heading, render(rows, taskAware));
+		void ctx.writeSection(options.heading, format.render(rows));
 	}
 
 	/** Redraw, then put the focus on the first of `controls` that can be used in
@@ -151,14 +131,14 @@ export function renderListSectionEditor(
 
 		rows.forEach((row, index) => {
 			const rowEl = listEl.createDiv({
-				cls: `strong-start-list-row${withDoneToggle && row.done ? " is-done" : ""}`,
+				cls: `strong-start-list-row${doneToggle && row.done ? " is-done" : ""}`,
 				attr: { "data-key": rowKey(index) },
 			});
-			if (withDoneToggle) {
+			if (doneToggle) {
 				const doneBtn = rowEl.createEl("button", {
 					cls: "strong-start-icon-button strong-start-list-row-done-toggle",
 					attr: {
-						"aria-label": row.done ? "Played — mark unplayed" : "Mark played",
+						"aria-label": row.done ? doneToggle.done : doneToggle.notDone,
 						"aria-pressed": row.done ? "true" : "false",
 						type: "button",
 					},
@@ -170,7 +150,7 @@ export function renderListSectionEditor(
 					doneBtn.disabled = rows[index].text.trim().length === 0;
 				});
 				ctx.registerDomEvent(doneBtn, "click", () => {
-					rows[index] = { ...rows[index], done: !rows[index].done };
+					rows[index] = { ...rows[index], done: !rows[index].done, isPlain: false };
 					rebuildRows(index, ".strong-start-list-row-done-toggle");
 					commit();
 				});

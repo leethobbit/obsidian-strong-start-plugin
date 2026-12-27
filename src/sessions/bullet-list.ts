@@ -2,6 +2,7 @@
 // for the list-section editor shared by the Scenes and Rewards steps
 // (src/views/prep/steps/list-section-editor.ts), plus task-row parsing
 // (`- [ ]`/`- [x]`) for run mode's one-tap Scenes checklist (docs/plan.md M6).
+// What the boxes under Rewards mean: rewards.ts.
 
 export interface BulletParseResult {
 	/** One line of prose per row, in order. */
@@ -25,11 +26,19 @@ export interface TaskRow {
 	 * the bullet has no indented content, so flat rows deep-equal their
 	 * pre-detail shape. */
 	detail?: string;
+	/** Rewards only: a bullet without a box, which doesn't say either way. */
+	isPlain?: boolean;
 }
 
 export interface TaskParseResult {
 	rows: TaskRow[];
 	malformed: boolean;
+}
+
+/** How a section's rows are written, for the list-section editor. */
+export interface ListFormat {
+	parse: (section: string) => TaskParseResult;
+	render: (rows: readonly TaskRow[]) => string;
 }
 
 const TASK_BULLET_RE = /^\s*[-*]\s+\[([ xX])\]\s+(.*)$/;
@@ -110,10 +119,9 @@ function attachDetail(row: TaskRow, buffered: string[]): void {
  * Task-aware parse: same line-by-line tolerance as `parseBulletSection`, but
  * reads each row's done flag off `- [ ]`/`- [x]` checkbox syntax — a plain
  * `-`/`*` bullet (no checkbox) reads as not-done, so any section that predates
- * run mode (or was hand-edited without checkboxes) round-trips cleanly. Used
- * by run mode's Scenes checklist directly, and by the prep board's
- * list-section editor when `taskAware` (Scenes only — Rewards has no done
- * concept and stays on the plain functions above).
+ * run mode (or was hand-edited without checkboxes) round-trips cleanly. For
+ * Scenes: in run mode's checklist, and in the prep board's list-section editor
+ * (`TASK_LIST`).
  *
  * Indented lines (space or tab) following a row are that row's detail block —
  * including indented sub-bullets, which previously flattened into top-level
@@ -195,17 +203,9 @@ export function setTaskDone(section: string, ref: TaskRef, done: boolean): strin
 	return null;
 }
 
-/** Add one bullet at the end of a section, leaving the rest as it is. */
-export function appendBullet(section: string, text: string): string {
-	return appendLines(section, `- ${text}`);
-}
-
-/** The same for whole scenes, detail included. */
+/** Add rows at the end of a section, detail included, leaving the rest as it is. */
 export function appendTaskRows(section: string, rows: readonly TaskRow[]): string {
-	return appendLines(section, renderTaskBulletRows(rows));
-}
-
-function appendLines(section: string, lines: string): string {
+	const lines = renderTaskBulletRows(rows);
 	return section.trim().length === 0 ? lines : `${section.trimEnd()}\n${lines}`;
 }
 
@@ -234,3 +234,14 @@ export function renderTaskBulletRows(rows: readonly TaskRow[]): string {
 	}
 	return lines.join("\n");
 }
+
+/** Bullets without boxes. */
+export const PLAIN_LIST: ListFormat = {
+	parse: (section) => {
+		const { rows, malformed } = parseBulletSection(section);
+		return { rows: rows.map((text) => ({ text, done: false })), malformed };
+	},
+	render: (rows) => renderBulletRows(rows.map((row) => row.text)),
+};
+
+export const TASK_LIST: ListFormat = { parse: parseTaskBulletSection, render: renderTaskBulletRows };

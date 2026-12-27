@@ -7,7 +7,7 @@
 
 import { normalizePath, TFile, type App } from "obsidian";
 import { addLink } from "../sessions/link-list";
-import { appendBullet, parseTaskBulletSection } from "../sessions/bullet-list";
+import { appendTaskRows, parseTaskBulletSection } from "../sessions/bullet-list";
 import { parentPath } from "../lib/new-note";
 import { updateNoteSection } from "../lib/note-sections";
 import { replaceSection } from "../lib/sections";
@@ -43,7 +43,7 @@ export async function appendSessionBullet(app: App, session: SessionModel, headi
 			appended = false;
 			return null;
 		}
-		return appendBullet(current, text);
+		return appendTaskRows(current, [{ text, done: false }]);
 	});
 	return appended;
 }

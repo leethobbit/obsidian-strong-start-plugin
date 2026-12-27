@@ -11,6 +11,8 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 - Prep, step 1: "Since last time" shows the previous session's recap and what is still open: the players' wishes, unplayed scenes, open quests, and what comes next on each front. One press turns a line into a scene or a secret.
 - Prep: the NPCs and Locations steps offer what the previous session listed, one press to add. An NPC marked as dead isn't offered.
+- End session asks what has changed, after the recap: quests finished, rewards handed out, NPCs who died, and portents that came true (folded, in case the players can see your screen). A loose end you type there becomes a secret for the next session or a quest. All of it can be skipped.
+- Rewards can be ticked as handed out, in Prep and when you end the session. Those left over show up in "Since last time", one press to add them again. Rewards from before this version aren't brought up until you end their session.
 
 ### Fixed
 

@@ -144,3 +144,10 @@ export function tokenizeWikilinks(text: string): LinkToken[] {
 	if (last < text.length) tokens.push({ kind: "text", display: text.slice(last) });
 	return tokens;
 }
+
+/** A line with its links shown by name. */
+export function shownText(text: string): string {
+	return tokenizeWikilinks(text)
+		.map((token) => token.display)
+		.join("");
+}

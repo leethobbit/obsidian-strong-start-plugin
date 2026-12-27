@@ -83,7 +83,7 @@ export async function createStarterCampaign(app: App, campaignRoot: string): Pro
 	let body = sessionBodyScaffold();
 	body = replaceSection(body, "Strong start", adventure.strongStart);
 	body = replaceSection(body, "Scenes", adventure.scenes.map((s) => `- [ ] ${s}`).join("\n"));
-	body = replaceSection(body, "Rewards", adventure.rewards.map((r) => `- ${r}`).join("\n"));
+	body = replaceSection(body, "Rewards", adventure.rewards.map((r) => `- [ ] ${r}`).join("\n"));
 
 	const fm: SessionFm = {
 		campaign: link,

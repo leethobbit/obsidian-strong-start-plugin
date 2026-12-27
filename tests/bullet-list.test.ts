@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-	appendBullet,
+	appendTaskRows,
 	parseBulletSection,
 	parseTaskBulletSection,
 	renderBulletRows,
@@ -251,10 +251,11 @@ describe("setTaskDone", () => {
 	});
 });
 
-describe("appendBullet", () => {
+describe("appendTaskRows", () => {
 	it("adds a line and leaves the rest of the section as it is", () => {
 		const section = "- [x] Mill\n    detail\n* Bridge\n";
-		expect(appendBullet(section, "Tower")).toBe("- [x] Mill\n    detail\n* Bridge\n- Tower");
-		expect(appendBullet("\n", "Tower")).toBe("- Tower");
+		const tower = { text: "Tower", done: false, detail: "tall" };
+		expect(appendTaskRows(section, [tower])).toBe("- [x] Mill\n    detail\n* Bridge\n- [ ] Tower\n    tall");
+		expect(appendTaskRows("\n", [tower])).toBe("- [ ] Tower\n    tall");
 	});
 });

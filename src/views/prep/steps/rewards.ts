@@ -1,5 +1,6 @@
 import { generateTreasure } from "../../../generators/treasure";
 import { oneLiner } from "../../../generators/types";
+import { REWARD_LIST } from "../../../sessions/rewards";
 import { mountRollChip } from "../../roll-chip";
 import { renderListSectionEditor } from "./list-section-editor";
 import { sectionEditorCtxFrom } from "./section-editor-ctx";
@@ -11,7 +12,9 @@ export function renderRewardsStep(container: HTMLElement, ctx: StepContext): voi
 		stepId: "rewards",
 		heading: "Rewards",
 		placeholder: "A reward…",
-		hint: "What will they be excited to find?",
+		hint: "What will they be excited to find? Tick what has been handed out: the next session's prep shows the rest again.",
+		format: REWARD_LIST,
+		doneToggle: { done: "Handed out — mark not handed out", notDone: "Mark handed out" },
 	});
 
 	// "Roll treasure" composes the treasure generator's lines into one

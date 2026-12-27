@@ -5,10 +5,11 @@ import { resolveLink } from "../../../lib/note-link";
 import { renderMarkdown } from "../../../lib/rendered-text";
 import { sectionContent } from "../../../lib/sections";
 import { parseTaskBulletSection } from "../../../sessions/bullet-list";
+import { addReward, parseRewards } from "../../../sessions/rewards";
 import { addScenes, autoCarryScenes, sceneCarryEnabled } from "../../../sessions/scene-carryover";
 import { addSecret } from "../../../sessions/secrets-ops";
-import { tokenizeWikilinks } from "../../../sessions/link-list";
-import { isMadeFrom, openThreads, recapOf, type Thread, type ThreadGroup } from "../../../sessions/since-last-time";
+import { shownText, tokenizeWikilinks } from "../../../sessions/link-list";
+import { isMadeFrom, openThreads, recapOf, type Thread, type ThreadGroup, type ThreadKind } from "../../../sessions/since-last-time";
 import { renderCollapsibleSection, SectionState } from "../../panel-kit";
 import type { SessionModel } from "../../../sessions/types";
 import type { OtherNotes, StepContext } from "../step-context";
@@ -20,7 +21,7 @@ const wholeRecaps = new Set<string>();
 
 /**
  * Below the characters in step 1: the previous session's recap, and what is
- * still open. One press makes a line a scene or a secret of this session.
+ * still open. One press makes a line a scene, a secret or a reward of this session.
  * Resolves when the recap is drawn.
  */
 export async function renderSinceLastTime(container: HTMLElement, ctx: StepContext): Promise<void> {
@@ -96,8 +97,11 @@ async function renderRecap(container: HTMLElement, ctx: StepContext, prior: Sess
 type CampaignNotes = ReadonlyArray<{ name: string; path: string }>;
 
 function renderGroup(container: HTMLElement, ctx: StepContext, group: ThreadGroup, own?: CampaignNotes): void {
-	const scenes = parseTaskBulletSection(sectionContent(ctx.body, "Scenes")).rows;
-	const secrets = ctx.session.secrets.filter((secret) => !secret.archived);
+	const rowsOf: Record<ThreadKind, ReadonlyArray<{ text: string; detail?: string }>> = {
+		scene: parseTaskBulletSection(sectionContent(ctx.body, "Scenes")).rows,
+		secret: ctx.session.secrets.filter((secret) => !secret.archived),
+		reward: parseRewards(sectionContent(ctx.body, "Rewards")).rows,
+	};
 
 	container.createEl("h4", { cls: "strong-start-thread-heading", text: group.label });
 	const list = container.createEl("ul", { cls: "strong-start-thread-list" });
@@ -105,9 +109,8 @@ function renderGroup(container: HTMLElement, ctx: StepContext, group: ThreadGrou
 		const row = list.createEl("li", { cls: "strong-start-thread", attr: { "data-key": `thread-${thread.key}` } });
 		renderText(row, ctx, thread, own);
 		const buttons = row.createDiv({ cls: "strong-start-thread-buttons" });
-		renderAddButton(buttons, ctx, thread, "scene", scenes.some((scene) => isMadeFrom(thread, scene)), () => addAsScene(ctx, thread));
-		if (group.canBeSecret) {
-			renderAddButton(buttons, ctx, thread, "secret", secrets.some((secret) => isMadeFrom(thread, secret)), () => addAsSecret(ctx, thread));
+		for (const kind of group.canBe) {
+			renderAddButton(buttons, ctx, thread, kind, rowsOf[kind].some((there) => isMadeFrom(thread, there)));
 		}
 	}
 }
@@ -121,7 +124,7 @@ function renderText(row: HTMLElement, ctx: StepContext, thread: Thread, own?: Ca
 		}
 		const link = textEl.createEl("a", { cls: "strong-start-session-link", text, attr: { href: "#" } });
 		// In the middle of a sentence it can't be as tall as a button.
-		link.toggleClass("is-whole-line", text === shownText(thread));
+		link.toggleClass("is-whole-line", text === shownLine(thread));
 		ctx.registerDomEvent(link, "click", (evt) => {
 			evt.preventDefault();
 			void ctx.openNote(path);
@@ -136,11 +139,12 @@ function renderText(row: HTMLElement, ctx: StepContext, thread: Thread, own?: Ca
 	if (thread.from) textEl.createSpan({ cls: "strong-start-thread-from", text: thread.from });
 }
 
-/** The line with its links shown by name. */
-function shownText(thread: Thread): string {
-	if (thread.path !== undefined) return thread.text;
-	return tokenizeWikilinks(thread.text).map((token) => token.display).join("");
+/** The line as it reads. The text of one with a note is that note's name. */
+function shownLine(thread: Thread): string {
+	return thread.path === undefined ? shownText(thread.text) : thread.text;
 }
+
+const KIND_LABELS: Record<ThreadKind, string> = { scene: "Scene", secret: "Secret", reward: "Reward" };
 
 /** Stays where it is once the line has been added, but does nothing more: a
  * second click must not land on something else. */
@@ -148,11 +152,10 @@ function renderAddButton(
 	container: HTMLElement,
 	ctx: StepContext,
 	thread: Thread,
-	kind: "scene" | "secret",
-	isThere: boolean,
-	add: () => Promise<boolean>
+	kind: ThreadKind,
+	isThere: boolean
 ): void {
-	const shown = shownText(thread);
+	const shown = shownLine(thread);
 	const button = container.createEl("button", {
 		cls: "strong-start-thread-add",
 		attr: {
@@ -162,7 +165,7 @@ function renderAddButton(
 		},
 	});
 	setIcon(button.createSpan({ cls: "strong-start-thread-add-icon" }), isThere ? "check" : "plus");
-	button.createSpan({ text: kind === "scene" ? "Scene" : "Secret" });
+	button.createSpan({ text: KIND_LABELS[kind] });
 	if (isThere) {
 		button.addClass("is-added");
 		button.setAttribute("aria-disabled", "true");
@@ -171,22 +174,40 @@ function renderAddButton(
 	// The button is replaced before the note is saved.
 	const view = container.closest<HTMLElement>(".strong-start-view");
 	ctx.registerDomEvent(button, "click", () => {
-		void add().then((added) => {
+		void ADD[kind](ctx, thread).then((added) => {
 			if (added && view) announce(view, `Added to the ${kind}s.`);
 		});
 	});
 }
 
+const ADD: Record<ThreadKind, (ctx: StepContext, thread: Thread) => Promise<boolean>> = {
+	scene: addAsScene,
+	secret: addAsSecret,
+	reward: addAsReward,
+};
+
 async function addAsScene(ctx: StepContext, thread: Thread): Promise<boolean> {
 	const { text, detail } = thread;
 	const row = detail === undefined ? { text, done: false } : { text, done: false, detail };
+	return addTo(ctx, "Scenes", (section) => addScenes(section, [row], (there) => isMadeFrom(thread, there)));
+}
+
+async function addAsReward(ctx: StepContext, thread: Thread): Promise<boolean> {
+	return addTo(ctx, "Rewards", (section) => addReward(section, thread.text));
+}
+
+async function addTo(
+	ctx: StepContext,
+	heading: "Scenes" | "Rewards",
+	add: (section: string) => { section: string; added: number } | null
+): Promise<boolean> {
 	let isList = true;
-	const saved = await ctx.editSection("Scenes", (section) => {
-		const result = addScenes(section, [row], (there) => isMadeFrom(thread, there));
+	const saved = await ctx.editSection(heading, (section) => {
+		const result = add(section);
 		isList = result !== null;
 		return result && result.added > 0 ? result.section : null;
 	});
-	if (saved && !isList) new Notice("Scenes were edited outside the board. Open the note to fix them first.");
+	if (saved && !isList) new Notice(`${heading} were edited outside the board. Open the note to fix them first.`);
 	return saved && isList;
 }
 
