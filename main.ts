@@ -67,6 +67,7 @@ export default class LazyCampaignPlugin extends Plugin {
 	createdSession: { path: string; campaignPath: string } | null = null;
 	/** When `createSession` last made one. */
 	private sessionCreatedAt = 0;
+	private isUnloaded = false;
 	/** How long each session has been played, across restarts. */
 	runClocks = new RunClocks([], () => undefined);
 	store: CampaignStore | null = null;
@@ -162,8 +163,7 @@ export default class LazyCampaignPlugin extends Plugin {
 					if (!created) return;
 					this.runClocks.resetIn(created.file.parent?.path ?? "");
 					new Notice("Demo campaign created — delete its folder to remove it.");
-					await this.selectNewCampaign(created.id);
-					await this.openView("home");
+					if (await this.selectNewCampaign(created.id)) await this.openView("home");
 				})();
 			},
 		});
@@ -260,6 +260,7 @@ export default class LazyCampaignPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.isUnloaded = true;
 		// Never detach leaves here — Obsidian owns leaf lifecycle. The view's
 		// own onClose() tears down its store subscription.
 	}
@@ -283,8 +284,7 @@ export default class LazyCampaignPlugin extends Plugin {
 		if (!created) return false;
 		this.runClocks.resetIn(created.file.parent?.path ?? "");
 		new Notice("Whitesparrow is ready — session 1 is fully prepped; swap the sample party for your own.");
-		await this.selectNewCampaign(created.id);
-		await this.openView("home");
+		if (await this.selectNewCampaign(created.id)) await this.openView("home");
 		return true;
 	}
 
@@ -304,11 +304,14 @@ export default class LazyCampaignPlugin extends Plugin {
 	}
 
 	/** Make a campaign that was just created the active one. Resolves when the
-	 * store lists it: a panel opened before that would show another one. */
-	async selectNewCampaign(campaignId: string): Promise<void> {
+	 * store lists it: a panel opened before that would show another one. False
+	 * if there is nothing to open any more: another campaign was picked, or the
+	 * plugin switched off. */
+	async selectNewCampaign(campaignId: string): Promise<boolean> {
 		this.ui.lastCampaignId = campaignId; // first: the store's news redraws the header
 		await this.persist();
 		await this.store?.whenListed(campaignId);
+		return !this.isUnloaded && this.ui.lastCampaignId === campaignId;
 	}
 
 	/** Create the next session note and make it the one every panel shows. The
@@ -334,8 +337,10 @@ export default class LazyCampaignPlugin extends Plugin {
 		return file;
 	}
 
+	/** Unless another campaign was opened meanwhile: Prep would show that one. */
 	async createSessionAndOpen(campaign: CampaignModel): Promise<void> {
-		if (await this.createSession(campaign)) await this.openView("prep");
+		const created = await this.createSession(campaign);
+		if (created && this.activeCampaign()?.path === campaign.path) await this.openView("prep");
 	}
 
 	/** The "Copy session sheet" command's global entry point (Prep's toolbar

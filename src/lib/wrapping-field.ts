@@ -28,7 +28,7 @@ export function createWrappingField(container: HTMLElement, options: WrappingFie
 		fitToText(field);
 		// The browser has scrolled to the caret already, but to where it was in the lower field.
 		const atEnd = field.selectionEnd === field.value.length;
-		if (atEnd && field.offsetHeight > height) field.scrollIntoView({ block: "nearest" });
+		if (atEnd && field.offsetHeight > height) showEnd(field);
 	});
 	registerDomEvent(field, "keydown", (evt) => {
 		if (evt.isComposing || evt.key !== "Enter") return; // Enter can confirm an IME candidate
@@ -53,6 +53,18 @@ export function setFieldText(field: HTMLInputElement | HTMLTextAreaElement, text
 function fitToText(field: HTMLInputElement | HTMLTextAreaElement): void {
 	const wrapper = field.parentElement;
 	if (wrapper?.hasClass(WRAPPER_CLASS)) wrapper.setAttribute("data-text", field.value || field.placeholder);
+}
+
+/** Not with `scrollIntoView`: if the start of a long text is out of sight, that
+ * would show it again, and move the page under what is being typed. */
+function showEnd(field: HTMLElement): void {
+	let page = field.parentElement;
+	while (page && !(page.scrollHeight > page.clientHeight && /auto|scroll/.test(getComputedStyle(page).overflowY))) {
+		page = page.parentElement;
+	}
+	if (!page) return;
+	const below = field.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom;
+	if (below > 0) page.scrollTop += Math.ceil(below);
 }
 
 /** The text of the field, for the note. Pasted text can have several lines, and

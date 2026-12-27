@@ -39,6 +39,8 @@ const REREAD_MS = 4000;
 interface SessionPatch {
 	path: string;
 	mutate: (fm: SessionFm) => SessionFm;
+	/** Its save failed, and it isn't on its way again. */
+	failed: boolean;
 }
 
 /**
@@ -257,6 +259,8 @@ export class PrepPanel {
 			else {
 				void this.sections.isCurrent(path).then((current) => {
 					if (!current) this.rebuildQueue.request();
+					// A redraw does this too. Whatever locked the note may be done.
+					else if (!this.pending.busy) this.retryFailed(path);
 				});
 			}
 			return;
@@ -485,9 +489,9 @@ export class PrepPanel {
 	/** Save again what couldn't be before, in the note at `path` or in any. */
 	private retryFailed(path?: string): void {
 		this.sections.retry(path);
-		const paths = new Set(this.unsavedPatches.map((patch) => currentPath(this.view.app, patch.path)));
-		for (const unsaved of paths) {
-			if (path === undefined || this.isNoteAt(path, unsaved)) void this.savePatches(unsaved);
+		const failed = this.unsavedPatches.filter((patch) => patch.failed);
+		for (const note of new Set(failed.map((patch) => currentPath(this.view.app, patch.path)))) {
+			if (path === undefined || this.isNoteAt(path, note)) void this.savePatches(note);
 		}
 	}
 
@@ -917,13 +921,14 @@ export class PrepPanel {
 		// landed in between.
 		const open = this.session;
 		if (open && this.isNoteAt(path, open.path)) this.session = { ...open, ...mutate(toSessionFm(open)) };
-		this.unsavedPatches.push({ path, mutate });
+		this.unsavedPatches.push({ path, mutate, failed: false });
 		return this.savePatches(path);
 	}
 
 	/** One save at a time: an edit that fails has to go in ahead of the next
 	 * one, never after it. False if the note doesn't have the edits so far. */
 	private savePatches(path: string): Promise<boolean> {
+		for (const patch of this.unsavedIn(path)) patch.failed = false;
 		const saved = this.patchQueue.then(() => this.saveUnsaved(path));
 		this.patchQueue = saved;
 		return this.pending.track(saved);
@@ -946,7 +951,10 @@ export class PrepPanel {
 			() => patchSession(this.view.app, path, (fm) => applyAll(patches, fm)),
 			"Couldn't save that change — check the console for details."
 		);
-		if (saved === null) return false;
+		if (saved === null) {
+			for (const patch of patches) patch.failed = true;
+			return false;
+		}
 		forget();
 		this.sections.retry(path);
 		return true;

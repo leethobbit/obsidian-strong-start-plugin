@@ -631,8 +631,15 @@
 
 .strong-start-list-row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: flex-start;
 	gap: var(--size-4-2);
+}
+
+/* Room for some text. What doesn't fit beside it goes below. */
+.strong-start-list-row > .strong-start-wrapping-field,
+.strong-start-list-row > .strong-start-secret-retired-text {
+	flex-basis: 12em;
 }
 
 /* Beside the first line of the text. */
@@ -718,20 +725,9 @@ body.is-ios .strong-start-wrapping-field::after {
 
 /* The text on its own line: next to its buttons there is no room for it. */
 @container strong-start (max-width: 500px) {
-	.strong-start-list-row {
-		flex-wrap: wrap;
-	}
-
-	.strong-start-list-row > .strong-start-wrapping-field {
+	.strong-start-list-row > .strong-start-wrapping-field,
+	.strong-start-list-row > .strong-start-secret-retired-text {
 		flex-basis: 60%;
-	}
-
-	.strong-start-list-row-controls {
-		margin-inline-start: auto;
-	}
-
-	.strong-start-list-row-dice {
-		max-width: 100%;
 	}
 }
 
@@ -760,6 +756,7 @@ body.is-ios .strong-start-wrapping-field::after {
 	display: flex;
 	flex: 0 0 auto;
 	gap: var(--size-4-1);
+	margin-inline-start: auto;
 }
 
 .strong-start-icon-button {
@@ -1105,6 +1102,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 
 .strong-start-roll-chip-buttons {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--size-4-2);
 	margin-top: var(--size-4-1);
@@ -2531,6 +2529,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 
 .strong-start-list-row-dice {
 	flex: 0 0 auto;
+	max-width: 100%;
 }
 
 /* ---- Campaign creation wizard (M8) ------------------------------------------ */
