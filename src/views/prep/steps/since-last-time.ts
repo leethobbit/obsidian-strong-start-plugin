@@ -110,7 +110,7 @@ function renderGroup(container: HTMLElement, ctx: StepContext, group: ThreadGrou
 		renderText(row, ctx, thread, own);
 		const buttons = row.createDiv({ cls: "strong-start-thread-buttons" });
 		for (const kind of group.canBe) {
-			renderAddButton(buttons, ctx, thread, kind, rowsOf[kind].some((there) => isMadeFrom(thread, there)));
+			renderAddButton(buttons, ctx, thread, kind, rowsOf[kind].some((there) => isMadeFrom(thread, kind, there)));
 		}
 	}
 }
@@ -189,12 +189,13 @@ const ADD: Record<ThreadKind, (ctx: StepContext, thread: Thread) => Promise<bool
 async function addAsScene(ctx: StepContext, thread: Thread): Promise<boolean> {
 	const { text, detail } = thread;
 	const row = detail === undefined ? { text, done: false } : { text, done: false, detail };
-	return addTo(ctx, "Scenes", (section) => addScenes(section, [row], (there) => isMadeFrom(thread, there)));
+	return addTo(ctx, "Scenes", (section) => addScenes(section, [row], (there) => isMadeFrom(thread, "scene", there)));
 }
 
 async function addAsReward(ctx: StepContext, thread: Thread): Promise<boolean> {
 	const { text, detail } = thread;
-	return addTo(ctx, "Rewards", (section) => addReward(section, detail === undefined ? { text } : { text, detail }));
+	const reward = detail === undefined ? { text } : { text, detail };
+	return addTo(ctx, "Rewards", (section) => addReward(section, reward, (there) => isMadeFrom(thread, "reward", there)));
 }
 
 async function addTo(
@@ -215,7 +216,7 @@ async function addTo(
 async function addAsSecret(ctx: StepContext, thread: Thread): Promise<boolean> {
 	const id = newId("s");
 	const saved = ctx.patchFrontmatter((fm) => {
-		const isThere = fm.secrets.some((secret) => !secret.archived && isMadeFrom(thread, secret));
+		const isThere = fm.secrets.some((secret) => !secret.archived && isMadeFrom(thread, "secret", secret));
 		return isThere ? fm : { ...fm, secrets: addSecret(fm.secrets, id, thread.text) };
 	});
 	ctx.requestRerender();

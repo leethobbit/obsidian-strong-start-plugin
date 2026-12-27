@@ -23,7 +23,7 @@ export function toSafeFilename(name: string): string {
 		.replace(/\s+/g, " ")
 		// Windows rejects trailing dots (and dot-only names collapse to ""), and
 		// Obsidian doesn't show a file whose name starts with one.
-		.replace(/^[.\s]+|\.+$/g, "");
+		.replace(/^[.\s]+|[.\s]+$/g, "");
 	if (cleaned.length === 0) return "Untitled";
 	return RESERVED_BASENAMES.test(cleaned) ? `${cleaned} note` : cleaned;
 }

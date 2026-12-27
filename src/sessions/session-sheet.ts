@@ -5,6 +5,7 @@
 // ever copied to the clipboard, so it stays a pure function of its inputs.
 
 import { sectionContent } from "../lib/sections";
+import { atMargin } from "./rewards";
 import { parseTaskBulletSection } from "./bullet-list";
 import { displayText, isWikilink } from "./link-list";
 import type { Secret, SessionModel } from "./types";
@@ -30,12 +31,12 @@ function secretLine(secret: Secret): string {
 	return `- [${revealed ? "x" : " "}] ${secret.text}${revealed ? " (revealed)" : ""}`;
 }
 
+/** What stands below a reward stays below it. */
 function rewardRows(body: string): string[] {
-	return sectionContent(body, "Rewards")
-		.split("\n")
-		.map((line) => line.trim())
+	return atMargin(sectionContent(body, "Rewards").split("\n"))
+		.map((line) => line.trimEnd())
 		.filter((line) => line.length > 0)
-		.map((line) => (line.startsWith("-") ? line : `- ${line}`));
+		.map((line) => (/^\s|^[-*]\s/.test(line) ? line : `- ${line}`));
 }
 
 /**

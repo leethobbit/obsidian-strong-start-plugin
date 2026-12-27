@@ -78,6 +78,13 @@ describe("buildSessionSheet", () => {
 		expect(sheet).toContain("## Monsters\n\n- Owlbear");
 	});
 
+	it("keeps what stands below a reward below it", () => {
+		const sheet = buildSessionSheet("Camp", session(), "## Rewards\n- [ ] Flametongue\n    - +2d6 fire\n* [x] 120 gp\n");
+		expect(sheet).toContain("## Rewards\n\n- [ ] Flametongue\n    - +2d6 fire\n* [x] 120 gp");
+		// Indented that far, the whole list would be a block of code.
+		expect(buildSessionSheet("Camp", session(), "## Rewards\n\t- Ring\n\t\t- of fire\n\t- Rope\n")).toContain("## Rewards\n\n- Ring\n\t- of fire\n- Rope");
+	});
+
 	it("renders reward rows verbatim, adding a bullet if missing", () => {
 		const body = "## Strong start\n\n## Scenes\n\n## Rewards\n- A +1 dagger\nA silver amulet\n";
 		const sheet = buildSessionSheet("Greenhollow", session(), body);

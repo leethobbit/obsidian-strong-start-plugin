@@ -33,6 +33,7 @@ export class Component {
 /** Never drawn: tests call what its buttons call. */
 export class Modal {
 	static opened: Modal | null = null;
+	readonly scope = { register: (): void => {} };
 	constructor(readonly app: unknown) {}
 	open(): void {
 		Modal.opened = this;

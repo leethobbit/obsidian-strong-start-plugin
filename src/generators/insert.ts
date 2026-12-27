@@ -17,6 +17,7 @@ import { patchSession } from "../sessions/session-files";
 import { bulletsForLines, renderMarkdown } from "./types";
 import type { CampaignModel } from "../campaigns/types";
 import type { SessionModel } from "../sessions/types";
+import { parseRewards } from "../sessions/rewards";
 import type { LinkStepKey } from "../sessions/steps";
 import type { GeneratedResult } from "./types";
 
@@ -39,7 +40,7 @@ export async function appendSessionLink(
 export async function appendSessionBullet(app: App, session: SessionModel, heading: string, text: string): Promise<boolean> {
 	let appended = true;
 	await updateNoteSection(app, session.path, heading, (current) => {
-		if (parseTaskBulletSection(current).malformed) {
+		if ((heading === "Rewards" ? parseRewards : parseTaskBulletSection)(current).malformed) {
 			appended = false;
 			return null;
 		}

@@ -96,6 +96,23 @@ describe("what isn't a reward", () => {
 		expect(setRewardDone(section, { text: "120 gp", nth: 0 }, true)).toBe(section.replace("* 120", "* [x] 120"));
 	});
 
+	it("nor code in an indented list", () => {
+		const section = `  - Ring\n  ${FENCE}yaml\n  traits:\n    - name: Fire\n  ${FENCE}\n  - Rope`;
+		expect(texts(section)).toEqual(["Ring", "Rope"]);
+	});
+
+	it("nor a comment that opens behind other text, but one that never closes hides nothing", () => {
+		expect(texts("Cut for time: %%\n- Old sword\n%%\n- Ring\n- Potion")).toEqual(["Ring", "Potion"]);
+		expect(texts("- Potion, heals 50%%\n- Ring")).toEqual(["Potion, heals 50%%", "Ring"]);
+	});
+
+	it("but what stands below an empty bullet is", () => {
+		for (const empty of ["- ", "- [ ] "]) {
+			expect(texts(`- Rope\n${empty}\n    - 100 gp\n    - A ring`)).toEqual(["Rope", "100 gp", "A ring"]);
+			expect(parseRewards(`- Rope\n${empty}\n    - 100 gp`).malformed).toBe(false);
+		}
+	});
+
 	it("so none of those gets a box when the GM ticks another row in Prep", () => {
 		const rows = parseRewards("- Rope\n- [-] The crown (cut)").rows;
 		expect(rows.map((row) => REWARD_LIST.getsBox?.(row))).toEqual([true, false]);

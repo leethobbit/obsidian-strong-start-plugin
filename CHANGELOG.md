@@ -21,8 +21,8 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Prep: typing the full name of an NPC, location or monster and pressing Enter adds that one. It used to add the first in the list that had those words in its name.
 - Prep: the previous session's fields disappear as soon as you pick another session. While its note was slow to load, or couldn't be read, they stayed open, and what you typed was saved in the previous session. Prep now says when a note can't be read, and tries again.
 - On a phone: swiping a dialog down with something filled in, then choosing "Keep editing", left it off the screen with no way back. Such a dialog now stays where it is; its buttons still let you leave.
-- Dialogs can't be changed while they are saving. What you typed in that moment was lost.
-- Prep: rewards with points below them keep those points. Changing anything in the list used to turn them into rewards of their own.
+- Dialogs can't be changed while they are saving, and say so if it takes a moment. What you typed in that moment was lost.
+- Prep: rewards with points below them keep those points. Changing anything in the list used to turn them into rewards of their own. "Copy session sheet" did the same.
 - A new note whose name starts with dots ("...and who paid?") gets a name without them. Obsidian hid the note.
 - Prep and Run: when two campaigns have a note of the same name, a session's NPCs, locations and monsters lead to its own campaign's.
 - Links to notes work wherever Strong Start shows a note's text: the strong start, scene details and opened notes in Run, and the pitch, house rules and session zero on Home. Clicking one did nothing.

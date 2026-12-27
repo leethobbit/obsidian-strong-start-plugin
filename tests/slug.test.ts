@@ -24,6 +24,7 @@ describe("toSafeFilename", () => {
 		// Obsidian doesn't show such a file.
 		expect(toSafeFilename("...and who paid the guards?")).toBe("and who paid the guards");
 		expect(toSafeFilename(". . .")).toBe("Untitled");
+		expect(toSafeFilename("Greenhollow ...")).toBe("Greenhollow");
 	});
 
 	it("defuses Windows reserved device names", () => {

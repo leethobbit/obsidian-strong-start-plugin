@@ -73,9 +73,14 @@ describe("openThreads", () => {
 	it("keeps what stands below a reward, and shows a link in a front's name as its text", () => {
 		const groups = threads({ priorBody: "## Rewards\n- [ ] Chest\n    - a ring\n", campaignBody: "## Fronts\n### Red [[Tilly|hats]]\n- [ ] Mask\n" });
 		expect(groups.flatMap((g) => g.threads)).toEqual([
-			{ key: "reward-Chest", text: "Chest", detail: "- a ring" },
+			{ key: "reward-Chest", text: "Chest", detail: "- a ring", hasTwin: false },
 			{ key: "front-Red [[Tilly|hats]]-Mask", text: "Mask", from: "Red hats" },
 		]);
+	});
+
+	it("tells two rewards of one name apart by what stands below them", () => {
+		const [group] = threads({ priorBody: "## Rewards\n- [ ] Potion\n    of healing\n- [ ] Potion\n    of flying\n" });
+		expect(group.threads.map((t) => [t.detail, t.hasTwin])).toEqual([["of healing", true], ["of flying", true]]);
 	});
 
 	it("names the rewards that weren't handed out, not those that don't say", () => {
@@ -123,8 +128,8 @@ describe("recapOf", () => {
 
 describe("isMadeFrom", () => {
 	it("ignores case and spaces around it, and a detail reworded since", () => {
-		expect(isMadeFrom({ text: " the bridge", detail: "Troll" }, { text: "The Bridge ", detail: "Two trolls" })).toBe(true);
-		expect(isMadeFrom({ text: "The bridge" }, { text: "The bridges" })).toBe(false);
+		expect(isMadeFrom({ text: " the bridge", detail: "Troll" }, "scene", { text: "The Bridge ", detail: "Two trolls" })).toBe(true);
+		expect(isMadeFrom({ text: "The bridge" }, "scene", { text: "The bridges" })).toBe(false);
 	});
 
 	it("tells two scenes of one text apart by their detail", () => {
@@ -132,8 +137,10 @@ describe("isMadeFrom", () => {
 		const [bridge, mill, rest] = scenes.threads;
 		expect(scenes.threads).toHaveLength(3);
 		expect(new Set(scenes.threads.map((t) => t.key)).size).toBe(3);
-		expect(isMadeFrom(bridge, bridge)).toBe(true);
-		expect(isMadeFrom(mill, bridge)).toBe(false);
-		expect(isMadeFrom(rest, { text: "Rest", detail: "At an inn" })).toBe(true);
+		expect(isMadeFrom(bridge, "scene", bridge)).toBe(true);
+		expect(isMadeFrom(mill, "scene", bridge)).toBe(false);
+		// A secret has no detail to compare.
+		expect(isMadeFrom(mill, "secret", { text: mill.text })).toBe(true);
+		expect(isMadeFrom(rest, "scene", { text: "Rest", detail: "At an inn" })).toBe(true);
 	});
 });

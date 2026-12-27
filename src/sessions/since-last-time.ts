@@ -22,7 +22,7 @@ export interface Thread {
 	text: string;
 	/** The indented lines below a scene or a reward. */
 	detail?: string;
-	/** Another scene has the same text: only the detail tells them apart. */
+	/** Another scene or reward has the same text: only the detail tells them apart. */
 	hasTwin?: boolean;
 	/** Where it comes from, if the group's label doesn't say. */
 	from?: string;
@@ -56,16 +56,13 @@ export function openThreads(sources: ThreadSources): ThreadGroup[] {
 		{
 			id: "scenes",
 			label: "Not played yet",
-			threads: scenes.map((row) => {
-				const hasTwin = scenes.some((other) => isSameText(other, row) && !isSameDetail(other, row));
-				return { ...asThread(row), key: hasTwin ? `scene-${row.text}-${row.detail ?? ""}` : `scene-${row.text}`, hasTwin };
-			}),
+			threads: asThreads(scenes, "scene"),
 			canBe: ["scene"],
 		},
 		{
 			id: "rewards",
 			label: "Rewards not handed out",
-			threads: rewardsLeft(sources.priorBody).map((row) => ({ ...asThread(row), key: `reward-${row.text}` })),
+			threads: asThreads(rewardsLeft(sources.priorBody), "reward"),
 			// Again, or a hint at where it lies.
 			canBe: ["reward", "secret"],
 		},
@@ -96,8 +93,13 @@ export function openThreads(sources: ThreadSources): ThreadGroup[] {
 	return groups.map((group) => ({ ...group, threads: eachOnce(group.threads) })).filter((group) => group.threads.length > 0);
 }
 
-function asThread({ text, detail }: TaskRow): Pick<Thread, "text" | "detail"> {
-	return detail === undefined ? { text } : { text, detail };
+function asThreads(rows: readonly TaskRow[], kind: ThreadKind): Thread[] {
+	return rows.map((row) => {
+		const { text, detail } = row;
+		const hasTwin = rows.some((other) => isSameText(other, row) && !isSameDetail(other, row));
+		const thread = { text, key: hasTwin ? `${kind}-${text}-${detail ?? ""}` : `${kind}-${text}`, hasTwin };
+		return detail === undefined ? thread : { ...thread, detail };
+	});
 }
 
 function eachOnce(threads: readonly Thread[]): Thread[] {
@@ -124,10 +126,14 @@ export function wishesOf(priorBody: string): string[] {
 	return wishes;
 }
 
-/** True if `row`, a scene, secret or reward of the open session, is this line. The
- * detail can be reworded there, so it only counts where it has to. */
-export function isMadeFrom(thread: Pick<Thread, "text" | "detail" | "hasTwin">, row: { text: string; detail?: string }): boolean {
-	return isSameText(thread, row) && (!thread.hasTwin || isSameDetail(thread, row));
+/** True if `row`, a `kind` of the open session, is this line. The detail can be
+ * reworded there, so it only counts where it has to. A secret has none. */
+export function isMadeFrom(
+	thread: Pick<Thread, "text" | "detail" | "hasTwin">,
+	kind: ThreadKind,
+	row: { text: string; detail?: string }
+): boolean {
+	return isSameText(thread, row) && (kind === "secret" || !thread.hasTwin || isSameDetail(thread, row));
 }
 
 function isSameDetail(a: { detail?: string }, b: { detail?: string }): boolean {

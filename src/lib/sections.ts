@@ -111,25 +111,28 @@ function withoutListFences(lines: readonly string[]): string[] {
 	});
 }
 
-/** `lines` with code blocks and `%%` comments at the left margin blanked out: a
+/** `lines` with `%%` comments and code blocks at the left margin blanked out: a
  * bullet in there isn't an item of the list around it. */
 export function withoutHiddenBlocks(lines: readonly string[]): string[] {
 	let fence: string | null = null;
 	let isComment = false;
-	return lines.map((line) => {
-		if (isComment) {
-			isComment = !line.includes("%%");
-			return "";
-		}
+	return lines.map((line, i) => {
 		if (fence !== null) {
 			if (closesFence(line, fence)) fence = null;
 			return "";
 		}
+		// An odd number of marks: a comment opens or closes here.
+		const hasOddMark = line.split("%%").length % 2 === 0;
+		if (isComment) {
+			isComment = !hasOddMark;
+			return "";
+		}
+		// One that isn't closed in this section hides nothing.
+		isComment = hasOddMark && lines.slice(i + 1).some((later) => later.includes("%%"));
+		if (isComment && line.trimStart().startsWith("%%")) return "";
 		if (/^\s/.test(line)) return line;
 		fence = fenceOpener(line);
-		// An odd number of marks: one stays open.
-		isComment = line.startsWith("%%") && line.split("%%").length % 2 === 0;
-		return fence !== null || isComment ? "" : line;
+		return fence === null ? line : "";
 	});
 }
 

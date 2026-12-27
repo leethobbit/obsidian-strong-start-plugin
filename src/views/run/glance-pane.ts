@@ -17,7 +17,7 @@ import { renderMarkdown } from "../../lib/rendered-text";
 import { renderCollapsibleSection, renderEmptyState, type SectionState } from "../panel-kit";
 import { focusKey, focusRegion, preserveFocus } from "../../lib/focus-preserve";
 import { parseBulletSection } from "../../sessions/bullet-list";
-import { parseRewards } from "../../sessions/rewards";
+import { rewardsIn } from "../../sessions/rewards";
 import { removeSection, sectionContent } from "../../lib/sections";
 import { stripFrontmatter } from "../../lib/body-split";
 import { displayText, isWikilink, tokenizeWikilinks } from "../../sessions/link-list";
@@ -180,7 +180,7 @@ export class GlancePane {
 	/** Rewards rows are prose, but inline `[[links]]` in them ("Nightculler —
 	 * stashed in [[The Lost Throne]]") deserve the same focus-pane tap. */
 	private renderRewards(body: HTMLElement, sourcePath: string, ownNotes: OwnNotes): void {
-		const { rows } = parseRewards(sectionContent(this.sessionBody, "Rewards"));
+		const rows = rewardsIn(sectionContent(this.sessionBody, "Rewards"));
 		if (rows.length === 0) {
 			renderEmptyState(body, "None yet.");
 			return;
@@ -192,7 +192,7 @@ export class GlancePane {
 			this.renderProse(item, row.text, sourcePath, own);
 			if (row.done) item.createSpan({ cls: "strong-start-run-glance-role", text: " Handed out" });
 			for (const line of (row.detail ?? "").split("\n")) {
-				const text = line.replace(/^(\s*)[-*]\s+(?:\[[ xX]\]\s+)?/, "$1• ");
+				const text = line.replace(/^(\s*)[-*]\s+\[[xX]\]\s+/, "$1✓ ").replace(/^(\s*)[-*]\s+(?:\[ \]\s+)?/, "$1• ");
 				if (text.trim().length > 0) this.renderProse(item.createDiv({ cls: "strong-start-run-glance-detail" }), text, sourcePath, own);
 			}
 		}

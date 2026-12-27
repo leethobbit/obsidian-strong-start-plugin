@@ -37,17 +37,24 @@ function readReward(line: string): TaskRow | null {
 /** The lines with the rewards at the left margin, and only what belongs to one
  * indented. The whole list can be, or a part of it: a bullet is a sub-point if
  * it is two columns or more to the right of the reward above it. */
-function atMargin(lines: readonly string[]): string[] {
-	let margin: number | null = null;
+export function atMargin(lines: readonly string[]): string[] {
+	let margin: string | null = null;
 	return lines.map((line) => {
 		const text = line.trimStart();
 		if (text.length === 0) return "";
-		const column = line.slice(0, line.length - text.length).replace(/\t/g, "    ").length;
-		const isBullet = stripBullet(line) !== null;
-		if (margin !== null && column > margin + (isBullet ? 1 : 0)) return line;
-		margin = isBullet ? column : null;
+		const indent = line.slice(0, line.length - text.length);
+		const row = readReward(line);
+		if (margin !== null && columns(indent) > columns(margin) + (row ? 1 : 0)) {
+			return line.startsWith(margin) ? line.slice(margin.length) : line;
+		}
+		// Nothing belongs to an empty bullet.
+		margin = row && row.text.length > 0 ? indent : null;
 		return text;
 	});
+}
+
+function columns(indent: string): number {
+	return indent.replace(/\t/g, "    ").length;
 }
 
 function isReward(row: TaskRow): boolean {
@@ -62,7 +69,7 @@ export function rewardsIn(section: string): TaskRow[] {
 }
 
 function visibleLines(section: string): string[] {
-	return atMargin(withoutHiddenBlocks(section.split("\n")));
+	return withoutHiddenBlocks(atMargin(section.split("\n")));
 }
 
 /** Say of one of `rewardsIn` in the section as it is now whether it has been
@@ -84,12 +91,16 @@ export function setRewardDone(section: string, ref: TaskRef, done: boolean | nul
 	return null;
 }
 
-/** The section with `reward` as one to hand out, unless it is in there. Null
- * when it isn't a list. */
-export function addReward(section: string, reward: Pick<TaskRow, "text" | "detail">): { section: string; added: number } | null {
+/** The section with `reward` as one to hand out, unless it is in there, which
+ * `isSame` decides. Null when it isn't a list. */
+export function addReward(
+	section: string,
+	reward: Pick<TaskRow, "text" | "detail">,
+	isSame: (row: TaskRow) => boolean = (row) => isSameText(row, reward)
+): { section: string; added: number } | null {
 	const { rows, malformed } = parseRewards(section);
 	if (malformed) return null;
-	if (rows.some((row) => isSameText(row, reward))) return { section, added: 0 };
+	if (rows.some(isSame)) return { section, added: 0 };
 	return { section: appendTaskRows(section, [{ ...reward, done: false }]), added: 1 };
 }
 

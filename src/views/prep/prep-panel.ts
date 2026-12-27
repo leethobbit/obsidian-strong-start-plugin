@@ -5,7 +5,8 @@ import { selectSession } from "../../sessions/session-select";
 import { sameSession, toSessionFm, type SessionFm } from "../../sessions/session-schema";
 import { laterCopies } from "../../sessions/carryover";
 import { patchSession, type SecretChange } from "../../sessions/session-files";
-import { parseBulletSection } from "../../sessions/bullet-list";
+import { parseTaskBulletSection } from "../../sessions/bullet-list";
+import { rewardsIn } from "../../sessions/rewards";
 import { sessionBefore } from "../../sessions/scene-carryover";
 import { buildSessionSheet } from "../../sessions/session-sheet";
 import { sectionContent, withSection } from "../../lib/sections";
@@ -1000,7 +1001,7 @@ function hasContent(step: StepDef, session: SessionModel, body: string, pcCount:
 		case "section":
 			return sectionContent(body, step.sectionHeading ?? "").length > 0;
 		case "list-section":
-			return parseBulletSection(sectionContent(body, step.sectionHeading ?? "")).rows.length > 0;
+			return rowCount(step, body) > 0;
 		case "secrets":
 			return session.secrets.some((s) => !s.archived);
 		case "links":
@@ -1010,10 +1011,16 @@ function hasContent(step: StepDef, session: SessionModel, body: string, pcCount:
 	}
 }
 
+/** Without the lines that belong to a row. */
+function rowCount(step: StepDef, body: string): number {
+	const section = sectionContent(body, step.sectionHeading ?? "");
+	return (step.id === "rewards" ? rewardsIn(section) : parseTaskBulletSection(section).rows).length;
+}
+
 function summaryFor(step: StepDef, session: SessionModel, body: string): string | null {
 	switch (step.storage) {
 		case "list-section": {
-			const count = parseBulletSection(sectionContent(body, step.sectionHeading ?? "")).rows.length;
+			const count = rowCount(step, body);
 			return count > 0 ? `(${count})` : null;
 		}
 		case "secrets": {

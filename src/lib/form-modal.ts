@@ -5,8 +5,6 @@ export interface FormModalButtonsOptions {
 	ctaText: string;
 	onSubmit: () => void | Promise<void>;
 	cancelText?: string;
-	/** What the submit button says while it is saving. Its own text by default. */
-	busyText?: string;
 }
 
 /**
@@ -23,6 +21,8 @@ export interface FormModalButtonsOptions {
  */
 export abstract class FormModal extends Modal {
 	private submitting = false;
+	private isLeaving = false;
+	private cta: { el: HTMLElement; text: string } | null = null;
 	private firstInput: HTMLInputElement | HTMLTextAreaElement | null = null;
 	/** Set by the editors that hold real work (a note body, a recap): closing
 	 * one with unsaved changes asks first. Escape and a click outside the modal
@@ -36,10 +36,14 @@ export abstract class FormModal extends Modal {
 
 	constructor(app: App) {
 		super(app);
+		// While it saves nothing in the form can have the focus, and Tab would go
+		// on to the buttons behind it.
+		this.scope.register(null, "Tab", () => (this.submitting ? false : undefined));
 	}
 
 	onOpen(): void {
 		this.submitting = false;
+		this.isLeaving = false;
 		this.contentEl.empty();
 		this.contentEl.addClass("strong-start-form-modal");
 		this.contentEl.addEventListener("focusin", (evt) => {
@@ -63,6 +67,11 @@ export abstract class FormModal extends Modal {
 
 	/** Close without asking: for a submit handler that has saved everything. */
 	protected finish(): void {
+		this.leave();
+	}
+
+	private leave(): void {
+		this.isLeaving = true;
 		super.close();
 	}
 
@@ -93,7 +102,7 @@ export abstract class FormModal extends Modal {
 				return false;
 			}
 		}
-		super.close();
+		this.leave();
 		return true;
 	}
 
@@ -139,13 +148,19 @@ export abstract class FormModal extends Modal {
 		const { contentEl } = this;
 		const focused = contentEl.ownerDocument.activeElement;
 		contentEl.inert = true;
+		const { cta } = this;
+		// Most saves are done before anyone could read it.
+		const slow = window.setTimeout(() => cta?.el.setText("Saving…"), 200);
 		try {
 			await onSubmit();
 		} finally {
+			window.clearTimeout(slow);
+			cta?.el.setText(cta.text);
 			this.submitting = false;
 			contentEl.inert = false;
-			// Being inert took the focus away.
-			if (focused?.instanceOf(HTMLElement) && contentEl.contains(focused)) focused.focus();
+			// Being inert took the focus away. A closed form is still there while a
+			// phone slides it off the screen, and Obsidian has moved the focus on.
+			if (!this.isLeaving && focused?.instanceOf(HTMLElement) && contentEl.contains(focused)) focused.focus({ preventScroll: true });
 		}
 	}
 
@@ -155,15 +170,7 @@ export abstract class FormModal extends Modal {
 		const cancel = row.createEl("button", { text: options.cancelText ?? "Cancel" });
 		cancel.addEventListener("click", () => this.close());
 		const cta = row.createEl("button", { text: options.ctaText, cls: "mod-cta" });
-		cta.addEventListener("click", () => {
-			void this.submit(async () => {
-				if (options.busyText) cta.setText(options.busyText);
-				try {
-					await options.onSubmit();
-				} finally {
-					cta.setText(options.ctaText);
-				}
-			});
-		});
+		cta.addEventListener("click", () => void this.submit(options.onSubmit));
+		this.cta = { el: cta, text: options.ctaText };
 	}
 }

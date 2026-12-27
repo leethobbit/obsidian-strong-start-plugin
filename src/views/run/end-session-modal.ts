@@ -91,7 +91,6 @@ export class EndSessionModal extends FormModal {
 		this.renderButtons(this.contentEl, {
 			ctaText: "End session",
 			cancelText: "Keep running",
-			busyText: "Saving…",
 			onSubmit: () => this.handleSubmit(),
 		});
 	}
