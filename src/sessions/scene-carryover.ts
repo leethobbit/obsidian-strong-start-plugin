@@ -48,18 +48,21 @@ export function bringOverScenes(section: string, priorBody: string): { section: 
 	return addScenes(section, unplayedScenes(priorBody));
 }
 
-/** The same for any `scenes`. */
-export function addScenes(section: string, scenes: readonly TaskRow[]): { section: string; added: number } | null {
+/** The same for any `scenes`; `isSame` says when one is there already. */
+export function addScenes(
+	section: string,
+	scenes: readonly TaskRow[],
+	isSame: (a: TaskRow, b: TaskRow) => boolean = isSameText
+): { section: string; added: number } | null {
 	const { rows, malformed } = parseTaskBulletSection(section);
 	if (malformed) return null;
-	const have = new Set(rows.map((row) => sceneKey(row.text)));
-	const missing = scenes.filter((row) => !have.has(sceneKey(row.text)));
+	const missing = scenes.filter((scene) => !rows.some((row) => isSame(row, scene)));
 	return { section: missing.length > 0 ? appendTaskRows(section, missing) : section, added: missing.length };
 }
 
-/** Two scenes are the same if this is. */
-export function sceneKey(text: string): string {
-	return text.trim().toLowerCase();
+/** Scenes have no ids: they are the same if they say the same. */
+export function isSameText(a: { text: string }, b: { text: string }): boolean {
+	return a.text.trim().toLowerCase() === b.text.trim().toLowerCase();
 }
 
 /** The session just before `session`, going by their numbers. */

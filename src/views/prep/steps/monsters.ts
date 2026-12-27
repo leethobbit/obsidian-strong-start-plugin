@@ -32,6 +32,7 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 		// Suggest from any vault note (monster notes included — they're notes
 		// too), and no "Create note" affordance (createNote omitted): free-text
 		// chips like "4 × goblin" stay first-class.
+		ownNotes: () => ctx.plugin.store?.monstersOf(ctx.campaign.path) ?? [],
 		suggestions: () => (notes ??= ctx.app.vault.getMarkdownFiles().map((f) => ({ name: f.basename, path: f.path }))),
 	});
 

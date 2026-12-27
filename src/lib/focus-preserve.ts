@@ -244,6 +244,11 @@ export class DeferredRebuildQueue {
 		this.flushIfIdle();
 	}
 
+	/** Ask for one at the next tick: this one couldn't read its note. */
+	requestLater(): void {
+		this.dirty = true;
+	}
+
 	private flushIfIdle(): void {
 		if (this.pointer.held) {
 			this.pointer.whenFree(() => this.flushIfIdle());

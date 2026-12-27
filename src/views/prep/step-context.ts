@@ -5,6 +5,14 @@ import type { SessionModel } from "../../sessions/types";
 import type { SessionFm } from "../../sessions/session-schema";
 import type { SecretChange } from "../../sessions/session-files";
 
+/** What a step shows from notes other than the session's own: "" if there is no
+ * such note, null if it couldn't be read. */
+export interface OtherNotes {
+	/** The previous session's. */
+	prior: string | null;
+	campaign: string | null;
+}
+
 /**
  * Shared plumbing every step renderer (`steps/*.ts`) gets, kept small so each
  * step file stays focused on its one editor. `session`/`body` are snapshots
@@ -25,18 +33,18 @@ export interface StepContext {
 	sessions: readonly SessionModel[];
 	/** The open session note's cached body text, for section-backed steps. */
 	body: string;
-	/** The session before this one, and the text of its note ("" if there is
-	 * none). Read together with `body`, as is the campaign's note. */
+	/** The session before this one. */
 	prior: SessionModel | null;
-	priorBody: string;
-	campaignBody: string;
+	/** Null until they have been read; the step is drawn again when they are. */
+	otherNotes: OtherNotes | null;
 
 	/** Apply one edit to the session note's plugin data (`patchSession`).
 	 * `mutate` runs on the model on screen, then on the note as it is on disk,
 	 * and again if that save failed and is retried. So derive the result from
 	 * its argument (add this link), never return a copy held elsewhere, and
-	 * make applying it twice the same as applying it once. */
-	patchFrontmatter: (mutate: (fm: SessionFm) => SessionFm) => Promise<void>;
+	 * make applying it twice the same as applying it once. Resolves to false
+	 * when the save failed (the Notice has been shown). */
+	patchFrontmatter: (mutate: (fm: SessionFm) => SessionFm) => Promise<boolean>;
 
 	/** Apply `change` to the copies of secret `id` in the sessions after this
 	 * one. The latest copy decides a secret's state, so retiring it here alone

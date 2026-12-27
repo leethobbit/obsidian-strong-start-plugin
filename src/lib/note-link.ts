@@ -2,6 +2,10 @@ import type { App, TFile } from "obsidian";
 import { linkTargets } from "../sessions/link-list";
 import { findNote } from "./find-note";
 
+/** What `noteLink` writes for a note in the vault's root that shares its name:
+ * its path, though it looks like a name. */
+const ROOT_PATH_LINK = /^\[\[([^\]|]+)\|\1\]\]$/;
+
 /** Can't be part of a link, but folders may have them in their names. */
 const BREAKS_LINKS = /[#^|[\]]/;
 
@@ -20,11 +24,26 @@ export function noteLink(app: App, note: TFile, alsoNamed = ""): string {
 	return isShared && !BREAKS_LINKS.test(target) ? `[[${target}|${note.basename}]]` : `[[${note.basename}]]`;
 }
 
-/** The note that a wikilink in the note at `sourcePath` leads to. */
-export function resolveLink(app: App, link: string, sourcePath: string): TFile | null {
+/**
+ * The note that a wikilink in the note at `sourcePath` leads to. If only the
+ * name says which, one of `own` comes first: the notes of the same campaign.
+ * Obsidian goes by the shortest path, which can be another campaign's.
+ */
+export function resolveLink(
+	app: App,
+	link: string,
+	sourcePath: string,
+	own: ReadonlyArray<{ name: string; path: string }> = []
+): TFile | null {
+	const isPath = ROOT_PATH_LINK.test(link.trim());
 	for (const target of linkTargets(link)) {
 		const note = app.metadataCache.getFirstLinkpathDest(target, sourcePath);
-		if (note) return note;
+		if (isPath && note && !note.path.includes("/")) return note;
+		if (note && own.some(({ path }) => path === note.path)) return note;
+		const name = target.toLowerCase();
+		const mine = own.find((candidate) => candidate.name.toLowerCase() === name);
+		const dest = (mine && app.vault.getFileByPath(mine.path)) ?? note;
+		if (dest) return dest;
 	}
 	return null;
 }

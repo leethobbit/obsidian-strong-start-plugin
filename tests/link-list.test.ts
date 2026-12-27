@@ -5,6 +5,7 @@ import {
 	convertToWikilink,
 	displayText,
 	isWikilink,
+	linkPart,
 	linksToOffer,
 	linkTargets,
 	removeLink,
@@ -50,8 +51,12 @@ describe("addNoteLink", () => {
 });
 
 describe("linksToOffer", () => {
-	const notes: Record<string, string> = { "[[Tilly]]": "NPCs/Tilly.md", "[[NPCs/Tilly|Tilly]]": "NPCs/Tilly.md", "[[Other/Tilly|Tilly]]": "Other/Tilly.md" };
-	const names = (earlier: string[], current: string[]) => linksToOffer(earlier, current, (entry) => notes[entry] ?? null).map((offer) => offer.entry);
+	const notes: Record<string, string> = { Tilly: "NPCs/Tilly.md", "NPCs/Tilly": "NPCs/Tilly.md", "Other/Tilly": "Other/Tilly.md" };
+	const destOf = (entry: string) => {
+		const path = isWikilink(entry) ? notes[linkTargets(entry).at(-1) ?? ""] : undefined;
+		return path === undefined ? null : { path, part: linkPart(entry, "Tilly") };
+	};
+	const names = (earlier: string[], current: string[]) => linksToOffer(earlier, current, destOf).map((offer) => offer.entry);
 
 	it("offers what this session doesn't have, each once", () => {
 		expect(names(["[[Tilly]]", "Krek", "krek ", "[[NPCs/Tilly|Tilly]]"], [])).toEqual(["[[Tilly]]", "Krek"]);
@@ -68,11 +73,49 @@ describe("linksToOffer", () => {
 	it("tells two notes of one name apart", () => {
 		expect(names(["[[Tilly]]"], ["[[Other/Tilly|Tilly]]"])).toEqual(["[[Tilly]]"]);
 	});
+
+	it("tells the parts of a note apart, and from the note", () => {
+		const parts = ["[[Tilly#Shop|The shop]]", "[[Tilly#Cellar]]"];
+		expect(names(parts, [])).toEqual(parts);
+		expect(names(parts, ["[[Tilly]]"])).toEqual(parts);
+		expect(names([...parts, "[[Tilly]]"], ["[[NPCs/Tilly#Shop]]"])).toEqual(["[[Tilly#Cellar]]", "[[Tilly]]"]);
+	});
+});
+
+describe("linkPart", () => {
+	it("is the heading or block, with its mark", () => {
+		expect(linkPart("[[City#Docks|The docks]]", "City")).toBe("#Docks");
+		expect(linkPart("[[Camp/City#Docks/East]]", "City")).toBe("#Docks/East");
+		expect(linkPart("[[City^a1b2]]", "City")).toBe("^a1b2");
+	});
+
+	it("is empty for the whole note, also with a # in its name", () => {
+		expect(linkPart("[[City]]", "City")).toBe("");
+		expect(linkPart("[[Camp/city|Town]]", "City")).toBe("");
+		expect(linkPart("[[Goblin #1]]", "Goblin #1")).toBe("");
+		expect(linkPart("City", "City")).toBe("");
+	});
 });
 
 describe("removeLink", () => {
+	const leadsToBob = (link: string) => link === "[[NPCs/Bob|Bob]]" || link === "[[Bob|The mayor]]";
+
 	it("removes an exact match", () => {
-		expect(removeLink(["a", "b"], "a")).toEqual(["b"]);
+		expect(removeLink(["a", "b"], "a")(["a", "b"])).toEqual(["b"]);
+	});
+
+	it("removes the link that a plain entry has become since", () => {
+		const removeBob = removeLink(["Bob", "[[Ann]]"], "Bob", leadsToBob);
+		expect(removeBob(["[[NPCs/Bob|Bob]]", "[[Ann]]"])).toEqual(["[[Ann]]"]);
+		expect(removeBob(["[[Ann]]"])).toEqual(["[[Ann]]"]);
+	});
+
+	it("leaves the link if both were listed, however often it is applied", () => {
+		const both = ["Bob", "[[Bob|The mayor]]", "Eve"];
+		const removeBob = removeLink(both, "Bob", leadsToBob);
+		expect(removeBob(both)).toEqual(["[[Bob|The mayor]]", "Eve"]);
+		expect(removeBob(removeBob(both))).toEqual(["[[Bob|The mayor]]", "Eve"]);
+		expect(removeLink(both, "[[Bob|The mayor]]", leadsToBob)(both)).toEqual(["Bob", "Eve"]);
 	});
 });
 

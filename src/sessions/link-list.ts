@@ -9,8 +9,18 @@ export function addLink(links: readonly string[], value: string): string[] {
 	return [...links, trimmed];
 }
 
-export function removeLink(links: readonly string[], value: string): string[] {
-	return links.filter((link) => link !== value);
+/** The change that takes `value`, picked from the list as `shown`, out of the
+ * list as it is by now. A plain entry can have become the link that
+ * `leadsThere` since, so that goes too, unless `shown` has both: then only the
+ * plain one was meant. */
+export function removeLink(
+	shown: readonly string[],
+	value: string,
+	leadsThere: (link: string) => boolean = () => false
+): (links: readonly string[]) => string[] {
+	const isItsLink = (link: string): boolean => link !== value && isWikilink(link) && leadsThere(link);
+	const hasBoth = shown.some(isItsLink);
+	return (links) => links.filter((link) => link !== value && (hasBoth || !isItsLink(link)));
 }
 
 /** Add the note called `name` by its `link`: one entry per note. A plain entry
@@ -34,25 +44,32 @@ function nameKey(name: string): string {
 	return name.trim().toLowerCase();
 }
 
+/** Where an entry leads. */
+export interface EntryDest {
+	path: string;
+	/** The heading or block in that note, "" for the note as a whole. */
+	part: string;
+}
+
 /** Something listed in an earlier session, to add to this one with one tap. */
 export interface LinkOffer {
 	/** The entry as it is in the earlier session. */
 	entry: string;
 	name: string;
-	/** The note it leads to, if it leads to one. */
-	path: string | null;
+	/** Null if it has no note. */
+	dest: EntryDest | null;
 }
 
 /** What `earlier` lists and `current` doesn't, each once. Two entries are the
- * same if they lead to the same note, or by name if either has none. */
+ * same if they lead to the same place, or by name if either has no note. */
 export function linksToOffer(
 	earlier: readonly string[],
 	current: readonly string[],
-	pathOf: (entry: string, list: "earlier" | "current") => string | null
+	destOf: (entry: string, list: "earlier" | "current") => EntryDest | null
 ): LinkOffer[] {
 	const isSame = (a: LinkOffer, b: LinkOffer): boolean =>
-		a.path !== null && b.path !== null ? a.path === b.path : nameKey(a.name) === nameKey(b.name);
-	const read = (entry: string, list: "earlier" | "current"): LinkOffer => ({ entry, name: displayText(entry), path: pathOf(entry, list) });
+		a.dest && b.dest ? a.dest.path === b.dest.path && a.dest.part === b.dest.part : nameKey(a.name) === nameKey(b.name);
+	const read = (entry: string, list: "earlier" | "current"): LinkOffer => ({ entry, name: displayText(entry), dest: destOf(entry, list) });
 
 	const taken = current.map((entry) => read(entry, "current"));
 	const offers: LinkOffer[] = [];
@@ -90,6 +107,14 @@ export function displayText(link: string): string {
 export function linkTargets(link: string): string[] {
 	const target = (/^\[\[([^\]|]+)/.exec(link.trim())?.[1] ?? link).trim();
 	return [...new Set([target, target.replace(/[#^].*$/, "").trim()])].filter((text) => text.length > 0);
+}
+
+/** The heading or block (`#Cellar`) that a link to the note called `noteName`
+ * points at, "" if it means the whole note. */
+export function linkPart(link: string, noteName: string): string {
+	const target = linkTargets(link)[0] ?? "";
+	const name = target.slice(target.lastIndexOf("/") + 1);
+	return nameKey(name) === nameKey(noteName) ? "" : (/[#^].*$/.exec(target)?.[0] ?? "");
 }
 
 /** One token of mixed prose-and-wikilink text: `display` is what to show

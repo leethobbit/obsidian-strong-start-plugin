@@ -7,7 +7,7 @@
 import { nextPortent, parseFronts } from "../campaigns/fronts";
 import { sectionContent } from "../lib/sections";
 import type { TaskRow } from "./bullet-list";
-import { sceneKey, unplayedScenes } from "./scene-carryover";
+import { isSameText, unplayedScenes } from "./scene-carryover";
 
 /** One line that can become a scene or a secret. */
 export interface Thread {
@@ -17,6 +17,8 @@ export interface Thread {
 	text: string;
 	/** A scene's own detail block. */
 	detail?: string;
+	/** Another scene has the same text: only the detail tells them apart. */
+	hasTwin?: boolean;
 	/** Where it comes from, if the group's label doesn't say. */
 	from?: string;
 	/** Its note, if it has one of its own. */
@@ -47,7 +49,10 @@ export function openThreads(sources: ThreadSources): ThreadGroup[] {
 		{
 			id: "scenes",
 			label: "Not played yet",
-			threads: scenes.map((row) => ({ ...asThread(row), key: `scene-${row.text}` })),
+			threads: scenes.map((row) => {
+				const hasTwin = scenes.some((other) => isSameText(other, row) && !isSameDetail(other, row));
+				return { ...asThread(row), key: hasTwin ? `scene-${row.text}-${row.detail ?? ""}` : `scene-${row.text}`, hasTwin };
+			}),
 			canBeSecret: false,
 		},
 		{
@@ -104,7 +109,12 @@ export function wishesOf(priorBody: string): string[] {
 	return wishes;
 }
 
-/** True if a list of scenes or secrets has this line already. */
-export function hasText(rows: ReadonlyArray<{ text: string }>, text: string): boolean {
-	return rows.some((row) => sceneKey(row.text) === sceneKey(text));
+/** True if `row`, a scene or a secret of the open session, is this line. The
+ * detail can be reworded there, so it only counts where it has to. */
+export function isMadeFrom(thread: Pick<Thread, "text" | "detail" | "hasTwin">, row: { text: string; detail?: string }): boolean {
+	return isSameText(thread, row) && (!thread.hasTwin || isSameDetail(thread, row));
+}
+
+function isSameDetail(a: { detail?: string }, b: { detail?: string }): boolean {
+	return (a.detail ?? "").trim() === (b.detail ?? "").trim();
 }

@@ -1,4 +1,4 @@
-import { AbstractInputSuggest, setIcon, type App, type TFile } from "obsidian";
+import { AbstractInputSuggest, Notice, setIcon, type App, type TFile } from "obsidian";
 import { announce } from "../../../lib/announce";
 import { findNote } from "../../../lib/find-note";
 import { noteLink, resolveLink } from "../../../lib/note-link";
@@ -9,8 +9,10 @@ import {
 	convertToWikilink,
 	displayText,
 	isWikilink,
+	linkPart,
 	linksToOffer,
 	removeLink,
+	type EntryDest,
 	type LinkOffer,
 } from "../../../sessions/link-list";
 import type { StepContext } from "../step-context";
@@ -23,13 +25,35 @@ export interface NoteChoice {
 	path: string;
 }
 
-export interface ChipEditorOptions {
+/** The offers close up when one is taken, so the second half of a double-click
+ * is on the next one. Short: pressing on in the same place takes them all. */
+const DOUBLE_CLICK_MS = 300;
+
+interface NoteSources {
+	/** The notes the typeahead offers. Picking one adds a link to it. */
+	suggestions: () => readonly NoteChoice[];
+	/** This campaign's own among them, if they aren't all: a name means one of
+	 * these first. */
+	ownNotes?: () => readonly NoteChoice[];
+}
+
+/** Both lists, looked up once for each press or redraw: every look goes through
+ * all of the plugin's notes. */
+interface Notes {
+	all: readonly NoteChoice[];
+	own: readonly NoteChoice[];
+}
+
+function lookUp({ suggestions, ownNotes }: NoteSources): Notes {
+	const all = suggestions();
+	return { all, own: ownNotes?.() ?? all };
+}
+
+export interface ChipEditorOptions extends NoteSources {
 	/** Stable prefix for `data-key`s, e.g. "locations"/"npcs"/"monsters". */
 	stepId: string;
 	fmKey: LinkStepKey;
 	placeholder: string;
-	/** The notes the typeahead offers. Picking one adds a link to it. */
-	suggestions: () => readonly NoteChoice[];
 	/** Omitted for monsters — no create-note affordance (SCHEMA.md: no
 	 * monster note type in v1, monsters are strings or links to the GM's own
 	 * notes). */
@@ -40,8 +64,8 @@ export interface ChipEditorOptions {
 	onEdit?: (resolvedPath: string) => void;
 	/** What this session lists is offered here, one press to add. */
 	offerFrom?: SessionModel | null;
-	/** Notes not to offer: an NPC who has died. */
-	isOver?: (path: string) => boolean;
+	/** Notes not to offer: the NPCs who have died. */
+	notesOver?: () => readonly NoteChoice[];
 }
 
 /**
@@ -53,29 +77,51 @@ class VaultNoteSuggest extends AbstractInputSuggest<NoteChoice> {
 	constructor(
 		app: App,
 		inputEl: HTMLInputElement,
-		private readonly candidates: () => readonly NoteChoice[]
+		private readonly sources: NoteSources
 	) {
 		super(app, inputEl);
 	}
 
+	/** Enter takes the first, so that has to be the note called what was typed. */
 	protected getSuggestions(query: string): NoteChoice[] {
 		const q = query.trim().toLowerCase();
-		const all = this.candidates();
-		const matches = q.length === 0 ? all : all.filter((c) => c.name.toLowerCase().includes(q));
-		return matches.slice(0, 20);
+		const notes = lookUp(this.sources);
+		if (q.length === 0) return notes.all.slice(0, 20);
+		const meant = noteCalled(notes, q)?.path;
+		const ranked: NoteChoice[][] = [[], [], [], []];
+		for (const choice of notes.all) {
+			const name = choice.name.toLowerCase();
+			if (name === q) ranked[choice.path === meant ? 0 : 1].push(choice);
+			else if (name.startsWith(q)) ranked[2].push(choice);
+			else if (name.includes(q)) ranked[3].push(choice);
+		}
+		return ranked.flat().slice(0, 20);
 	}
 
 	renderSuggestion(choice: NoteChoice, el: HTMLElement): void {
 		el.createDiv({ text: choice.name });
-		if (notesCalled(this.candidates(), choice.name).length > 1) {
-			el.createDiv({ cls: "strong-start-hint", text: choice.path.replace(/\.md$/, "") });
-		}
+		const place = placeOf(this.sources.suggestions(), choice);
+		if (place) el.createDiv({ cls: "strong-start-hint", text: place });
 	}
 }
 
 function notesCalled(notes: readonly NoteChoice[], name: string): NoteChoice[] {
 	const key = name.trim().toLowerCase();
 	return notes.filter((note) => note.name.toLowerCase() === key);
+}
+
+/** The note that a name alone means, null if that could be more than one. */
+function noteCalled({ own, all }: Notes, name: string): NoteChoice | null {
+	for (const notes of [own, all]) {
+		const [note, another] = notesCalled(notes, name);
+		if (note) return another ? null : note;
+	}
+	return null;
+}
+
+/** Where a note is, if its name doesn't tell it from another. */
+function placeOf(all: readonly NoteChoice[], { name, path }: NoteChoice): string | null {
+	return notesCalled(all, name).length > 1 ? path.replace(/\.md$/, "") : null;
 }
 
 export interface ChipEditorHandle {
@@ -95,6 +141,7 @@ export interface ChipEditorHandle {
  */
 export function renderChipEditor(container: HTMLElement, ctx: StepContext, options: ChipEditorOptions): ChipEditorHandle {
 	let links = [...ctx.session[options.fmKey]];
+	let offerTakenAt = 0;
 
 	const chipRow = container.createDiv({ cls: "strong-start-chip-row" });
 
@@ -105,14 +152,14 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		attr: { placeholder: options.placeholder, "data-key": `${options.stepId}-add`, "data-draft": ctx.session.path },
 	});
 
-	const suggest = new VaultNoteSuggest(ctx.app, input, options.suggestions);
+	const suggest = new VaultNoteSuggest(ctx.app, input, options);
 	// Rule: update state directly from `onSelect`, never rely on a
 	// programmatic `inputEl.value` write round-tripping through a separate
 	// change listener (ui-recipes.md).
 	suggest.onSelect((choice) => {
 		input.value = "";
 		suggest.close();
-		addNote(choice);
+		addNote(choice, lookUp(options));
 	});
 	ctx.registerSuggest(suggest);
 
@@ -129,8 +176,9 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		const trimmed = value.trim();
 		if (trimmed.length === 0) return;
 		input.value = "";
-		const [note, another] = notesCalled(options.suggestions(), trimmed);
-		if (note && !another) addNote(note);
+		const notes = lookUp(options);
+		const note = noteCalled(notes, trimmed);
+		if (note) addNote(note, notes);
 		else addEntry(trimmed);
 	}
 
@@ -140,16 +188,37 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 	}
 
 	/** Its note, as a link. A plain entry of that name becomes the link. */
-	function addNote(choice: NoteChoice): void {
+	function addNote(choice: NoteChoice, notes: Notes): void {
 		const file = findNote(ctx.app, choice.path);
-		if (!file) {
-			addEntry(choice.name);
-			return;
-		}
-		const link = noteLink(ctx.app, file);
-		const leadsThere = (other: string): boolean => resolveLink(ctx.app, other, ctx.session.path) === file;
+		const link = file && linkTo(file, notes);
+		if (file && link) addLinkTo(file, link, notes);
+		else addEntry(file?.basename ?? choice.name);
+	}
+
+	function addLinkTo(file: TFile, link: string, notes: Notes): void {
+		const leadsThere = (entry: string): boolean => isLinkTo(file, entry, notes);
+		const listed = links.find((entry) => isWikilink(entry) && leadsThere(entry));
 		commit((current) => addNoteLink(current, file.basename, link, leadsThere));
 		redraw();
+		if (listed !== undefined && displayText(listed) !== file.basename) {
+			new Notice(`${file.basename} is on the list already, as “${displayText(listed)}”.`);
+		}
+	}
+
+	/** Null if no link leads there: a note's name can have brackets in it. */
+	function linkTo(file: TFile, notes: Notes): string | null {
+		const link = noteLink(ctx.app, file);
+		return isWikilink(link) && noteOf(link, notes) === file ? link : null;
+	}
+
+	/** The note that an entry leads to, in this session or in the one at `sourcePath`. */
+	function noteOf(link: string, notes: Notes, sourcePath = ctx.session.path): TFile | null {
+		return resolveLink(ctx.app, link, sourcePath, notes.own);
+	}
+
+	/** To the note itself, not to a part of it. */
+	function isLinkTo(file: TFile, entry: string, notes: Notes): boolean {
+		return noteOf(entry, notes) === file && linkPart(entry, file.basename) === "";
 	}
 
 	/** Every edit is saved as a change to the note's current list, never as
@@ -163,52 +232,68 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 	}
 
 	function redraw(): void {
+		const notes = lookUp(options);
 		preserveFocus(container, () => {
-			drawChips();
-			drawOffers();
+			drawChips(notes);
+			drawOffers(notes);
 		});
 	}
 
 	/** What the previous session lists and this one doesn't. */
-	function drawOffers(): void {
+	function drawOffers(notes: Notes): void {
 		offersEl.empty();
 		const earlier = options.offerFrom;
 		if (!earlier || ctx.session.status === "played") return;
 
-		const notes = options.suggestions();
-		const offers = linksToOffer(earlier[options.fmKey], links, (entry, list) => {
-			if (isWikilink(entry)) return resolveLink(ctx.app, entry, list === "earlier" ? earlier.path : ctx.session.path)?.path ?? null;
-			const [note, another] = notesCalled(notes, entry);
-			return note && !another ? note.path : null;
-		}).filter((offer) => offer.path === null || !options.isOver?.(offer.path));
+		const destOf = (entry: string, list: "earlier" | "current"): EntryDest | null => {
+			if (isWikilink(entry)) {
+				const file = noteOf(entry, notes, list === "earlier" ? earlier.path : ctx.session.path);
+				return file && { path: file.path, part: linkPart(entry, file.basename) };
+			}
+			const note = noteCalled(notes, entry);
+			return note && { path: note.path, part: "" };
+		};
+		const over = new Set(options.notesOver?.().map(({ path }) => path));
+		const offers = linksToOffer(earlier[options.fmKey], links, destOf).filter(({ dest }) => !dest || !over.has(dest.path));
 		if (offers.length === 0) return;
 
 		offersEl.createSpan({ cls: "strong-start-hint", text: `From session ${earlier.session}:` });
 		for (const offer of offers) {
+			const place = offer.dest && placeOf(notes.all, { name: offer.name, path: offer.dest.path });
 			const button = offersEl.createEl("button", {
 				cls: "strong-start-chip-offer",
-				attr: { type: "button", "aria-label": `Add ${offer.name}` },
+				attr: { type: "button", "aria-label": `Add ${offer.name}${place ? `, ${place}` : ""}` },
 			});
 			setIcon(button.createSpan({ cls: "strong-start-thread-add-icon" }), "plus");
 			button.createSpan({ text: offer.name });
-			ctx.registerDomEvent(button, "click", () => takeOffer(offer));
+			if (place) button.createSpan({ cls: "strong-start-hint", text: place });
+			ctx.registerDomEvent(button, "click", (evt) => {
+				// No `detail`: it was the keyboard.
+				if (evt.detail > 0 && Date.now() - offerTakenAt < DOUBLE_CLICK_MS) return;
+				offerTakenAt = Date.now();
+				takeOffer(offer);
+			});
 		}
 	}
 
-	function takeOffer(offer: LinkOffer): void {
-		if (offer.path === null) addEntry(offer.entry);
-		else addNote({ name: offer.name, path: offer.path });
-		announce(container, `${offer.name} added.`);
+	function takeOffer({ entry, name, dest }: LinkOffer): void {
+		const file = dest && findNote(ctx.app, dest.path);
+		const notes = lookUp(options);
+		if (!file) addEntry(dest ? name : entry);
+		else if (dest.part !== "") addEntry(entry);
+		// Called something else there: that goes for this session too.
+		else if (isWikilink(entry) && name !== file.basename && noteOf(entry, notes) === file) addLinkTo(file, entry, notes);
+		else addNote({ name, path: file.path }, notes);
+		announce(container, `${name} added.`);
 	}
 
-	function drawChips(): void {
+	function drawChips(notes: Notes): void {
 		chipRow.empty();
 		if (links.length === 0) {
 			chipRow.createSpan({ cls: "strong-start-empty-state", text: "None yet." });
 			return;
 		}
 
-		const notes = options.createNote ? options.suggestions() : [];
 		for (const raw of links) {
 			const name = displayText(raw);
 			const chip = chipRow.createDiv({
@@ -220,13 +305,13 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 				const label = chip.createEl("a", { cls: "strong-start-chip-label is-linked", text: name, attr: { href: "#" } });
 				ctx.registerDomEvent(label, "click", (evt) => {
 					evt.preventDefault();
-					const dest = resolveLink(ctx.app, raw, ctx.session.path);
+					const dest = noteOf(raw, lookUp(options));
 					if (dest) void ctx.openNote(dest.path);
 				});
 
 				const onEdit = options.onEdit;
 				if (onEdit) {
-					const dest = resolveLink(ctx.app, raw, ctx.session.path);
+					const dest = noteOf(raw, notes);
 					if (dest) {
 						const editBtn = chip.createEl("button", {
 							cls: "strong-start-icon-button strong-start-chip-edit",
@@ -238,15 +323,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 				}
 			} else {
 				chip.createSpan({ cls: "strong-start-chip-label", text: name });
-				const [note, another] = notesCalled(notes, raw);
-				if (note && !another) {
-					// It has a note already: a second one of that name would do harm.
-					const linkBtn = chip.createEl("button", { text: "Link note", cls: "strong-start-chip-create" });
-					ctx.registerDomEvent(linkBtn, "click", () => addNote(note));
-				} else if (options.createNote) {
-					const createBtn = chip.createEl("button", { text: "Create note", cls: "strong-start-chip-create" });
-					ctx.registerDomEvent(createBtn, "click", () => void handleCreate(raw));
-				}
+				if (options.createNote) renderNoteButton(chip, raw, notes);
 			}
 
 			const removeBtn = chip.createEl("button", {
@@ -255,9 +332,26 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 			});
 			setIcon(removeBtn, "x");
 			ctx.registerDomEvent(removeBtn, "click", () => {
-				commit((current) => removeLink(current, raw));
+				const latest = lookUp(options);
+				const note = isWikilink(raw) ? null : noteCalled(latest, raw);
+				const file = note && findNote(ctx.app, note.path);
+				commit(removeLink(links, raw, (entry) => file !== null && isLinkTo(file, entry, latest)));
 				redraw();
 			});
+		}
+	}
+
+	/** For an entry that is only a name. */
+	function renderNoteButton(chip: HTMLElement, name: string, notes: Notes): void {
+		const note = noteCalled(notes, name);
+		const file = note && findNote(ctx.app, note.path);
+		if (note && file && linkTo(file, notes)) {
+			const linkBtn = chip.createEl("button", { text: "Link note", cls: "strong-start-chip-create" });
+			ctx.registerDomEvent(linkBtn, "click", () => addNote(note, lookUp(options)));
+		} else if (notesCalled(notes.all, name).length === 0) {
+			// Not if there is one it can't be linked to: a second would do harm.
+			const createBtn = chip.createEl("button", { text: "Create note", cls: "strong-start-chip-create" });
+			ctx.registerDomEvent(createBtn, "click", () => void handleCreate(name));
 		}
 	}
 

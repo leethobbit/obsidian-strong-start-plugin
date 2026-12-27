@@ -18,7 +18,7 @@ export function renderNpcsStep(container: HTMLElement, ctx: StepContext): void {
 		placeholder: "Add an NPC…",
 		suggestions: () => ctx.plugin.store?.npcNotesOf(ctx.campaign.path) ?? [],
 		offerFrom: ctx.prior,
-		isOver: (path) => ctx.plugin.store?.npcNotesOf(ctx.campaign.path).find((npc) => npc.path === path)?.status === "dead",
+		notesOver: () => (ctx.plugin.store?.npcNotesOf(ctx.campaign.path) ?? []).filter((npc) => npc.status === "dead"),
 		createNote: async (name) => {
 			const file = await tryFileOp(
 				() => createNpcNote(ctx.app, ctx.campaign, name),

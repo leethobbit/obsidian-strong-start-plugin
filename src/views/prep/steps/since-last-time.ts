@@ -8,10 +8,10 @@ import { parseTaskBulletSection } from "../../../sessions/bullet-list";
 import { addScenes, autoCarryScenes, sceneCarryEnabled } from "../../../sessions/scene-carryover";
 import { addSecret } from "../../../sessions/secrets-ops";
 import { tokenizeWikilinks } from "../../../sessions/link-list";
-import { hasText, openThreads, recapOf, type Thread, type ThreadGroup } from "../../../sessions/since-last-time";
+import { isMadeFrom, openThreads, recapOf, type Thread, type ThreadGroup } from "../../../sessions/since-last-time";
 import { renderCollapsibleSection, SectionState } from "../../panel-kit";
 import type { SessionModel } from "../../../sessions/types";
-import type { StepContext } from "../step-context";
+import type { OtherNotes, StepContext } from "../step-context";
 
 /** Outside the step, so that they survive its redraws. */
 const sectionState = new SectionState();
@@ -27,11 +27,12 @@ export async function renderSinceLastTime(container: HTMLElement, ctx: StepConte
 	// What is open now says nothing about a session that has been played.
 	if (ctx.session.status === "played") return;
 
-	const { prior } = ctx;
+	const { prior, otherNotes: notes } = ctx;
+	if (!notes) return;
 	const settings = ctx.plugin.settings;
 	const groups = openThreads({
-		priorBody: ctx.priorBody,
-		campaignBody: ctx.campaignBody,
+		priorBody: notes.prior ?? "",
+		campaignBody: notes.campaign ?? "",
 		openQuests: (ctx.plugin.store?.questsOf(ctx.campaign.path) ?? []).filter((quest) => quest.status === "open"),
 		withScenes: sceneCarryEnabled(settings) && !autoCarryScenes(settings),
 	});
@@ -40,15 +41,24 @@ export async function renderSinceLastTime(container: HTMLElement, ctx: StepConte
 	let recapDrawn: Promise<void> | undefined;
 	const title = prior ? "Since last time" : "Open quests and fronts";
 	renderCollapsibleSection(container, ctx, sectionState, "since-last-time", title, (body) => {
-		if (prior) recapDrawn = renderRecap(body, ctx, prior);
-		for (const group of groups) renderGroup(body, ctx, group);
+		if (prior) recapDrawn = renderRecap(body, ctx, prior, notes);
+		const hasLinks = groups.some((group) => group.threads.some((thread) => thread.path === undefined && thread.text.includes("[[")));
+		const own = hasLinks ? ctx.plugin.store?.notesOf(ctx.campaign.path) : [];
+		for (const group of groups) renderGroup(body, ctx, group, own);
+		if (notes.campaign === null) {
+			body.createEl("p", { cls: "strong-start-hint", text: "The campaign's note couldn't be read, so its fronts are missing here." });
+		}
 	});
 	await recapDrawn;
 }
 
-async function renderRecap(container: HTMLElement, ctx: StepContext, prior: SessionModel): Promise<void> {
+async function renderRecap(container: HTMLElement, ctx: StepContext, prior: SessionModel, notes: OtherNotes): Promise<void> {
 	container.createEl("h4", { cls: "strong-start-thread-heading", text: `Recap of session ${prior.session}` });
-	const recap = recapOf(ctx.priorBody);
+	if (notes.prior === null) {
+		container.createEl("p", { cls: "strong-start-hint", text: "The note of that session couldn't be read." });
+		return;
+	}
+	const recap = recapOf(notes.prior);
 	if (recap.length === 0) {
 		container.createEl("p", { cls: "strong-start-hint", text: "None was written. There is a field for it when you end a session." });
 		return;
@@ -66,6 +76,14 @@ async function renderRecap(container: HTMLElement, ctx: StepContext, prior: Sess
 		if (!wholeRecaps.delete(prior.path)) wholeRecaps.add(prior.path);
 		update();
 	});
+	// Only the focus can scroll the short version: it went to a link below the
+	// fold. The text would stay like that, without its beginning.
+	ctx.registerDomEvent(recapEl, "scroll", () => {
+		if (recapEl.scrollTop === 0 || wholeRecaps.has(prior.path)) return;
+		wholeRecaps.add(prior.path);
+		update();
+		recapEl.doc.activeElement?.scrollIntoView({ block: "nearest" });
+	});
 	// Whether it fits also changes with the width of the pane.
 	const observer = new ResizeObserver(update);
 	observer.observe(recapEl);
@@ -75,7 +93,9 @@ async function renderRecap(container: HTMLElement, ctx: StepContext, prior: Sess
 	update();
 }
 
-function renderGroup(container: HTMLElement, ctx: StepContext, group: ThreadGroup): void {
+type CampaignNotes = ReadonlyArray<{ name: string; path: string }>;
+
+function renderGroup(container: HTMLElement, ctx: StepContext, group: ThreadGroup, own?: CampaignNotes): void {
 	const scenes = parseTaskBulletSection(sectionContent(ctx.body, "Scenes")).rows;
 	const secrets = ctx.session.secrets.filter((secret) => !secret.archived);
 
@@ -83,16 +103,16 @@ function renderGroup(container: HTMLElement, ctx: StepContext, group: ThreadGrou
 	const list = container.createEl("ul", { cls: "strong-start-thread-list" });
 	for (const thread of group.threads) {
 		const row = list.createEl("li", { cls: "strong-start-thread", attr: { "data-key": `thread-${thread.key}` } });
-		renderText(row, ctx, thread);
+		renderText(row, ctx, thread, own);
 		const buttons = row.createDiv({ cls: "strong-start-thread-buttons" });
-		renderAddButton(buttons, ctx, thread, "scene", hasText(scenes, thread.text), () => addAsScene(ctx, thread));
+		renderAddButton(buttons, ctx, thread, "scene", scenes.some((scene) => isMadeFrom(thread, scene)), () => addAsScene(ctx, thread));
 		if (group.canBeSecret) {
-			renderAddButton(buttons, ctx, thread, "secret", hasText(secrets, thread.text), () => addAsSecret(ctx, thread));
+			renderAddButton(buttons, ctx, thread, "secret", secrets.some((secret) => isMadeFrom(thread, secret)), () => addAsSecret(ctx, thread));
 		}
 	}
 }
 
-function renderText(row: HTMLElement, ctx: StepContext, thread: Thread): void {
+function renderText(row: HTMLElement, ctx: StepContext, thread: Thread, own?: CampaignNotes): void {
 	const textEl = row.createDiv({ cls: "strong-start-thread-text" });
 	const addText = (text: string, path: string | undefined): void => {
 		if (path === undefined) {
@@ -100,6 +120,8 @@ function renderText(row: HTMLElement, ctx: StepContext, thread: Thread): void {
 			return;
 		}
 		const link = textEl.createEl("a", { cls: "strong-start-session-link", text, attr: { href: "#" } });
+		// In the middle of a sentence it can't be as tall as a button.
+		link.toggleClass("is-whole-line", text === shownText(thread));
 		ctx.registerDomEvent(link, "click", (evt) => {
 			evt.preventDefault();
 			void ctx.openNote(path);
@@ -108,10 +130,16 @@ function renderText(row: HTMLElement, ctx: StepContext, thread: Thread): void {
 	if (thread.path !== undefined) addText(thread.text, thread.path);
 	else {
 		for (const { display, target } of tokenizeWikilinks(thread.text)) {
-			addText(display, target === undefined ? undefined : resolveLink(ctx.app, target, ctx.session.path)?.path);
+			addText(display, target === undefined ? undefined : resolveLink(ctx.app, target, ctx.session.path, own)?.path);
 		}
 	}
 	if (thread.from) textEl.createSpan({ cls: "strong-start-thread-from", text: thread.from });
+}
+
+/** The line with its links shown by name. */
+function shownText(thread: Thread): string {
+	if (thread.path !== undefined) return thread.text;
+	return tokenizeWikilinks(thread.text).map((token) => token.display).join("");
 }
 
 /** Stays where it is once the line has been added, but does nothing more: a
@@ -124,7 +152,7 @@ function renderAddButton(
 	isThere: boolean,
 	add: () => Promise<boolean>
 ): void {
-	const shown = tokenizeWikilinks(thread.text).map((token) => token.display).join("");
+	const shown = shownText(thread);
 	const button = container.createEl("button", {
 		cls: "strong-start-thread-add",
 		attr: {
@@ -149,11 +177,12 @@ function renderAddButton(
 	});
 }
 
-async function addAsScene(ctx: StepContext, { text, detail }: Thread): Promise<boolean> {
+async function addAsScene(ctx: StepContext, thread: Thread): Promise<boolean> {
+	const { text, detail } = thread;
 	const row = detail === undefined ? { text, done: false } : { text, done: false, detail };
 	let isList = true;
 	const saved = await ctx.editSection("Scenes", (section) => {
-		const result = addScenes(section, [row]);
+		const result = addScenes(section, [row], (there) => isMadeFrom(thread, there));
 		isList = result !== null;
 		return result && result.added > 0 ? result.section : null;
 	});
@@ -161,14 +190,14 @@ async function addAsScene(ctx: StepContext, { text, detail }: Thread): Promise<b
 	return saved && isList;
 }
 
-async function addAsSecret(ctx: StepContext, { text }: Thread): Promise<boolean> {
+async function addAsSecret(ctx: StepContext, thread: Thread): Promise<boolean> {
 	const id = newId("s");
 	const saved = ctx.patchFrontmatter((fm) => {
-		const isThere = hasText(fm.secrets.filter((secret) => !secret.archived), text);
-		return isThere ? fm : { ...fm, secrets: addSecret(fm.secrets, id, text) };
+		const isThere = fm.secrets.some((secret) => !secret.archived && isMadeFrom(thread, secret));
+		return isThere ? fm : { ...fm, secrets: addSecret(fm.secrets, id, thread.text) };
 	});
 	ctx.requestRerender();
-	await saved;
+	const isSaved = await saved;
 	ctx.requestSoftRefresh();
-	return true;
+	return isSaved;
 }

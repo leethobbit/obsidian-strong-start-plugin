@@ -27,7 +27,7 @@ import { renderLocationsStep } from "./steps/locations";
 import { renderNpcsStep } from "./steps/npcs";
 import { renderMonstersStep } from "./steps/monsters";
 import { renderRewardsStep } from "./steps/rewards";
-import type { StepContext } from "./step-context";
+import type { OtherNotes, StepContext } from "./step-context";
 import type { CampaignModel } from "../../campaigns/types";
 import type { SessionModel } from "../../sessions/types";
 import type { LazyCampaignView } from "../lazy-view";
@@ -35,6 +35,7 @@ import type { LazyCampaignView } from "../lazy-view";
 const PREP_TICK_MS = 5000;
 /** The slowest double-click Windows can be set to is 900 ms. */
 const DOUBLE_CLICK_MS = 1000;
+const REREAD_MS = 4000;
 
 /**
  * The Prep board: master (8-step) list + a right-pane workspace per step. See
@@ -50,9 +51,14 @@ export class PrepPanel {
 
 	private bodyText = "";
 	private bodyPath: string | null = null;
-	/** Of the session before the one `bodyText` is of. */
-	private priorBody = "";
-	private campaignBody = "";
+	/** Counts the rebuilds, so that a slow one can't put older text back. */
+	private rebuilds = 0;
+	private drawnRebuild = 0;
+	private otherNotes: (OtherNotes & { rebuild: number; paths: string; isIncomplete: boolean }) | null = null;
+	/** The session whose note can't be read, once the GM has been told. */
+	private unreadable: string | null = null;
+	/** Says so, above the steps. */
+	private statusEl: HTMLElement | null = null;
 
 	/** Null until the board is first drawn: a save can finish before that. */
 	private toolbarEl: HTMLElement | null = null;
@@ -107,6 +113,9 @@ export class PrepPanel {
 		);
 		this.view.registerDomEvent(containerEl, "keydown", (evt) => this.handleKeydown(evt));
 		this.view.every(PREP_TICK_MS, () => this.tickPrepTimer());
+		this.view.every(REREAD_MS, () => {
+			if (this.session && this.otherNotes?.isIncomplete) void this.readOtherNotes(this.session, this.rebuilds);
+		});
 		// Anywhere in the window: a dialog, or a note open next to the board, is
 		// prep as well.
 		this.view.perWindow((win, scope) => {
@@ -158,8 +167,7 @@ export class PrepPanel {
 		if (!campaign) {
 			this.campaign = null;
 			this.session = null;
-			this.disposeTransient();
-			this.containerEl.empty();
+			this.removeBoard();
 			renderEmptyStateAction(this.containerEl, this.view, {
 				title: "No campaign yet",
 				body: "The lazy way: a pitch, six truths, a front or two — fifteen minutes and you're ready for session zero.",
@@ -191,8 +199,7 @@ export class PrepPanel {
 
 		if (selection.kind === "none") {
 			this.session = null;
-			this.disposeTransient();
-			this.containerEl.empty();
+			this.removeBoard();
 			renderEmptyStateAction(this.containerEl, this.view, {
 				title: `Nothing prepped for ${campaign.name}.`,
 				body: "Eight steps, about thirty minutes — that's the whole job.",
@@ -292,8 +299,7 @@ export class PrepPanel {
 		this.awaitingPath = path;
 		this.session = null;
 		const focusWasInside = this.containerEl.contains(this.containerEl.doc.activeElement);
-		this.disposeTransient();
-		this.containerEl.empty();
+		this.removeBoard();
 		renderEmptyState(this.containerEl, "Opening the new session…");
 		if (focusWasInside) focusRegion(this.containerEl);
 		this.containerEl.win.setTimeout(() => {
@@ -348,27 +354,127 @@ export class PrepPanel {
 	private async doFullRebuildNow(): Promise<void> {
 		const session = this.session;
 		if (!session) return;
-		this.retryFailed();
-		// Nothing is typed into these here, so they can be read ahead of the wait
-		// below. A later change to one of them asks for another rebuild.
-		const prior = sessionBefore(this.sessions, session);
-		const [priorBody, campaignBody] = await Promise.all([
-			prior ? this.readBody(prior.path) : "",
-			this.campaign ? this.readBody(this.campaign.path) : "",
-		]);
+		const rebuild = ++this.rebuilds;
+		// Only another try to read it: leave the message there, and the saves that
+		// failed alone, or each try would fail with a notice of its own.
+		const isRetry = this.unreadable === session.path;
+		if (!isRetry) {
+			this.unreadable = null;
+			if (!this.isBodyOf(session.path)) this.clearBoard();
+			this.retryFailed();
+		}
+		void this.readOtherNotes(session, rebuild);
 		// Everything typed so far must be in the note BEFORE it is read back:
 		// the rebuild seeds the editors from what this read returns, and the
 		// next keystroke saves the whole editor.
 		let body: string;
-		do {
-			body = await this.pending.readSettled(() => this.readBody(session.path));
-		} while ((await this.view.pointer.settle()) || this.pending.busy);
+		try {
+			do {
+				body = await this.pending.readSettled(() => this.readBody(session.path));
+			} while ((await this.view.pointer.settle()) || this.pending.busy);
+		} catch (error) {
+			if (rebuild >= this.drawnRebuild) this.handleUnreadable(session, error);
+			return;
+		}
 		if (this.session?.path !== session.path) return; // switched again while awaiting
+		if (rebuild < this.drawnRebuild) return;
+		if (isRetry) {
+			this.unreadable = null;
+			return this.doFullRebuildNow();
+		}
+		this.drawnRebuild = rebuild;
 		this.bodyText = this.sections.draw(session.path, body);
 		this.bodyPath = session.path;
-		this.priorBody = priorBody;
-		this.campaignBody = campaignBody;
 		preserveFocus(this.containerEl, () => this.fullRebuild());
+	}
+
+	/** Another session was picked. Its predecessor's fields go at once, not when
+	 * the note has been read: what is typed in them is saved in that one. */
+	private clearBoard(): void {
+		if (!this.workspaceEl) {
+			this.containerEl.empty();
+			return;
+		}
+		this.clearWorkspace();
+		this.statusEl?.empty();
+		this.bodyText = "";
+		this.bodyPath = null;
+		this.refreshChrome();
+	}
+
+	private clearWorkspace(): void {
+		const workspaceEl = this.workspaceEl;
+		if (!workspaceEl) return;
+		const focusWasInside = workspaceEl.contains(workspaceEl.doc.activeElement);
+		this.disposeTransient();
+		const scope = this.renderScopes.next("workspace");
+		this.workspaceScope = scope;
+		workspaceEl.empty();
+		this.renderPhoneHeader(workspaceEl, scope);
+		if (focusWasInside) focusRegion(workspaceEl);
+	}
+
+	/** Make room for something that isn't a session. */
+	private removeBoard(): void {
+		this.disposeTransient();
+		this.containerEl.empty();
+		this.toolbarEl = null;
+		this.statusEl = null;
+		this.boardEl = null;
+		this.masterListEl = null;
+		this.workspaceEl = null;
+		this.bodyText = "";
+		this.bodyPath = null;
+		this.unreadable = null;
+	}
+
+	/** Tried again until it works: a sync or a virus scanner can hold a note for
+	 * a moment. */
+	private handleUnreadable(session: SessionModel, error: unknown): void {
+		if (this.session?.path !== session.path) return;
+		this.rebuildQueue.requestLater();
+		if (this.unreadable === session.path) return;
+		this.unreadable = session.path;
+		if (!this.isBodyOf(session.path)) {
+			renderEmptyState(this.statusEl ?? this.containerEl, "This session's note can't be read right now.");
+		}
+		console.error(`Strong Start: couldn't read ${session.path}`, error);
+		new Notice(`Couldn't read the note of session ${session.session}. Trying again every few seconds.`);
+	}
+
+	/** What "Since last time" shows. Read beside the board, never ahead of it:
+	 * without these notes there is still a session to prepare. One that can't be
+	 * read is tried again, and until then what it said before stands. */
+	private async readOtherNotes(session: SessionModel, rebuild: number): Promise<void> {
+		const read = async (path: string | undefined): Promise<string | null> => {
+			if (path === undefined) return "";
+			try {
+				return await this.readBody(path);
+			} catch (error) {
+				if (!this.otherNotes?.isIncomplete) console.error(`Strong Start: couldn't read ${path}`, error);
+				return null;
+			}
+		};
+		const paths = this.pathsOfOtherNotes(session);
+		const [readPrior, readCampaign] = await Promise.all([
+			read(sessionBefore(this.sessions, session)?.path),
+			read(this.campaign?.path),
+		]);
+		const shown = this.otherNotes;
+		if (shown && rebuild < shown.rebuild) return;
+		const before = shown?.paths === paths ? shown : null;
+		const prior = readPrior ?? before?.prior ?? null;
+		const campaign = readCampaign ?? before?.campaign ?? null;
+		this.otherNotes = { prior, campaign, rebuild, paths, isIncomplete: readPrior === null || readCampaign === null };
+
+		// The board was faster, and shows what it had.
+		const isBehind = this.drawnRebuild >= rebuild && this.session?.path === session.path && this.activeStepId === "characters";
+		const isNew = before?.prior !== prior || before.campaign !== campaign;
+		if (isBehind && isNew) this.view.pointer.whenFree(() => preserveFocus(this.containerEl, () => this.renderWorkspace()));
+	}
+
+	private pathsOfOtherNotes(session: SessionModel): string {
+		return `${sessionBefore(this.sessions, session)?.path}\n${this.campaign?.path}`;
 	}
 
 	/** Save again what couldn't be before, in the note at `path` or in any. */
@@ -396,6 +502,7 @@ export class PrepPanel {
 			"Work top to bottom or skip around — mark a step done when it's done enough."
 		);
 		this.toolbarEl = shell.createDiv({ cls: "strong-start-prep-toolbar" });
+		this.statusEl = shell.createDiv({ cls: "strong-start-prep-status", attr: { "aria-live": "polite" } });
 		const board = shell.createDiv({ cls: "strong-start-prep-board" });
 		this.boardEl = board;
 		this.masterListEl = board.createDiv({ cls: "strong-start-prep-master", attr: { "data-scroll": "prep-steps" } });
@@ -563,6 +670,10 @@ export class PrepPanel {
 		const campaign = this.campaign;
 		const session = this.session;
 		if (!campaign || !session) return;
+		if (!this.isBodyOf(session.path)) {
+			new Notice("This session's note hasn't been read yet.");
+			return;
+		}
 
 		const sheet = buildSessionSheet(campaign.name, session, this.bodyText);
 		const copied = await tryFileOp(
@@ -690,7 +801,10 @@ export class PrepPanel {
 		const session = this.session;
 		// Another session was just picked and its note is still being read: the
 		// redraw that follows shows this step.
-		if (session && !this.isBodyOf(session.path)) return;
+		if (session && !this.isBodyOf(session.path)) {
+			this.clearWorkspace();
+			return;
+		}
 		const scope = this.renderScopes.next("workspace");
 		this.workspaceScope = scope;
 		workspaceEl.empty();
@@ -701,23 +815,7 @@ export class PrepPanel {
 		if (workspaceEl.getAttribute("data-scroll") !== scroll) workspaceEl.scrollTop = 0;
 		workspaceEl.setAttribute("data-scroll", scroll);
 
-		// Phone drill-down back header (docs/plan.md M12) — CSS hides it on a
-		// tablet, where both panes are always visible.
-		if (isMobile(this.view.app)) {
-			const step = STEPS.find((s) => s.id === this.activeStepId);
-			const header = workspaceEl.createDiv({ cls: "strong-start-phone-back-header" });
-			const backBtn = header.createEl("button", {
-				cls: "strong-start-phone-back-button",
-				attr: { "aria-label": "Back to steps", type: "button" },
-			});
-			setIcon(backBtn, "arrow-left");
-			scope.registerDomEvent(backBtn, "click", () => this.closePhoneDetail());
-			header.createSpan({
-				cls: "strong-start-phone-back-title",
-				text: step ? `${step.number} · ${step.shortLabel}` : "Step",
-			});
-		}
-
+		this.renderPhoneHeader(workspaceEl, scope);
 		const ctx = this.buildStepContext(session, campaign, scope);
 		switch (this.activeStepId) {
 			case "characters":
@@ -747,6 +845,24 @@ export class PrepPanel {
 		}
 	}
 
+	/** Phone drill-down back header (docs/plan.md M12) — CSS hides it on a
+	 * tablet, where both panes are always visible. */
+	private renderPhoneHeader(workspaceEl: HTMLElement, scope: Component): void {
+		if (!isMobile(this.view.app)) return;
+		const step = STEPS.find((s) => s.id === this.activeStepId);
+		const header = workspaceEl.createDiv({ cls: "strong-start-phone-back-header" });
+		const backBtn = header.createEl("button", {
+			cls: "strong-start-phone-back-button",
+			attr: { "aria-label": "Back to steps", type: "button" },
+		});
+		setIcon(backBtn, "arrow-left");
+		scope.registerDomEvent(backBtn, "click", () => this.closePhoneDetail());
+		header.createSpan({
+			cls: "strong-start-phone-back-title",
+			text: step ? `${step.number} · ${step.shortLabel}` : "Step",
+		});
+	}
+
 	/** Generic pass-through kept as an actual generic function (not an
 	 * object-literal arrow) so TypeScript can unify its type parameter with
 	 * `Component.registerDomEvent`'s own generic across the call — an inline
@@ -772,8 +888,7 @@ export class PrepPanel {
 			sessions: this.sessions,
 			body: this.bodyText,
 			prior: sessionBefore(this.sessions, session),
-			priorBody: this.priorBody,
-			campaignBody: this.campaignBody,
+			otherNotes: this.otherNotes?.paths === this.pathsOfOtherNotes(session) ? this.otherNotes : null,
 			scope,
 			// Pinned to THIS render's session — see patchFrontmatterFor.
 			patchFrontmatter: (mutate) => this.patchFrontmatterFor(session.path, mutate),
@@ -798,7 +913,7 @@ export class PrepPanel {
 	 * async rebuild hasn't flushed/cancelled it yet), and resolving the target
 	 * late wrote one session's prose into another session's note.
 	 */
-	private patchFrontmatterFor(path: string, mutate: (fm: SessionFm) => SessionFm): Promise<void> {
+	private patchFrontmatterFor(path: string, mutate: (fm: SessionFm) => SessionFm): Promise<boolean> {
 		// Shown at once, then applied to the note as it is on disk: the model
 		// on screen can be behind it, and writing that back would undo whatever
 		// landed in between.
@@ -819,13 +934,14 @@ export class PrepPanel {
 		return (fm) => failed.reduce((model, patch) => patch.mutate(model), fm);
 	}
 
-	private async savePatch(path: string, mutate: (fm: SessionFm) => SessionFm): Promise<void> {
+	/** False if the note doesn't have it. */
+	private async savePatch(path: string, mutate: (fm: SessionFm) => SessionFm): Promise<boolean> {
 		const failed = this.withFailed(path);
 		const now = currentPath(this.view.app, path);
 		this.failedPatches = this.failedPatches.filter((patch) => !this.isNoteAt(patch.path, now));
 		if (!findNote(this.view.app, path)) {
 			new Notice("That session's note is gone, so your last change to it wasn't saved.");
-			return;
+			return false;
 		}
 		const change = (fm: SessionFm): SessionFm => mutate(failed(fm));
 
@@ -835,6 +951,7 @@ export class PrepPanel {
 		);
 		if (saved === null) this.failedPatches.push({ path, mutate: change });
 		else this.sections.retry(path);
+		return saved !== null;
 	}
 
 	private async patchLaterCopies(path: string, id: string, change: SecretChange): Promise<void> {

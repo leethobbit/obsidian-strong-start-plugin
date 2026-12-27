@@ -469,6 +469,12 @@
 	container-type: inline-size;
 }
 
+/* Always there, so that a screen reader hears what is put in it: without the
+   shell's gap while it is empty. */
+.strong-start-prep-status:empty {
+	margin-top: calc(-1 * var(--size-4-4));
+}
+
 .strong-start-prep-board {
 	display: flex;
 	flex: 1 1 auto;
@@ -886,6 +892,7 @@
 
 .strong-start-last-recap.is-whole {
 	max-height: none;
+	overflow-x: auto;
 }
 
 .strong-start-last-recap > :first-child {
@@ -899,6 +906,11 @@
 .strong-start-last-recap-toggle {
 	padding: var(--size-4-1) 0;
 	font-size: var(--font-ui-smaller);
+}
+
+/* Obsidian pads every button there. */
+body.is-tablet .strong-start-last-recap-toggle {
+	padding-inline: 0;
 }
 
 .strong-start-last-recap-toggle.is-hidden {
@@ -938,6 +950,7 @@
 }
 
 .strong-start-thread-add.is-added {
+	--interactive-hover: transparent;
 	cursor: default;
 }
 
@@ -3533,7 +3546,7 @@ body.is-mobile .strong-start-session-row-title {
 }
 
 body.is-mobile .strong-start-roster-row .strong-start-session-link,
-body.is-mobile .strong-start-thread .strong-start-session-link,
+body.is-mobile .strong-start-thread .strong-start-session-link.is-whole-line,
 body.is-mobile .strong-start-session-list .strong-start-session-link,
 body.is-mobile .strong-start-secrets-card-link,
 body.is-mobile .strong-start-session-zero-link,

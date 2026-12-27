@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasText, openThreads, recapOf, wishesOf, type ThreadSources } from "../src/sessions/since-last-time";
+import { isMadeFrom, openThreads, recapOf, wishesOf, type ThreadSources } from "../src/sessions/since-last-time";
 
 const PRIOR = [
 	"---",
@@ -108,9 +108,19 @@ describe("recapOf", () => {
 	});
 });
 
-describe("hasText", () => {
-	it("ignores case and spaces around it", () => {
-		expect(hasText([{ text: "The Bridge " }], " the bridge")).toBe(true);
-		expect(hasText([{ text: "The bridges" }], "The bridge")).toBe(false);
+describe("isMadeFrom", () => {
+	it("ignores case and spaces around it, and a detail reworded since", () => {
+		expect(isMadeFrom({ text: " the bridge", detail: "Troll" }, { text: "The Bridge ", detail: "Two trolls" })).toBe(true);
+		expect(isMadeFrom({ text: "The bridge" }, { text: "The bridges" })).toBe(false);
+	});
+
+	it("tells two scenes of one text apart by their detail", () => {
+		const [scenes] = threads({ priorBody: "## Scenes\n- [ ] Fight\n    at the bridge\n- [ ] fight\n    at the mill\n- [ ] Rest\n" });
+		const [bridge, mill, rest] = scenes.threads;
+		expect(scenes.threads).toHaveLength(3);
+		expect(new Set(scenes.threads.map((t) => t.key)).size).toBe(3);
+		expect(isMadeFrom(bridge, bridge)).toBe(true);
+		expect(isMadeFrom(mill, bridge)).toBe(false);
+		expect(isMadeFrom(rest, { text: "Rest", detail: "At an inn" })).toBe(true);
 	});
 });

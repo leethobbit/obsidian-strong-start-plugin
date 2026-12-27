@@ -265,6 +265,17 @@ export class CampaignStore extends Component {
 		return models.sort((a, b) => (a.cr === b.cr ? a.name.localeCompare(b.name) : a.cr - b.cr));
 	}
 
+	/** Every note of `campaignPath` that a text in one of its sessions may name. */
+	notesOf(campaignPath: string): ReadonlyArray<{ name: string; path: string }> {
+		return [
+			...this.npcNotesOf(campaignPath),
+			...this.locationNotesOf(campaignPath),
+			...this.questsOf(campaignPath),
+			...this.monstersOf(campaignPath),
+			...this.pcsOf(campaignPath),
+		];
+	}
+
 	/** The campaign's session-zero note (`type: session-zero`), if one exists —
 	 * SCHEMA.md: one per campaign. Read by run mode's safety card (M6,
 	 * `lines`/`veils` only) and the Home / Session zero panel (M9). */

@@ -14,7 +14,10 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ### Fixed
 
-- Prep: picking a suggested NPC, location or monster adds a link to its note. It used to add just the name, with a "Create note" button that made a second note. For names added that way before, the button now says "Link note".
+- Prep: picking a suggested NPC, location or monster adds a link to its note. It used to add just the name, and for an NPC or location a "Create note" button that made a second note. On NPCs and locations added that way before, the button now says "Link note".
+- Prep: typing the full name of an NPC, location or monster and pressing Enter adds that one. It used to add the first in the list that had those words in its name.
+- Prep: the previous session's fields disappear as soon as you pick another session. While its note was slow to load, or couldn't be read, they stayed open, and what you typed was saved in the previous session. Prep now says when a note can't be read, and tries again.
+- Prep and Run: when two campaigns have a note of the same name, a session's NPCs, locations and monsters lead to its own campaign's.
 - Links to notes work wherever Strong Start shows a note's text: the strong start, scene details and opened notes in Run, and the pitch, house rules and session zero on Home. Clicking one did nothing.
 
 ## [0.8.0] - 2026-12-26

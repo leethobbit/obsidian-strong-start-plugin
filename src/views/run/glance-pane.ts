@@ -28,6 +28,9 @@ import type { CampaignModel } from "../../campaigns/types";
 import type { SessionModel } from "../../sessions/types";
 import type { LazyCampaignView } from "../lazy-view";
 
+/** Looked up only for a list that has something in it. */
+type OwnNotes = () => ReadonlyArray<{ name: string; path: string }> | undefined;
+
 const EDITABLE_KINDS: ReadonlySet<string> = new Set<EntityKind>(["pc", "npc", "location", "quest"]);
 
 export class GlancePane {
@@ -127,28 +130,31 @@ export class GlancePane {
 
 	private renderLists(container: HTMLElement): void {
 		const session = this.session;
+		const campaign = this.campaign;
 		const state = this.sectionState;
-		if (!session || !state) return;
+		if (!session || !campaign || !state) return;
+		const store = this.view.plugin.store;
 
 		renderCollapsibleSection(container, this.view, state, "npcs", "NPCs", (body) =>
-			this.renderLinkList(body, "npcs", session.npcs, session.path)
+			this.renderLinkList(body, "npcs", session.npcs, session.path, () => store?.npcNotesOf(campaign.path))
 		);
 		renderCollapsibleSection(container, this.view, state, "locations", "Locations", (body) =>
-			this.renderLinkList(body, "locations", session.locations, session.path)
+			this.renderLinkList(body, "locations", session.locations, session.path, () => store?.locationNotesOf(campaign.path))
 		);
 		renderCollapsibleSection(container, this.view, state, "monsters", "Monsters", (body) =>
-			this.renderLinkList(body, "monsters", session.monsters, session.path)
+			this.renderLinkList(body, "monsters", session.monsters, session.path, () => store?.monstersOf(campaign.path))
 		);
 		renderCollapsibleSection(container, this.view, state, "rewards", "Rewards", (body) =>
-			this.renderRewards(body, session.path)
+			this.renderRewards(body, session.path, () => store?.notesOf(campaign.path))
 		);
 	}
 
-	private renderLinkList(body: HTMLElement, listKey: string, items: readonly string[], sourcePath: string): void {
+	private renderLinkList(body: HTMLElement, listKey: string, items: readonly string[], sourcePath: string, ownNotes: OwnNotes): void {
 		if (items.length === 0) {
 			renderEmptyState(body, "None yet.");
 			return;
 		}
+		const own = ownNotes();
 
 		const list = body.createEl("ul", { cls: "strong-start-run-glance-list" });
 		for (const raw of items) {
@@ -156,7 +162,7 @@ export class GlancePane {
 
 			if (isWikilink(raw)) {
 				const name = displayText(raw);
-				const dest = resolveLink(this.view.app, raw, sourcePath);
+				const dest = resolveLink(this.view.app, raw, sourcePath, own);
 				if (dest) {
 					this.renderGlanceLink(item, name, dest.path, listKey);
 					const role = roleForFile(this.view.app, dest);
@@ -172,19 +178,20 @@ export class GlancePane {
 
 	/** Rewards rows are prose, but inline `[[links]]` in them ("Nightculler —
 	 * stashed in [[The Lost Throne]]") deserve the same focus-pane tap. */
-	private renderRewards(body: HTMLElement, sourcePath: string): void {
+	private renderRewards(body: HTMLElement, sourcePath: string, ownNotes: OwnNotes): void {
 		const rows = parseBulletSection(sectionContent(this.sessionBody, "Rewards")).rows;
 		if (rows.length === 0) {
 			renderEmptyState(body, "None yet.");
 			return;
 		}
+		const own = rows.some((row) => row.includes("[[")) ? ownNotes() : [];
 		const list = body.createEl("ul", { cls: "strong-start-run-glance-list" });
 		for (const row of rows) {
 			const item = list.createEl("li", { cls: "strong-start-run-glance-item" });
 			for (const token of tokenizeWikilinks(row)) {
 				const dest =
 					token.kind === "link" && token.target
-						? resolveLink(this.view.app, token.target, sourcePath)
+						? resolveLink(this.view.app, token.target, sourcePath, own)
 						: null;
 				if (dest) this.renderGlanceLink(item, token.display, dest.path, "rewards");
 				else item.createSpan({ text: token.display });

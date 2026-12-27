@@ -122,6 +122,13 @@ describe("addScenes", () => {
 		expect(addScenes(first!.section, [{ text: "find rhea", done: false }])).toEqual({ section: first!.section, added: 0 });
 	});
 
+	it("goes by the text, unless told what makes two the same", () => {
+		const [bridge, mill] = ["At the bridge", "At the mill"].map((detail) => ({ text: "Fight", done: false, detail }));
+		const { section } = addScenes("", [bridge])!;
+		expect(addScenes(section, [mill])?.added).toBe(0);
+		expect(addScenes(section, [bridge, mill], (a, b) => a.detail === b.detail)?.added).toBe(1);
+	});
+
 	it("is null for a section that isn't a list", () => {
 		expect(addScenes("Just prose", [{ text: "Find Rhea", done: false }])).toBeNull();
 	});
