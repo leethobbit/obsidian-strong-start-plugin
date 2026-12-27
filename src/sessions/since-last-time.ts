@@ -7,6 +7,7 @@
 import { nextPortent, parseFronts } from "../campaigns/fronts";
 import { sectionContent } from "../lib/sections";
 import type { TaskRow } from "./bullet-list";
+import { shownText } from "./link-list";
 import { rewardsLeft } from "./rewards";
 import { isSameText, unplayedScenes } from "./scene-carryover";
 
@@ -19,7 +20,7 @@ export interface Thread {
 	key: string;
 	/** What the scene, secret or reward will say. */
 	text: string;
-	/** A scene's own detail block. */
+	/** The indented lines below a scene or a reward. */
 	detail?: string;
 	/** Another scene has the same text: only the detail tells them apart. */
 	hasTwin?: boolean;
@@ -64,7 +65,7 @@ export function openThreads(sources: ThreadSources): ThreadGroup[] {
 		{
 			id: "rewards",
 			label: "Rewards not handed out",
-			threads: rewardsLeft(sources.priorBody).map(({ text }) => ({ key: `reward-${text}`, text })),
+			threads: rewardsLeft(sources.priorBody).map((row) => ({ ...asThread(row), key: `reward-${row.text}` })),
 			// Again, or a hint at where it lies.
 			canBe: ["reward", "secret"],
 		},
@@ -86,7 +87,8 @@ export function openThreads(sources: ThreadSources): ThreadGroup[] {
 			threads: parseFronts(sectionContent(sources.campaignBody, "Fronts")).flatMap((front) => {
 				const next = nextPortent(front);
 				if (!next) return [];
-				return [{ key: `front-${front.name}-${next.text}`, text: next.text, from: next.isDoom ? `${front.name}: doom` : front.name }];
+				const name = shownText(front.name);
+				return [{ key: `front-${front.name}-${next.text}`, text: next.text, from: next.isDoom ? `${name}: doom` : name }];
 			}),
 			canBe: SCENE_OR_SECRET,
 		},

@@ -12,13 +12,18 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Prep, step 1: "Since last time" shows the previous session's recap and what is still open: the players' wishes, unplayed scenes, open quests, and what comes next on each front. One press turns a line into a scene or a secret.
 - Prep: the NPCs and Locations steps offer what the previous session listed, one press to add. An NPC marked as dead isn't offered.
 - End session asks what has changed, after the recap: quests finished, rewards handed out, NPCs who died, and portents that came true (folded, in case the players can see your screen). A loose end you type there becomes a secret for the next session or a quest. All of it can be skipped.
-- Rewards can be ticked as handed out, in Prep and when you end the session. Those left over show up in "Since last time", one press to add them again. Rewards from before this version aren't brought up until you end their session.
+- Rewards can be ticked as handed out, in Prep and when you end the session. Those left over show up in "Since last time", one press to add them again. Rewards from before this version aren't brought up until you tick one of them or end their session.
+- Rewards can have detail below them, as scenes do: properties, value, where it lies. Run shows it with the reward.
 
 ### Fixed
 
 - Prep: picking a suggested NPC, location or monster adds a link to its note. It used to add just the name, and for an NPC or location a "Create note" button that made a second note. On NPCs and locations added that way before, the button now says "Link note".
 - Prep: typing the full name of an NPC, location or monster and pressing Enter adds that one. It used to add the first in the list that had those words in its name.
 - Prep: the previous session's fields disappear as soon as you pick another session. While its note was slow to load, or couldn't be read, they stayed open, and what you typed was saved in the previous session. Prep now says when a note can't be read, and tries again.
+- On a phone: swiping a dialog down with something filled in, then choosing "Keep editing", left it off the screen with no way back. Such a dialog now stays where it is; its buttons still let you leave.
+- Dialogs can't be changed while they are saving. What you typed in that moment was lost.
+- Prep: rewards with points below them keep those points. Changing anything in the list used to turn them into rewards of their own.
+- A new note whose name starts with dots ("...and who paid?") gets a name without them. Obsidian hid the note.
 - Prep and Run: when two campaigns have a note of the same name, a session's NPCs, locations and monsters lead to its own campaign's.
 - Links to notes work wherever Strong Start shows a note's text: the strong start, scene details and opened notes in Run, and the pitch, house rules and session zero on Home. Clicking one did nothing.
 

@@ -1,5 +1,6 @@
 import { normalizePath, Notice, TFile, type App } from "obsidian";
 import { renameNote } from "../campaigns/campaign-link";
+import { currentPath } from "../lib/find-note";
 import { createLazyNote } from "../lib/frontmatter";
 import { ensureFolder, freeNotePath, parentPath } from "../lib/new-note";
 import { campaignLink } from "../lib/note-link";
@@ -32,7 +33,7 @@ export async function createEntityNote(
 	fm: (campaign: string) => Record<string, unknown>,
 	body = ""
 ): Promise<TFile> {
-	const folder = await ensureFolder(app, normalizePath(`${parentPath(campaign.path)}/${subfolder}`));
+	const folder = await ensureFolder(app, normalizePath(`${parentPath(currentPath(app, campaign.path))}/${subfolder}`));
 	const safeName = toSafeFilename(name);
 	// Name collision — disambiguate rather than silently overwrite an
 	// existing note (same policy as create-campaign.ts).

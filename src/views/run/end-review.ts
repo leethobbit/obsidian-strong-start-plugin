@@ -16,7 +16,7 @@ import type { NpcNoteModel, QuestNoteModel } from "../../roster/types";
 import type { CampaignModel } from "../../campaigns/types";
 import { taskRef } from "../../sessions/bullet-list";
 import { isWikilink, shownText } from "../../sessions/link-list";
-import { parseRewards, setRewardDone } from "../../sessions/rewards";
+import { rewardsIn, setRewardDone } from "../../sessions/rewards";
 import { addSecret, editSecretText } from "../../sessions/secrets-ops";
 import { patchSession } from "../../sessions/session-files";
 import type { SessionModel } from "../../sessions/types";
@@ -26,6 +26,8 @@ export interface ReviewTick {
 	label: string;
 	/** Where it comes from, if the group's heading doesn't say. */
 	from?: string;
+	/** What a message calls it, if the players mustn't read its label. */
+	alias?: string;
 	isTicked: boolean;
 	/** What the note says. Null: it doesn't, so leaving the box empty is an
 	 * answer too. */
@@ -46,6 +48,8 @@ export interface LooseEnd {
 	kind: "secret" | "quest";
 	isSaved: boolean;
 }
+
+export const PORTENTS_HEADING = "Portents that came true";
 
 export function questGroup(app: App, quests: readonly QuestNoteModel[]): ReviewGroup {
 	return {
@@ -85,14 +89,23 @@ function pathOf(app: App, entry: string, sessionPath: string, npcs: readonly Npc
 }
 
 export function rewardGroup(app: App, session: SessionModel, body: string): ReviewGroup {
-	const { rows } = parseRewards(sectionContent(body, "Rewards"));
+	const rows = rewardsIn(sectionContent(body, "Rewards"));
 	return {
 		heading: "Rewards handed out",
 		ticks: rows.flatMap((row, i) => {
 			if (row.done) return [];
 			const ref = taskRef(rows, i);
-			const save = (isOut: boolean): Promise<void> => editSection(app, session.path, "Rewards", isOut, (section) => setRewardDone(section, ref, isOut));
-			return [{ label: shownText(row.text), isTicked: false, saved: row.isPlain ? null : false, save }];
+			const tick: ReviewTick = {
+				label: shownText(row.text),
+				isTicked: false,
+				saved: row.isPlain ? null : false,
+				save: (isOut) => {
+					// Not touched: whatever the note has come to say meanwhile counts.
+					const done = !isOut && tick.saved === null ? null : isOut;
+					return editSection(app, session.path, "Rewards", isOut, (section) => setRewardDone(section, ref, done));
+				},
+			};
+			return [tick];
 		}),
 	};
 }
@@ -107,10 +120,11 @@ export async function portentGroup(app: App, campaign: CampaignModel): Promise<R
 		return null;
 	}
 	return {
-		heading: "Portents that came true",
+		heading: PORTENTS_HEADING,
 		ticks: nextPortents(sectionContent(body, "Fronts")).map((portent) => ({
 			label: shownText(portent.text),
-			from: portent.front.name,
+			from: shownText(portent.front.name),
+			alias: "a portent",
 			isTicked: false,
 			saved: false,
 			save: (isDone) => editSection(app, campaign.path, "Fronts", isDone, (section) => setPortentDone(section, portent, isDone)),
@@ -131,7 +145,7 @@ async function editSection(app: App, path: string, heading: string, isTicked: bo
 }
 
 /** Save what isn't yet. One that fails doesn't keep the others from being
- * saved. Returns the lines that failed. */
+ * saved. Returns what failed, for a message on a screen players may see. */
 export async function saveReview(
 	app: App,
 	campaign: CampaignModel,
@@ -140,24 +154,24 @@ export async function saveReview(
 	looseEnds: readonly LooseEnd[]
 ): Promise<string[]> {
 	const failed: string[] = [];
-	const attempt = async (label: string, save: () => Promise<unknown>): Promise<boolean> => {
+	const attempt = async (label: string, alias: string, save: () => Promise<unknown>): Promise<boolean> => {
 		try {
 			await save();
 			return true;
 		} catch (error) {
 			console.error(`Strong Start: couldn't save "${label}"`, error);
-			failed.push(label);
+			if (!failed.includes(alias)) failed.push(alias);
 			return false;
 		}
 	};
 	for (const tick of ticks) {
-		const { isTicked } = tick;
-		if (isTicked !== tick.saved && (await attempt(tick.label, () => tick.save(isTicked)))) tick.saved = isTicked;
+		const { isTicked, label, alias = label } = tick;
+		if (isTicked !== tick.saved && (await attempt(label, alias, () => tick.save(isTicked)))) tick.saved = isTicked;
 	}
 	for (const end of looseEnds) {
 		const text = end.text.trim();
 		if (end.isSaved || text.length === 0) continue;
-		end.isSaved = await attempt(text, () => saveLooseEnd(app, campaign, session, { ...end, text }));
+		end.isSaved = await attempt(text, "a loose end", () => saveLooseEnd(app, campaign, session, { ...end, text }));
 	}
 	return failed;
 }
@@ -167,7 +181,9 @@ async function saveLooseEnd(app: App, campaign: CampaignModel, session: SessionM
 		await patchSession(app, session.path, (fm) => ({ ...fm, secrets: editSecretText(addSecret(fm.secrets, id, text), id, text) }));
 		return;
 	}
-	const name = noteNameFor(shownText(text));
+	const wanted = noteNameFor(shownText(text));
+	// Links to another note of that name would lead to the quest from now on.
+	const isTaken = app.metadataCache.getFirstLinkpathDest(wanted, session.path) !== null;
 	// A file's name can't hold everything.
-	await createQuestNote(app, campaign, name, name === text ? "" : `${text}\n`);
+	await createQuestNote(app, campaign, isTaken ? `${wanted} (quest)` : wanted, wanted === text ? "" : `${text}\n`);
 }

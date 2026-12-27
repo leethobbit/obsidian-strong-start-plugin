@@ -70,6 +70,14 @@ describe("openThreads", () => {
 		expect(lines.filter((t) => t.from).map((t) => t.from)).toEqual(["Thieves' guild", "Necromancer: doom"]);
 	});
 
+	it("keeps what stands below a reward, and shows a link in a front's name as its text", () => {
+		const groups = threads({ priorBody: "## Rewards\n- [ ] Chest\n    - a ring\n", campaignBody: "## Fronts\n### Red [[Tilly|hats]]\n- [ ] Mask\n" });
+		expect(groups.flatMap((g) => g.threads)).toEqual([
+			{ key: "reward-Chest", text: "Chest", detail: "- a ring" },
+			{ key: "front-Red [[Tilly|hats]]-Mask", text: "Mask", from: "Red hats" },
+		]);
+	});
+
 	it("names the rewards that weren't handed out, not those that don't say", () => {
 		const [group] = threads({ priorBody: "## Rewards\n- [ ] A ring\n- [x] 120 gp\n- From before the boxes\n- [ ] A ring\n" });
 		expect([group.id, group.canBe, group.threads.map((t) => t.text)]).toEqual(["rewards", ["reward", "secret"], ["A ring"]]);

@@ -185,19 +185,24 @@ export class GlancePane {
 			renderEmptyState(body, "None yet.");
 			return;
 		}
-		const own = rows.some((row) => row.text.includes("[[")) ? ownNotes() : [];
+		const own = rows.some((row) => `${row.text}${row.detail ?? ""}`.includes("[[")) ? ownNotes() : [];
 		const list = body.createEl("ul", { cls: "strong-start-run-glance-list" });
 		for (const row of rows) {
 			const item = list.createEl("li", { cls: `strong-start-run-glance-item${row.done ? " is-done" : ""}` });
-			for (const token of tokenizeWikilinks(row.text)) {
-				const dest =
-					token.kind === "link" && token.target
-						? resolveLink(this.view.app, token.target, sourcePath, own)
-						: null;
-				if (dest) this.renderGlanceLink(item, token.display, dest.path, "rewards");
-				else item.createSpan({ text: token.display });
-			}
+			this.renderProse(item, row.text, sourcePath, own);
 			if (row.done) item.createSpan({ cls: "strong-start-run-glance-role", text: " Handed out" });
+			for (const line of (row.detail ?? "").split("\n")) {
+				const text = line.replace(/^(\s*)[-*]\s+(?:\[[ xX]\]\s+)?/, "$1• ");
+				if (text.trim().length > 0) this.renderProse(item.createDiv({ cls: "strong-start-run-glance-detail" }), text, sourcePath, own);
+			}
+		}
+	}
+
+	private renderProse(container: HTMLElement, text: string, sourcePath: string, own: ReturnType<OwnNotes>): void {
+		for (const token of tokenizeWikilinks(text)) {
+			const dest = token.kind === "link" && token.target ? resolveLink(this.view.app, token.target, sourcePath, own) : null;
+			if (dest) this.renderGlanceLink(container, token.display, dest.path, "rewards");
+			else container.createSpan({ text: token.display });
 		}
 	}
 

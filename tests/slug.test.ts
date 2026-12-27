@@ -21,6 +21,9 @@ describe("toSafeFilename", () => {
 
 	it("strips trailing dots (Windows rejects them)", () => {
 		expect(toSafeFilename("To be continued...")).toBe("To be continued");
+		// Obsidian doesn't show such a file.
+		expect(toSafeFilename("...and who paid the guards?")).toBe("and who paid the guards");
+		expect(toSafeFilename(". . .")).toBe("Untitled");
 	});
 
 	it("defuses Windows reserved device names", () => {

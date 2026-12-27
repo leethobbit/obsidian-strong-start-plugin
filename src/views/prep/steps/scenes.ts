@@ -43,7 +43,7 @@ export function renderScenesStep(container: HTMLElement, ctx: StepContext): void
 		doneToggle: carryOn ? { done: "Played — mark unplayed", notDone: "Mark played" } : undefined,
 		// Per-scene detail block (run-screen redesign): the indented text run
 		// mode expands under the scene's chevron.
-		withDetail: true,
+		detail: { of: "scene", placeholder: "Detail shown in run mode — read-aloud, DCs, tactics…" },
 	});
 
 	if (bringBtn && prior) ctx.registerDomEvent(bringBtn, "click", () => void bringOver(ctx, prior));

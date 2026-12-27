@@ -2,7 +2,7 @@ import type { App } from "obsidian";
 import { FormModal } from "../../lib/form-modal";
 import { newId } from "../../lib/id";
 import type { RunTallies } from "../../sessions/run-derive";
-import type { LooseEnd, ReviewGroup, ReviewTick } from "./end-review";
+import { PORTENTS_HEADING, type LooseEnd, type ReviewGroup, type ReviewTick } from "./end-review";
 
 /** What was filled in. All of it can be empty. */
 export interface EndSessionInput {
@@ -28,6 +28,12 @@ export interface EndSessionModalOptions {
 	onSubmit: (input: EndSessionInput) => Promise<boolean>;
 }
 
+interface LooseEndRow {
+	end: LooseEnd;
+	input: HTMLInputElement;
+	kind: HTMLSelectElement;
+}
+
 /**
  * The end-session flow: tallies, an optional "what happened?" recap, what has
  * changed in the campaign (end-review.ts), and a carry-forward notice. "Keep
@@ -42,6 +48,8 @@ export class EndSessionModal extends FormModal {
 	private wishes = "";
 	private readonly ticks: ReviewTick[] = [];
 	private readonly looseEnds: LooseEnd[] = [];
+	private readonly looseEndRows: LooseEndRow[] = [];
+	private hasTried = false;
 	private looseEndsEl: HTMLElement | null = null;
 
 	constructor(
@@ -83,6 +91,7 @@ export class EndSessionModal extends FormModal {
 		this.renderButtons(this.contentEl, {
 			ctaText: "End session",
 			cancelText: "Keep running",
+			busyText: "Saving…",
 			onSubmit: () => this.handleSubmit(),
 		});
 	}
@@ -101,16 +110,16 @@ export class EndSessionModal extends FormModal {
 			if (group.ticks.length > 0) this.renderTicks(this.groupEl(group.heading), group);
 		}
 		// Folded: the players are still at the table, and a front isn't theirs to see.
-		const portentsEl = this.contentEl.createDiv();
+		// There from the start, so that nothing moves once they have been read.
+		const portentsEl = this.contentEl.createEl("details", { cls: "strong-start-end-review-group" });
+		portentsEl.createEl("summary", { cls: "strong-start-end-review-heading", text: PORTENTS_HEADING });
 		void this.options.portents.then((group) => {
 			if (!portentsEl.isConnected) return;
 			if (group === null) {
 				portentsEl.createEl("p", { cls: "strong-start-hint", text: "The campaign's note couldn't be read, so its portents are missing here." });
-			} else if (group.ticks.length > 0) {
-				const details = portentsEl.createEl("details", { cls: "strong-start-end-review-group" });
-				details.createEl("summary", { cls: "strong-start-end-review-heading", text: group.heading });
-				this.renderTicks(details, group);
-			}
+				portentsEl.open = true;
+			} else if (group.ticks.length === 0) portentsEl.remove();
+			else this.renderTicks(portentsEl, group);
 		});
 	}
 
@@ -153,14 +162,11 @@ export class EndSessionModal extends FormModal {
 		if (!this.looseEndsEl) return;
 		const row = this.looseEndsEl.createDiv({ cls: "strong-start-loose-end" });
 		const input = row.createEl("input", { type: "text", attr: { placeholder: "A loose end…", "aria-label": "Loose end" } });
-		input.value = end.text;
 		const kind = row.createEl("select", { cls: "dropdown", attr: { "aria-label": "Keep it as" } });
 		kind.createEl("option", { text: "Secret", value: "secret" });
 		kind.createEl("option", { text: "Quest", value: "quest" });
 		kind.value = end.kind;
-		// Saved by an earlier try. It isn't saved again.
-		input.disabled = end.isSaved;
-		kind.disabled = end.isSaved;
+		this.looseEndRows.push({ end, input, kind });
 
 		input.addEventListener("input", () => {
 			end.text = input.value;
@@ -187,6 +193,12 @@ export class EndSessionModal extends FormModal {
 		hint(sceneCarryCount, "unplayed scene");
 	}
 
+	protected discardWarning(): string {
+		return this.hasTried
+			? "Part of this may be in your notes already. That stays there, the rest is lost."
+			: "What you filled in hasn't been saved.";
+	}
+
 	protected draftState(): unknown {
 		return [
 			this.recap,
@@ -210,7 +222,11 @@ export class EndSessionModal extends FormModal {
 			this.finish();
 			return;
 		}
-		this.looseEndsEl?.empty();
-		for (const end of looseEnds) this.drawLooseEnd(end);
+		this.hasTried = true;
+		// Those aren't saved again, so changing them would do nothing.
+		for (const { end, input, kind } of this.looseEndRows) {
+			input.disabled = end.isSaved;
+			kind.disabled = end.isSaved;
+		}
 	}
 }

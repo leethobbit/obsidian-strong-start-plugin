@@ -26,7 +26,8 @@ export interface TaskRow {
 	 * the bullet has no indented content, so flat rows deep-equal their
 	 * pre-detail shape. */
 	detail?: string;
-	/** Rewards only: a bullet without a box, which doesn't say either way. */
+	/** Rewards only: a bullet without a box, which doesn't say either way. It is
+	 * written without one until it is ticked. */
 	isPlain?: boolean;
 }
 
@@ -39,11 +40,14 @@ export interface TaskParseResult {
 export interface ListFormat {
 	parse: (section: string) => TaskParseResult;
 	render: (rows: readonly TaskRow[]) => string;
+	/** Which of the rows without a box get one as soon as the GM ticks any row:
+	 * from then on an empty box is an answer. None by default. */
+	getsBox?: (row: TaskRow) => boolean;
 }
 
 const TASK_BULLET_RE = /^\s*[-*]\s+\[([ xX])\]\s+(.*)$/;
 
-function stripBullet(line: string): string | null {
+export function stripBullet(line: string): string | null {
 	const match = /^\s*[-*]\s+(.*)$/.exec(line);
 	return match ? match[1].trim() : null;
 }
@@ -130,6 +134,12 @@ function attachDetail(row: TaskRow, buffered: string[]): void {
  * indented line with no preceding row is malformed, same as unindented prose.
  */
 export function parseTaskBulletSection(sectionContent: string): TaskParseResult {
+	return parseRows(sectionContent.split("\n"), parseTaskLine);
+}
+
+/** The same, with `readLine` for the lines at the left margin: null for one that
+ * isn't a bullet. */
+export function parseRows(lines: readonly string[], readLine: (line: string) => TaskRow | null): TaskParseResult {
 	const rows: TaskRow[] = [];
 	let malformed = false;
 	let current: TaskRow | null = null;
@@ -140,7 +150,7 @@ export function parseTaskBulletSection(sectionContent: string): TaskParseResult 
 		buffered = [];
 	};
 
-	for (const line of sectionContent.split("\n")) {
+	for (const line of lines) {
 		if (line.trim().length === 0) {
 			// Keep interior blanks (a detail block already begun) so markdown
 			// paragraphs survive; blanks before the first detail line or
@@ -155,7 +165,7 @@ export function parseTaskBulletSection(sectionContent: string): TaskParseResult 
 			continue;
 		}
 
-		const row = parseTaskLine(line);
+		const row = readLine(line);
 		if (row === null) {
 			malformed = true;
 			continue;
@@ -225,7 +235,7 @@ export function renderTaskBulletRows(rows: readonly TaskRow[]): string {
 	for (const row of rows) {
 		const text = row.text.trim();
 		if (text.length === 0) continue;
-		lines.push(`- [${row.done ? "x" : " "}] ${text}`);
+		lines.push(row.isPlain && !row.done ? `- ${text}` : `- [${row.done ? "x" : " "}] ${text}`);
 		const detail = (row.detail ?? "").replace(/\s+$/, "");
 		if (detail.trim().length === 0) continue;
 		for (const detailLine of detail.split("\n")) {

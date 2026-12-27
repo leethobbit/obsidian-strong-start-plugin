@@ -1,10 +1,12 @@
-import { Modal, type App } from "obsidian";
+import { Modal, Platform, type App } from "obsidian";
 import { confirmDiscard } from "./confirm-discard";
 
 export interface FormModalButtonsOptions {
 	ctaText: string;
 	onSubmit: () => void | Promise<void>;
 	cancelText?: string;
+	/** What the submit button says while it is saving. Its own text by default. */
+	busyText?: string;
 }
 
 /**
@@ -64,14 +66,27 @@ export abstract class FormModal extends Modal {
 		super.close();
 	}
 
+	/** Obsidian asks this before a swipe down or a click outside takes a dialog
+	 * away (not in its typings). On a phone the dialog has slid off the screen by
+	 * the time `close()` runs: asking there would leave it open but out of sight.
+	 * So it doesn't move, and the buttons do the asking. */
+	canDismiss(): boolean {
+		return !Platform.isPhone || !this.guardsDraft || !(this.submitting || this.hasDraft());
+	}
+
+	private hasDraft(): boolean {
+		return JSON.stringify(this.draftState()) !== this.openedWith;
+	}
+
 	/** `close()`, asking first if that would lose something. Resolves false if
 	 * the form stays open. */
 	protected async closeUnlessKept(): Promise<boolean> {
-		if (this.guardsDraft && JSON.stringify(this.draftState()) !== this.openedWith) {
-			// A save on its way closes the form itself, or leaves it open if it fails.
-			if (this.asking || this.submitting) return false;
+		// A save on its way closes the form itself, or leaves it open if it fails.
+		if (this.guardsDraft && this.submitting) return false;
+		if (this.guardsDraft && this.hasDraft()) {
+			if (this.asking) return false;
 			this.asking = true;
-			const discard = await confirmDiscard(this.app);
+			const discard = await confirmDiscard(this.app, this.discardWarning());
 			this.asking = false;
 			if (!discard) {
 				this.lastFocused?.focus();
@@ -80,6 +95,11 @@ export abstract class FormModal extends Modal {
 		}
 		super.close();
 		return true;
+	}
+
+	/** What the question before closing says. */
+	protected discardWarning(): string | undefined {
+		return undefined;
 	}
 
 	/** What closing would lose. The text in the form's fields by default. */
@@ -111,14 +131,21 @@ export abstract class FormModal extends Modal {
 	}
 
 	/** Idempotent submit guard: a second Enter/click while a submit is still
-	 * in flight (e.g. a slow vault write) is a no-op rather than a double-fire. */
+	 * in flight (e.g. a slow vault write) is a no-op rather than a double-fire.
+	 * The form can't be changed meanwhile either: that wouldn't be saved. */
 	protected async submit(onSubmit: () => void | Promise<void>): Promise<void> {
 		if (this.submitting) return;
 		this.submitting = true;
+		const { contentEl } = this;
+		const focused = contentEl.ownerDocument.activeElement;
+		contentEl.inert = true;
 		try {
 			await onSubmit();
 		} finally {
 			this.submitting = false;
+			contentEl.inert = false;
+			// Being inert took the focus away.
+			if (focused?.instanceOf(HTMLElement) && contentEl.contains(focused)) focused.focus();
 		}
 	}
 
@@ -128,6 +155,15 @@ export abstract class FormModal extends Modal {
 		const cancel = row.createEl("button", { text: options.cancelText ?? "Cancel" });
 		cancel.addEventListener("click", () => this.close());
 		const cta = row.createEl("button", { text: options.ctaText, cls: "mod-cta" });
-		cta.addEventListener("click", () => void this.submit(options.onSubmit));
+		cta.addEventListener("click", () => {
+			void this.submit(async () => {
+				if (options.busyText) cta.setText(options.busyText);
+				try {
+					await options.onSubmit();
+				} finally {
+					cta.setText(options.ctaText);
+				}
+			});
+		});
 	}
 }

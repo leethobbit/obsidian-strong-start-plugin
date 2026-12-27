@@ -212,14 +212,17 @@ function findPortent(lines: readonly string[], block: FrontBlock, index: number,
 /** Say whether a portent has come true. Safe to apply twice, unlike the
  * toggles. Null when the front or the portent is no longer there. */
 export function setPortentDone(section: string, { front, index, text }: PortentRef, done: boolean): string | null {
-	let isThere = false;
-	const next = editFront(section, front, (lines, block) => {
-		const at = findPortent(lines, block, index, text);
-		if (at === undefined) return;
-		isThere = true;
+	const lines = section.split("\n");
+	const blocks = scanFronts(lines);
+	// Several can have the same name ("New front"), and another one can stand in
+	// this one's old place by now.
+	for (const block of [blocks[front.index], ...blocks]) {
+		const at = block?.name === front.name ? findPortent(lines, block, index, text) : undefined;
+		if (at === undefined) continue;
 		lines[at] = lines[at].replace(CHECKBOX_RE, done ? "[x]" : "[ ]");
-	});
-	return isThere ? next : null;
+		return lines.join("\n");
+	}
+	return null;
 }
 
 /** Flip the portent reading `text` — see `toggleFrontPortent`. Null when the

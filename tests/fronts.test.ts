@@ -419,4 +419,10 @@ describe("nextPortents and setPortentDone", () => {
 		expect(setPortentDone("### Guild\n- [ ] New", fire, true)).toBeNull();
 		expect(setPortentDone("### Cult\n- [ ] Mask", fire, true)).toBeNull();
 	});
+
+	it("finds it among fronts of one name when another was added above them", () => {
+		const two = "### New front\n- [ ] Fire\n\n### New front\n- [ ] Mask";
+		const mask = nextPortents(two)[1];
+		expect(setPortentDone(`### Cult\n\n${two}`, mask, true)).toBe(`### Cult\n\n${two.replace("[ ] Mask", "[x] Mask")}`);
+	});
 });

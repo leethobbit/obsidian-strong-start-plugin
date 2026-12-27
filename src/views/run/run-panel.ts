@@ -1279,7 +1279,7 @@ export class RunPanel {
 		if (failed === null) return false;
 		if (failed.length > 0) {
 			const it = failed.length === 1 ? "it" : "them";
-			new Notice(`The session hasn't ended yet. This couldn't be saved: ${failed.join(", ")}. Try again, or take ${it} out.`, 10000);
+			new Notice(`The session hasn't ended yet. This couldn't be saved: ${failed.join(", ")}. Try again, or untick or clear ${it}.`, 10000);
 			return false;
 		}
 

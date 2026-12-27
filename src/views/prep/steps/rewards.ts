@@ -14,6 +14,7 @@ export function renderRewardsStep(container: HTMLElement, ctx: StepContext): voi
 		placeholder: "A reward…",
 		hint: "What will they be excited to find? Tick what has been handed out: the next session's prep shows the rest again.",
 		format: REWARD_LIST,
+		detail: { of: "reward", placeholder: "Detail shown in run mode — properties, value, where it lies…" },
 		doneToggle: { done: "Handed out — mark not handed out", notDone: "Mark handed out" },
 	});
 

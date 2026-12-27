@@ -21,8 +21,9 @@ export function toSafeFilename(name: string): string {
 		.replace(INVALID_FILENAME_CHARS, "")
 		.trim()
 		.replace(/\s+/g, " ")
-		// Windows rejects trailing dots (and dot-only names collapse to "").
-		.replace(/\.+$/, "");
+		// Windows rejects trailing dots (and dot-only names collapse to ""), and
+		// Obsidian doesn't show a file whose name starts with one.
+		.replace(/^[.\s]+|\.+$/g, "");
 	if (cleaned.length === 0) return "Untitled";
 	return RESERVED_BASENAMES.test(cleaned) ? `${cleaned} note` : cleaned;
 }

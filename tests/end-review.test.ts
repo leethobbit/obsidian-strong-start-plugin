@@ -148,4 +148,30 @@ describe("saveReview", () => {
 		expect(await saveReview(app, campaign, session, ticks, [])).toEqual([]);
 		expect(vault.body(S)).toBe(BODY);
 	});
+
+	it("doesn't take back what the note has come to say about a reward that wasn't touched", async () => {
+		const vault = vaultWith();
+		const { app } = vault;
+		// Read before "Old bullet" was ticked in Prep.
+		const { ticks } = rewardGroup(app, session, BODY);
+		await app.vault.process(app.vault.getFileByPath(S)!, (text) => text.replace("- Old bullet", "- [x] Old bullet"));
+		expect(await saveReview(app, campaign, session, ticks, [])).toEqual([]);
+		expect(vault.body(S)).toBe(BODY.replace("- Old bullet", "- [x] Old bullet"));
+	});
+
+	it("doesn't tell the players what a portent or a loose end says when it can't be saved", async () => {
+		const vault = vaultWith();
+		const portents = await portentGroup(vault.app, campaign);
+		vault.state.failFor = CAMP;
+		expect(await saveReview(vault.app, campaign, session, [tick(portents, "Mask")], [])).toEqual(["a portent"]);
+		vault.state.failFor = S;
+		expect(await saveReview(vault.app, campaign, session, [], [end("The mayor did it", "secret"), end("So did Bob", "secret", "s-2")])).toEqual(["a loose end"]);
+	});
+
+	it("keeps links to another note from leading to a new quest, and its name in sight", async () => {
+		const vault = vaultWith({ "C/Locations/Mill.md": { lazy: { type: "location", campaign: L } } });
+		expect(await saveReview(vault.app, campaign, session, [], [end("Mill", "quest"), end("...and the guards?", "quest", "s-2")])).toEqual([]);
+		expect(vault.lazy("C/Quests/Mill (quest).md").type).toBe("quest");
+		expect(vault.body("C/Quests/and the guards.md").trim()).toBe("...and the guards?");
+	});
 });

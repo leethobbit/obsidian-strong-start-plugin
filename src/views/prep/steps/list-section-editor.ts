@@ -1,6 +1,6 @@
 import { debounce, setIcon } from "obsidian";
 import { sectionContent } from "../../../lib/sections";
-import { PLAIN_LIST, TASK_LIST, type ListFormat, type TaskRow } from "../../../sessions/bullet-list";
+import { PLAIN_LIST, type ListFormat, type TaskRow } from "../../../sessions/bullet-list";
 import { preserveFocus } from "../../../lib/focus-preserve";
 import { mountRollChip, type RegisterDomEvent } from "../../roll-chip";
 import type { RollResult } from "../../../tables/types";
@@ -45,10 +45,10 @@ export interface ListSectionOptions {
 	 * (AGENTS.md "Rolls never auto-insert"). Foundation's Six truths editor
 	 * uses this; Scenes/Rewards don't pass it. */
 	dice?: ListSectionDiceOptions;
-	/** Per-row detail editing (`TaskRow.detail` — the indented block run mode
-	 * expands under a scene). Adds a toggle button per row opening an indented
-	 * textarea. Only with `TASK_LIST`: the others have no detail. */
-	withDetail?: boolean;
+	/** Per-row detail editing (`TaskRow.detail`: the indented lines under a
+	 * scene or a reward). Adds a toggle button per row opening an indented
+	 * textarea. Not for `PLAIN_LIST`: its rows have no detail. */
+	detail?: { of: string; placeholder: string };
 }
 
 const ROW_INPUT_SELECTOR = ".strong-start-list-row-input";
@@ -86,8 +86,7 @@ export function renderListSectionEditor(
 	options: ListSectionOptions
 ): ListSectionEditorHandle {
 	const format = options.format ?? PLAIN_LIST;
-	const withDetail = (options.withDetail ?? false) && format === TASK_LIST;
-	const { doneToggle } = options;
+	const { doneToggle, detail } = options;
 	const parsed = format.parse(sectionContent(body, options.heading));
 
 	if (parsed.malformed) {
@@ -150,7 +149,10 @@ export function renderListSectionEditor(
 					doneBtn.disabled = rows[index].text.trim().length === 0;
 				});
 				ctx.registerDomEvent(doneBtn, "click", () => {
-					rows[index] = { ...rows[index], done: !rows[index].done, isPlain: false };
+					rows = rows.map((each, i) => {
+						if (i === index) return { ...each, done: !each.done, isPlain: false };
+						return each.isPlain && format.getsBox?.(each) ? { ...each, isPlain: false } : each;
+					});
 					rebuildRows(index, ".strong-start-list-row-done-toggle");
 					commit();
 				});
@@ -178,13 +180,13 @@ export function renderListSectionEditor(
 			});
 
 			const controls = rowEl.createDiv({ cls: "strong-start-list-row-controls" });
-			if (withDetail) {
+			if (detail) {
 				const detailBtn = controls.createEl("button", {
 					cls: `strong-start-icon-button strong-start-list-row-detail-toggle${
 						(row.detail ?? "").trim().length > 0 ? " has-detail" : ""
 					}`,
 					attr: {
-						"aria-label": row.detailOpen ? "Hide scene detail" : "Edit scene detail",
+						"aria-label": `${row.detailOpen ? "Hide" : "Edit"} ${detail.of} detail`,
 						"aria-expanded": row.detailOpen ? "true" : "false",
 						type: "button",
 					},
@@ -222,12 +224,12 @@ export function renderListSectionEditor(
 				});
 			}
 
-			if (withDetail && row.detailOpen) {
+			if (detail && row.detailOpen) {
 				const detailArea = listEl.createEl("textarea", {
 					cls: "strong-start-list-row-detail",
 					attr: {
 						rows: "3",
-						placeholder: "Detail shown in run mode — read-aloud, DCs, tactics…",
+						placeholder: detail.placeholder,
 						"data-key": `${options.stepId}-detail-${index}`,
 					},
 				});

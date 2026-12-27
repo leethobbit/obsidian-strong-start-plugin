@@ -193,7 +193,8 @@ async function addAsScene(ctx: StepContext, thread: Thread): Promise<boolean> {
 }
 
 async function addAsReward(ctx: StepContext, thread: Thread): Promise<boolean> {
-	return addTo(ctx, "Rewards", (section) => addReward(section, thread.text));
+	const { text, detail } = thread;
+	return addTo(ctx, "Rewards", (section) => addReward(section, detail === undefined ? { text } : { text, detail }));
 }
 
 async function addTo(

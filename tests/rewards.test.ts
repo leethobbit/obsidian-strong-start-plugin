@@ -1,34 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { addReward, parseRewards, renderRewards, rewardsLeft, setRewardDone } from "../src/sessions/rewards";
+import { REWARD_LIST, addReward, parseRewards, rewardsIn, rewardsLeft, setRewardDone } from "../src/sessions/rewards";
 
 const SECTION = "- [ ] A ring\n- [x] 120 gp\n- [[Sunblade]], in the crypt\n  - [ ] its scabbard";
 
-describe("parseRewards and renderRewards", () => {
+const { render } = REWARD_LIST;
+const FENCE = "```";
+const texts = (section: string): string[] => rewardsIn(section).map((row) => row.text);
+
+describe("the list in Prep", () => {
 	it("tells apart what is out, what isn't, and what doesn't say", () => {
 		expect(parseRewards(SECTION)).toEqual({
 			malformed: false,
 			rows: [
 				{ text: "A ring", done: false },
 				{ text: "120 gp", done: true },
-				{ text: "[[Sunblade]], in the crypt", done: false, isPlain: true },
-				{ text: "its scabbard", done: false },
+				{ text: "[[Sunblade]], in the crypt", done: false, isPlain: true, detail: "- [ ] its scabbard" },
 			],
 		});
 	});
 
 	it("round-trips, plain bullets included", () => {
-		const list = "- [ ] A ring\n- [x] 120 gp\n- Old bullet";
-		expect(renderRewards(parseRewards(list).rows)).toBe(list);
+		const list = "- [ ] A ring\n- [x] 120 gp\n    - in a purse\n\n    Silk.\n- Old bullet\n    +2d6 fire";
+		expect(render(parseRewards(list).rows)).toBe(list);
 	});
 
 	it("gives a new row a box, a plain one only once it is ticked, and an empty one no line", () => {
 		const rows = [{ text: "New", done: false }, { text: "", done: false }, { text: " Old ", done: true, isPlain: true }];
-		expect(renderRewards(rows)).toBe("- [ ] New\n- [x] Old");
+		expect(render(rows)).toBe("- [ ] New\n- [x] Old");
 	});
 
 	it("doesn't take a box without text, or a link that looks like one, for a reward's box", () => {
 		expect(parseRewards("- [ ]\n- [x](https://example.com)").rows).toEqual([
 			{ text: "[x](https://example.com)", done: false, isPlain: true },
+		]);
+	});
+
+	it("takes an indented list for what it is", () => {
+		const rows = [{ text: "A", done: false }, { text: "B", done: true }];
+		expect(parseRewards("  - [ ] A\n  - [x] B")).toEqual({ rows, malformed: false });
+		expect(parseRewards("- [ ] A\n - [x] B")).toEqual({ rows, malformed: false });
+		// "Reward" in Since last time adds at the left margin.
+		expect(parseRewards(addReward("  - [ ] A\n    - sub", { text: "B" })?.section ?? "").rows).toEqual([
+			{ text: "A", done: false, detail: "- sub" },
+			{ text: "B", done: false },
 		]);
 	});
 
@@ -52,9 +66,15 @@ describe("setRewardDone", () => {
 		expect(setRewardDone("* Ring", { text: "Ring", nth: 0 }, true)).toBe("* [x] Ring");
 	});
 
-	it("finds the right one of two that read the same, and one that is indented", () => {
-		expect(setRewardDone("- [ ] Potion\n- [ ] Potion", { text: "Potion", nth: 1 }, true)).toBe("- [ ] Potion\n- [x] Potion");
-		expect(setRewardDone(SECTION, { text: "its scabbard", nth: 0 }, true)).toContain("\n  - [x] its scabbard");
+	it("finds the right one of two that read the same", () => {
+		expect(setRewardDone("- [ ] Potion\n  - Potion\n- [ ] Potion", { text: "Potion", nth: 1 }, true)).toBe("- [ ] Potion\n  - Potion\n- [x] Potion");
+		expect(setRewardDone("  - Potion\n  - Ring", { text: "Ring", nth: 0 }, true)).toBe("  - Potion\n  - [x] Ring");
+	});
+
+	it("leaves a box alone that somebody else ticked, when there was nothing to say", () => {
+		const ref = { text: "Ring", nth: 0 };
+		expect(setRewardDone("- Ring", ref, null)).toBe("- [ ] Ring");
+		expect(setRewardDone("- [x] Ring", ref, null)).toBe("- [x] Ring");
 	});
 
 	it("says when it is gone", () => {
@@ -62,17 +82,39 @@ describe("setRewardDone", () => {
 	});
 });
 
+describe("what isn't a reward", () => {
+	it("a sub-point, a line with another mark, a line across the page, code and comments", () => {
+		const section = [
+			"- Flametongue", "    - +2d6 fire", "- [-] The crown (cut)", "- [>] The map", "* * *",
+			`${FENCE}statblock`, "traits:", "- name: Fire", "  - name: Light", FENCE,
+			"%%", "- Not yet", "%%", "%% one line %%", "* 120 gp",
+		].join("\n");
+		expect(texts(section)).toEqual(["Flametongue", "120 gp"]);
+		for (const text of ["+2d6 fire", "[-] The crown (cut)", "* *", "name: Fire", "Not yet"]) {
+			expect(setRewardDone(section, { text, nth: 0 }, true)).toBeNull();
+		}
+		expect(setRewardDone(section, { text: "120 gp", nth: 0 }, true)).toBe(section.replace("* 120", "* [x] 120"));
+	});
+
+	it("so none of those gets a box when the GM ticks another row in Prep", () => {
+		const rows = parseRewards("- Rope\n- [-] The crown (cut)").rows;
+		expect(rows.map((row) => REWARD_LIST.getsBox?.(row))).toEqual([true, false]);
+	});
+});
+
 describe("addReward", () => {
 	it("adds a line once, whatever its box says", () => {
-		expect(addReward("- Old", "A ring")).toEqual({ section: "- Old\n- [ ] A ring", added: 1 });
-		expect(addReward("- [x] a RING", "A ring")).toEqual({ section: "- [x] a RING", added: 0 });
-		expect(addReward("Prose.", "A ring")).toBeNull();
+		const ring = { text: "A ring" };
+		expect(addReward("- Old", ring)).toEqual({ section: "- Old\n- [ ] A ring", added: 1 });
+		expect(addReward("- Old", { ...ring, detail: "- cursed" })?.section).toBe("- Old\n- [ ] A ring\n    - cursed");
+		expect(addReward("- [x] a RING", ring)).toEqual({ section: "- [x] a RING", added: 0 });
+		expect(addReward("Prose.", ring)).toBeNull();
 	});
 });
 
 describe("rewardsLeft", () => {
 	it("only names those with an empty box", () => {
-		expect(rewardsLeft(`## Rewards\n${SECTION}\n\n## Notes\n- [ ] Not one`).map((row) => row.text)).toEqual(["A ring", "its scabbard"]);
+		expect(rewardsLeft(`## Rewards\n${SECTION}\n\n## Notes\n- [ ] Not one`).map((row) => row.text)).toEqual(["A ring"]);
 		expect(rewardsLeft("## Rewards\n- From an old session\n")).toEqual([]);
 	});
 });

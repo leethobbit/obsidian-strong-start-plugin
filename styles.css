@@ -958,6 +958,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 
 .strong-start-form-modal-buttons {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: var(--size-4-2);
 	margin-top: var(--size-4-4);
@@ -2069,6 +2070,12 @@ body.is-tablet .strong-start-last-recap-toggle {
 
 .strong-start-run-glance-link {
 	cursor: var(--cursor-link);
+}
+
+.strong-start-run-glance-detail {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: pre-wrap;
 }
 
 .strong-start-run-glance-role {
@@ -3270,6 +3277,23 @@ body.is-tablet .strong-start-last-recap-toggle {
 	margin-bottom: calc(-1 * var(--size-4-4));
 	padding-block: var(--size-4-2) var(--size-4-4);
 	background-color: var(--modal-background);
+}
+
+/* Clear of the bar at the bottom of an iPhone's screen. */
+body.is-phone .strong-start-end-session .strong-start-form-modal-buttons {
+	padding-bottom: max(var(--size-4-4), var(--safe-area-inset-bottom));
+}
+
+/* A phone on its side with the keyboard up: the room is for what is typed. */
+@media (max-height: 300px) {
+	.strong-start-end-session,
+	.strong-start-end-session .modal-content {
+		scroll-padding-bottom: 0;
+	}
+
+	.strong-start-end-session .strong-start-form-modal-buttons {
+		position: static;
+	}
 }
 
 /* ---- Phone shell (M12) --------------------------------------------------------

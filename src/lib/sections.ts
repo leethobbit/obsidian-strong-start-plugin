@@ -111,6 +111,28 @@ function withoutListFences(lines: readonly string[]): string[] {
 	});
 }
 
+/** `lines` with code blocks and `%%` comments at the left margin blanked out: a
+ * bullet in there isn't an item of the list around it. */
+export function withoutHiddenBlocks(lines: readonly string[]): string[] {
+	let fence: string | null = null;
+	let isComment = false;
+	return lines.map((line) => {
+		if (isComment) {
+			isComment = !line.includes("%%");
+			return "";
+		}
+		if (fence !== null) {
+			if (closesFence(line, fence)) fence = null;
+			return "";
+		}
+		if (/^\s/.test(line)) return line;
+		fence = fenceOpener(line);
+		// An odd number of marks: one stays open.
+		isComment = line.startsWith("%%") && line.split("%%").length % 2 === 0;
+		return fence !== null || isComment ? "" : line;
+	});
+}
+
 /** Whether pairing fences the CommonMark way leaves the last one open, i.e.
  * the note has a stray opener somewhere. */
 function hasUnpairedFence(lines: readonly string[]): boolean {
