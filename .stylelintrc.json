@@ -1,0 +1,12 @@
+{
+  "$comment": "Mirrors the community store's check of styles.css: browser support at the Chromium of minAppVersion (1.7.4 -> Chrome 128; bump with minAppVersion). Warnings fail here on purpose: the store only shows them after the release. :has is disallowed because the store warns about it. Same setup as Inkswell.",
+  "plugins": ["stylelint-no-unsupported-browser-features"],
+  "rules": {
+    "declaration-block-no-duplicate-properties": true,
+    "selector-pseudo-class-disallowed-list": ["has"],
+    "plugin/no-unsupported-browser-features": [
+      true,
+      { "browsers": ["Chrome 128"], "severity": "warning" }
+    ]
+  }
+}

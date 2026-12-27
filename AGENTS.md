@@ -23,7 +23,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Dev (watch build, auto-deploys to scratch vault) | `npm run dev` |
 | Production build | `npm run build` (`tsc -noEmit` then esbuild) |
 | Typecheck only | `npm run typecheck` |
-| Lint (store-review mirror — run before every release) | `npm run lint` |
+| Lint (store-review mirror — run before every release; warnings fail) | `npm run lint` (ESLint, then `lint:css`: stylelint on `styles.css`) |
 | Tests (pure logic + write paths on a fake vault) | `npm test` |
 | Reload plugin in vault | use the `obsidian-cli` skill, not a manual restart |
 | Deploy target | `lazy-dev-vault/` in this repo (git-ignored; named uniquely so Obsidian's vault switcher/CLI can target it) — override with `STRONG_START_VAULT`. Never a real user vault. |
@@ -109,3 +109,4 @@ Semver; pre-1.0 breaking changes bump MINOR. Keep `package.json`, `manifest.json
 4. A Ctrl/Cmd+digit shortcut does nothing → Obsidian uses those for "Go to tab" → Prep uses Alt+digit, read from `evt.code` because Option+digit types a symbol on a Mac.
 5. The phone's bottom bar creeps up → its place was worked out from where it was → work it out from its column (`navbarLift` in `phone-shell.ts`).
 6. Dismissed tips and session clocks are gone after a settings change → Obsidian's own `setControlValue` (settings tab, 1.13+) saves `plugin.settings` as the whole of data.json → `settings-tab.ts` overrides it and saves through `persist()`. Add a setting to `sections()` there, and its key to `getControlValue`/`setControlValue`: that one list feeds both Obsidian 1.13+ and `display()` for older versions.
+7. The store reports a lint warning after a release that `npm run lint` didn't → its set isn't quite ours: it also lints `styles.css` (browser support at `minAppVersion`) and still runs rules that `eslint-plugin-obsidianmd` replaced → add the rule to `eslint.config.mjs` or `.stylelintrc.json`, check that it reports exactly the store's lines on the released tag, then fix the code. When `minAppVersion` moves, move `Chrome N` in `.stylelintrc.json` with it.

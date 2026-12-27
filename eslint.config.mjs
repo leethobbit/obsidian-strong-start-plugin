@@ -65,6 +65,11 @@ export default tseslint.config(
     },
     rules: {
       "local/no-disable-store-rules": "error",
+      // `recommended` turns this off for its own version, which knows that an
+      // Obsidian component's `then` doesn't make it a promise. The store still
+      // reports it (0.8.0, settings-tab.ts: `() => toggle.setDisabled(…)`), so
+      // both run here. Fix: braces around the body.
+      "@typescript-eslint/no-misused-promises": "error",
     },
   },
   {
@@ -75,8 +80,8 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/ban-ts-comment": "off",
 
-      // WARN, not error: no proper-noun dictionary by default, so it flags brand
-      // names and hotkeys. Extend brands/acronyms/ignoreRegex as they appear —
+      // No proper-noun dictionary by default, so it flags brand names and hotkeys.
+      // `npm run lint` fails on warnings, so each one is settled here. Extend brands/acronyms/ignoreRegex as they appear —
       // NEVER an inline disable: the store review rejects those outright (seen
       // in the 0.6.0 review), and local/no-disable-store-rules now errors on
       // them. The review doesn't gate on the string violations themselves.
@@ -87,7 +92,12 @@ export default tseslint.config(
         // The prep step 2 heading: "strong start" as the Lazy GM concept, not
         // the plugin brand — the case-insensitive brand match would otherwise
         // demand brand casing on it.
-        ignoreRegex: ["^Create a strong start$"],
+        ignoreRegex: [
+          "^Create a strong start$",
+          "^Strong start$", // the same step, as a label in run mode
+          "^ hidden — replaced by your table$", // follows the table's name in its row
+          "^replaces built-in$", // badge behind a table's name
+        ],
       }],
     },
   }

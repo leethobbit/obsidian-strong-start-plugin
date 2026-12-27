@@ -124,7 +124,7 @@
 	width: 1px;
 	height: 1px;
 	overflow: hidden;
-	clip-path: inset(50%);
+	opacity: 0;
 }
 
 /* ---- View shell -------------------------------------------------------- */
@@ -1139,7 +1139,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 .strong-start-tables-row-shadowed {
 	display: flex;
 	flex-wrap: wrap;
-	column-gap: var(--size-4-1);
+	gap: 0 var(--size-4-1);
 }
 
 .strong-start-tables-shadowed-label {

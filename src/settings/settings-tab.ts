@@ -176,7 +176,11 @@ export class LazyCampaignPluginSettingTab extends PluginSettingTab {
 		const { disabled } = control;
 		setting.addToggle((toggle) => {
 			toggle.setValue(value === true).onChange((on) => save(control.key, on));
-			if (disabled) refreshers.push(() => toggle.setDisabled(disabled()));
+			if (disabled) {
+				refreshers.push(() => {
+					toggle.setDisabled(disabled());
+				});
+			}
 		});
 	}
 }
