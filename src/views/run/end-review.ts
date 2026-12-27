@@ -6,7 +6,7 @@ import type { App } from "obsidian";
 import { readCampaignBody } from "../../campaigns/campaign-files";
 import { nextPortents, setPortentDone } from "../../campaigns/fronts";
 import { patchLazyFrontmatter } from "../../lib/frontmatter";
-import { resolveLink } from "../../lib/note-link";
+import { entryPath } from "../../lib/note-link";
 import { updateNoteSection } from "../../lib/note-sections";
 import { sectionContent } from "../../lib/sections";
 import { noteNameFor } from "../../lib/slug";
@@ -15,7 +15,7 @@ import { NPC_CODEC, QUEST_CODEC, type NpcFm, type QuestFm } from "../../roster/e
 import type { NpcNoteModel, QuestNoteModel } from "../../roster/types";
 import type { CampaignModel } from "../../campaigns/types";
 import { taskRef } from "../../sessions/bullet-list";
-import { isWikilink, shownText } from "../../sessions/link-list";
+import { shownText } from "../../sessions/link-list";
 import { rewardsIn, setRewardDone } from "../../sessions/rewards";
 import { addSecret, editSecretText } from "../../sessions/secrets-ops";
 import { patchSession } from "../../sessions/session-files";
@@ -67,7 +67,7 @@ export function questGroup(app: App, quests: readonly QuestNoteModel[]): ReviewG
 
 /** Those the session lists. `npcs` are the campaign's. */
 export function npcGroup(app: App, session: SessionModel, npcs: readonly NpcNoteModel[]): ReviewGroup {
-	const listed = new Set(session.npcs.map((entry) => pathOf(app, entry, session.path, npcs)));
+	const listed = new Set(session.npcs.map((entry) => entryPath(app, entry, session.path, npcs)));
 	return {
 		heading: "NPCs who died",
 		ticks: npcs
@@ -79,13 +79,6 @@ export function npcGroup(app: App, session: SessionModel, npcs: readonly NpcNote
 				save: (isDead) => patchLazyFrontmatter<NpcFm>(app, path, NPC_CODEC, (fm) => ({ ...fm, status: isDead ? "dead" : "alive" })),
 			})),
 	};
-}
-
-function pathOf(app: App, entry: string, sessionPath: string, npcs: readonly NpcNoteModel[]): string | undefined {
-	if (isWikilink(entry)) return resolveLink(app, entry, sessionPath, npcs)?.path;
-	const name = entry.trim().toLowerCase();
-	const named = npcs.filter((npc) => npc.name.toLowerCase() === name);
-	return named.length === 1 ? named[0].path : undefined;
 }
 
 export function rewardGroup(app: App, session: SessionModel, body: string): ReviewGroup {

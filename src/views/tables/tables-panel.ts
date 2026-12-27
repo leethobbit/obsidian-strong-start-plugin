@@ -1,4 +1,4 @@
-import { Notice, setIcon, type Component } from "obsidian";
+import { Notice, SearchComponent, setIcon, type Component } from "obsidian";
 import { rollTable } from "../../tables/roll";
 import type { TableRegistry } from "../../tables/registry";
 import type { RollResult, RollTable, TableCategory } from "../../tables/types";
@@ -11,6 +11,7 @@ import {
 import { announce } from "../../lib/announce";
 import { focusKey, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
+import { matchesSearch } from "../../lib/text-search";
 import { markChosen, renderEmptyState, RenderScopes } from "../panel-kit";
 import { renderHint } from "../../help/hint";
 import { TableEditorModal } from "./table-editor-modal";
@@ -28,6 +29,14 @@ const CATEGORY_LABELS: Record<TableCategory, string> = {
 	monsters: "Monsters",
 };
 
+/** What opens a table, one in each row of the list. */
+const ROW_BUTTON = ":is(.strong-start-tables-row, .strong-start-tables-row-name)";
+
+/** With "list 2" before "list 10". */
+function byName(a: RollTable, b: RollTable): number {
+	return a.name.localeCompare(b.name, undefined, { numeric: true });
+}
+
 interface StackEntry {
 	tableId: string;
 	result: RollResult;
@@ -35,9 +44,10 @@ interface StackEntry {
 
 /**
  * The Tables panel: a Roll/Generators sub-tab strip up top. Roll shows a
- * left list of every core table grouped by category plus a "My tables" group
- * (M5's user-authored tables, with New/Edit/Open-note affordances and a
- * shadowing indicator for ones that replace a core table by id); right pane
+ * left list with a search field, a "My tables" group (M5's user-authored
+ * tables, with New/Edit/Open-note affordances and a shadowing indicator for
+ * ones that replace a core table by id) and every core table by category;
+ * right pane
  * with the selected table's roll button and a result stack. Generators
  * delegates to `GeneratorsPanel` (docs/plan.md M7). In a narrow pane the list
  * and the selected table take turns, and the page scrolls instead of the two
@@ -60,6 +70,7 @@ export class TablesPanel {
 	/** How far the page was scrolled when a table was picked from the list. */
 	private listPageTop = 0;
 	private stack: StackEntry[] = [];
+	private search = "";
 	private listScrollTop = 0;
 	private detailScrollTop = 0;
 	/** Selection the last-rendered detail pane showed — detail scrollTop is
@@ -72,6 +83,9 @@ export class TablesPanel {
 	 * would pin each superseded tree until the view closes. */
 	private readonly renderScopes: RenderScopes;
 	private domScope: Component | null = null;
+	/** The rows of the list have their own: they are drawn again at each letter
+	 * in the search field. */
+	private rowScope: Component | null = null;
 
 	private reg = <K extends keyof HTMLElementEventMap>(
 		el: HTMLElement,
@@ -121,7 +135,9 @@ export class TablesPanel {
 		// Renamed, deleted or switched off: back to the list.
 		if (registry && !this.selectedTable(registry)) this.showDetail = false;
 		const board = shell.createDiv({ cls: `strong-start-tables-board${this.showDetail ? " is-detail" : ""}` });
-		const listEl = board.createDiv({ cls: "strong-start-tables-list" });
+		const side = board.createDiv({ cls: "strong-start-tables-side" });
+		if (registry) this.renderSearch(side, registry);
+		const listEl = side.createDiv({ cls: "strong-start-tables-list" });
 		const detailEl = board.createDiv({ cls: "strong-start-tables-detail" });
 
 		if (!registry) {
@@ -178,10 +194,43 @@ export class TablesPanel {
 		}
 	}
 
-	private renderList(listEl: HTMLElement, registry: TableRegistry): void {
+	private renderSearch(side: HTMLElement, registry: TableRegistry): void {
+		const label = "Search tables…";
+		const search = new SearchComponent(side.createDiv({ cls: "strong-start-tables-search" }));
+		search.setPlaceholder(label).setValue(this.search);
+		search.inputEl.setAttribute("aria-label", label);
+		search.inputEl.setAttribute("data-key", "tables-search");
+		search.onChange((value) => {
+			this.search = value;
+			const listEl = this.containerEl.querySelector<HTMLElement>(".strong-start-tables-list");
+			if (!listEl) return;
+			listEl.empty();
+			const count = this.renderList(listEl, registry);
+			listEl.scrollTop = 0;
+			announce(this.containerEl, count === 1 ? "1 table" : `${count} tables`);
+		});
+		this.reg(search.inputEl, "keydown", (evt) => {
+			if (evt.isComposing || this.search.trim().length === 0) return;
+			if (evt.key === "Enter") {
+				evt.preventDefault();
+				this.containerEl.querySelector<HTMLElement>(`.strong-start-tables-list ${ROW_BUTTON}`)?.click();
+			} else if (evt.key === "Escape") {
+				evt.preventDefault();
+				search.setValue("").onChanged();
+			}
+		});
+	}
+
+	/** How many tables it lists. */
+	private renderList(listEl: HTMLElement, registry: TableRegistry): number {
+		this.rowScope = this.renderScopes.next("rows");
+		this.renderMyTables(listEl, registry);
+
 		const coreTables = this.view.plugin.coreTables();
 		for (const category of CATEGORY_ORDER) {
-			const inCategory = coreTables.filter((t) => t.category === category).sort((a, b) => a.name.localeCompare(b.name));
+			const inCategory = coreTables
+				.filter((t) => t.category === category && matchesSearch(this.search, `${t.name} ${CATEGORY_LABELS[category]}`))
+				.sort(byName);
 			if (inCategory.length === 0) continue;
 
 			listEl.createEl("h4", { cls: "strong-start-tables-category", text: CATEGORY_LABELS[category] });
@@ -190,7 +239,13 @@ export class TablesPanel {
 			}
 		}
 
-		this.renderMyTables(listEl, registry);
+		const count = listEl.querySelectorAll(ROW_BUTTON).length;
+		if (count === 0) renderEmptyState(listEl, "No table with that name.");
+		return count;
+	}
+
+	private onRowClick(el: HTMLElement, cb: () => void): void {
+		(this.rowScope ?? this.view).registerDomEvent(el, "click", cb);
 	}
 
 	private select(id: string, peekingShadowedCore = false): void {
@@ -210,7 +265,7 @@ export class TablesPanel {
 	private backToList(): void {
 		this.showDetail = false;
 		this.render();
-		focusKey(this.containerEl, "tables-selected");
+		if (!focusKey(this.containerEl, "tables-selected")) focusKey(this.containerEl, "tables-search");
 		const page = this.containerEl.closest(".strong-start-body");
 		if (page) page.scrollTop = this.listPageTop;
 	}
@@ -228,14 +283,14 @@ export class TablesPanel {
 			this.markRow(row, row, isActive);
 			row.createSpan({ text: core.name });
 			row.createSpan({ cls: "strong-start-tables-shadowed-label", text: " hidden — replaced by your table" });
-			this.reg(row, "click", () => this.select(core.id, true));
+			this.onRowClick(row, () => this.select(core.id, true));
 			return;
 		}
 
 		const isActive = this.selectedTableId === core.id && !this.peekingShadowedCore;
 		const row = listEl.createEl("button", { cls: "strong-start-tables-row", text: core.name, attr: { type: "button" } });
 		this.markRow(row, row, isActive);
-		this.reg(row, "click", () => this.select(core.id));
+		this.onRowClick(row, () => this.select(core.id));
 	}
 
 	private markRow(row: HTMLElement, button: HTMLElement, selected: boolean): void {
@@ -245,6 +300,12 @@ export class TablesPanel {
 	}
 
 	private renderMyTables(listEl: HTMLElement, registry: TableRegistry): void {
+		const userTables = registry
+			.all()
+			.filter((t) => t.source === "user" && matchesSearch(this.search, t.name))
+			.sort(byName);
+		if (userTables.length === 0 && this.search.trim().length > 0) return;
+
 		const header = listEl.createDiv({ cls: "strong-start-tables-mytables-header" });
 		header.createEl("h4", { cls: "strong-start-tables-category", text: "My tables" });
 		const newBtn = header.createEl("button", {
@@ -252,12 +313,7 @@ export class TablesPanel {
 			text: "New table",
 			attr: { type: "button" },
 		});
-		this.reg(newBtn, "click", () => new TableEditorModal(this.view.app, this.view.plugin).open());
-
-		const userTables = registry
-			.all()
-			.filter((t) => t.source === "user")
-			.sort((a, b) => a.name.localeCompare(b.name));
+		this.onRowClick(newBtn, () => new TableEditorModal(this.view.app, this.view.plugin).open());
 
 		if (userTables.length === 0) {
 			renderEmptyState(listEl, "No custom tables yet.");
@@ -278,7 +334,7 @@ export class TablesPanel {
 			attr: { type: "button" },
 		});
 		this.markRow(row, nameBtn, isActive);
-		this.reg(nameBtn, "click", () => this.select(table.id));
+		this.onRowClick(nameBtn, () => this.select(table.id));
 
 		if (this.view.plugin.coreTables().some((c) => c.id === table.id)) {
 			row.createSpan({ cls: "strong-start-tables-badge", text: "replaces built-in" });
@@ -291,7 +347,7 @@ export class TablesPanel {
 			attr: { "aria-label": "Edit table", type: "button" },
 		});
 		setIcon(editBtn, "pencil");
-		this.reg(editBtn, "click", () => {
+		this.onRowClick(editBtn, () => {
 			if (!table.path) return;
 			new TableEditorModal(this.view.app, this.view.plugin, { path: table.path, name: table.name, rows: table.rows }).open();
 		});
@@ -301,7 +357,7 @@ export class TablesPanel {
 			attr: { "aria-label": "Open note", type: "button" },
 		});
 		setIcon(openBtn, "external-link");
-		this.reg(openBtn, "click", () => void this.openNote(table.path));
+		this.onRowClick(openBtn, () => void this.openNote(table.path));
 	}
 
 	private renderDetail(detailEl: HTMLElement, registry: TableRegistry): void {

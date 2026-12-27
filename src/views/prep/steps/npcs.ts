@@ -16,6 +16,7 @@ export function renderNpcsStep(container: HTMLElement, ctx: StepContext): void {
 		stepId: "npcs",
 		fmKey: "npcs",
 		placeholder: "Add an NPC…",
+		addLabel: "Add NPC",
 		suggestions: () => ctx.plugin.store?.npcNotesOf(ctx.campaign.path) ?? [],
 		offerFrom: ctx.prior,
 		notesOver: () => (ctx.plugin.store?.npcNotesOf(ctx.campaign.path) ?? []).filter((npc) => npc.status === "dead"),

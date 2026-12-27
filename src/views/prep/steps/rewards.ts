@@ -12,6 +12,7 @@ export function renderRewardsStep(container: HTMLElement, ctx: StepContext): voi
 		stepId: "rewards",
 		heading: "Rewards",
 		placeholder: "A reward…",
+		addLabel: "Add reward",
 		hint: "What will they be excited to find? Tick what has been handed out: the next session's prep shows the rest again.",
 		format: REWARD_LIST,
 		detail: { of: "reward", placeholder: "Detail shown in run mode — properties, value, where it lies…" },

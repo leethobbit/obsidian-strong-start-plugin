@@ -33,6 +33,7 @@ export function renderScenesStep(container: HTMLElement, ctx: StepContext): void
 		stepId: "scenes",
 		heading: "Scenes",
 		placeholder: "A scene…",
+		addLabel: "Add scene",
 		hint: carryOn
 			? "3–8 is plenty — they'll go off-script anyway. Tick a scene once it's played; unticked ones can carry to the next session."
 			: "3–8 is plenty — they'll go off-script anyway.",

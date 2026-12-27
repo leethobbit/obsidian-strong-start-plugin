@@ -345,6 +345,10 @@
 	font-style: italic;
 }
 
+.strong-start-empty-state + button {
+	margin-top: var(--size-4-2);
+}
+
 .strong-start-empty-state-action {
 	display: flex;
 	flex-direction: column;
@@ -627,13 +631,72 @@
 
 .strong-start-list-row {
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	gap: var(--size-4-2);
 }
 
-.strong-start-list-row-input {
+/* Beside the first line of the text. */
+.strong-start-list-row .strong-start-icon-button {
+	height: var(--input-height);
+}
+
+/* One line of text, on as many lines of the screen as it needs. The hidden copy
+   of the text sets the height, so both have to look the same. */
+.strong-start-wrapping-field {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	flex: 1 1 auto;
 	min-width: 0;
+	font-size: var(--font-ui-small);
+	line-height: var(--line-height-tight);
+}
+
+.strong-start-wrapping-field > textarea,
+.strong-start-wrapping-field::after,
+.strong-start-secret-retired-text {
+	box-sizing: border-box;
+	min-height: var(--input-height);
+	padding-block: calc((var(--input-height) - 1em * var(--line-height-tight)) / 2 - var(--input-border-width));
+	padding-inline: var(--size-4-2);
+	overflow-wrap: anywhere;
+}
+
+.strong-start-wrapping-field > textarea,
+.strong-start-wrapping-field::after {
+	grid-area: 1 / 1;
+	font: inherit;
+}
+
+.strong-start-wrapping-field > textarea {
+	overflow: hidden;
+	resize: none;
+}
+
+.strong-start-wrapping-field::after {
+	border: var(--input-border-width) solid transparent;
+	content: attr(data-text) " ";
+	visibility: hidden;
+	white-space: pre-wrap;
+}
+
+/* The web view of an iPhone or iPad puts 3px more on both sides of the text in a text area. */
+body.is-ios .strong-start-wrapping-field::after {
+	padding-inline: calc(var(--size-4-2) + 3px);
+}
+
+.strong-start-add-row {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+.strong-start-add-button {
+	flex: 0 0 auto;
+	gap: var(--size-4-1);
+}
+
+.strong-start-list-rows + .strong-start-add-button {
+	margin-top: var(--size-4-2);
 }
 
 /* The text on its own line: next to its buttons there is no room for it. */
@@ -642,7 +705,7 @@
 		flex-wrap: wrap;
 	}
 
-	.strong-start-list-row-input {
+	.strong-start-list-row > .strong-start-wrapping-field {
 		flex-basis: 60%;
 	}
 
@@ -741,40 +804,26 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-1);
-	margin-bottom: var(--size-4-2);
-}
-
-.strong-start-secret-row {
-	display: flex;
-	align-items: center;
-	gap: var(--size-4-2);
-	padding: var(--size-4-1) var(--size-4-2);
-	border-radius: var(--radius-m);
+	margin-block: var(--size-4-1) var(--size-4-2);
 }
 
 .strong-start-secret-row.is-retired {
 	opacity: 0.6;
 }
 
-.strong-start-secret-input,
-.strong-start-secret-add-input,
 .strong-start-secret-retired-text {
 	flex: 1 1 auto;
 	min-width: 0;
+	font-size: var(--font-ui-small);
+	line-height: var(--line-height-tight);
 }
 
-.strong-start-secret-add-row {
-	display: flex;
-}
-
-.strong-start-secret-hourglass {
-	display: flex;
-	flex: 0 0 auto;
-	color: var(--text-muted);
-}
-
+.strong-start-secret-hourglass,
 .strong-start-secret-origin-tag {
+	display: flex;
+	align-items: center;
 	flex: 0 0 auto;
+	height: var(--input-height);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
@@ -783,6 +832,11 @@
 	flex: 0 0 auto;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+}
+
+.strong-start-secret-carried-strip .strong-start-secret-row {
+	padding: var(--size-4-1) var(--size-4-2);
+	border-radius: var(--radius-m);
 }
 
 /* Aged tint on carried secrets — subtle warm wash that deepens with how many
@@ -836,12 +890,9 @@
 	font-size: var(--font-ui-smaller);
 }
 
-.strong-start-chip-input-row {
-	display: flex;
-}
-
 .strong-start-chip-input {
-	width: 100%;
+	flex: 1 1 auto;
+	min-width: 0;
 }
 
 .strong-start-chip-offers {
@@ -1053,13 +1104,26 @@ body.is-tablet .strong-start-last-recap-toggle {
 	min-height: 0;
 }
 
-.strong-start-tables-list {
+.strong-start-tables-side {
 	display: flex;
 	flex: 0 0 auto;
 	flex-direction: column;
+	gap: var(--size-4-2);
 	width: 16rem;
-	overflow-y: auto;
 	border-right: 1px solid var(--background-modifier-border);
+}
+
+.strong-start-tables-search {
+	padding: var(--size-2-1);
+	padding-inline-end: var(--size-4-2);
+}
+
+.strong-start-tables-list {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
+	overflow-y: auto;
 }
 
 .strong-start-tables-category {
@@ -1172,7 +1236,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--size-4-2);
-	margin: var(--size-4-3) 0 var(--size-4-1);
+	margin-bottom: var(--size-4-1);
 }
 
 .strong-start-tables-mytables-header .strong-start-tables-category {
@@ -1267,7 +1331,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 		height: auto;
 	}
 
-	.strong-start-tables-list {
+	.strong-start-tables-side {
 		width: 100%;
 		border-right: none;
 	}
@@ -1277,7 +1341,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 		padding-left: 0;
 	}
 
-	.strong-start-tables-board.is-detail .strong-start-tables-list {
+	.strong-start-tables-board.is-detail .strong-start-tables-side {
 		display: none;
 	}
 
@@ -3129,9 +3193,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 .strong-start-world-row-title {
 	flex: 1 1 auto;
 	min-width: 0;
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
+	overflow-wrap: anywhere;
 }
 
 .strong-start-world-row-name {
@@ -3351,13 +3413,13 @@ body.is-phone .strong-start-bottombar {
 	}
 
 	/* The list and the opened table take turns, as in a narrow pane. */
-	body.is-phone .strong-start-tables-list {
+	body.is-phone .strong-start-tables-side {
 		width: 100%;
 		border-right: none;
 	}
 
 	body.is-phone .strong-start-tables-detail,
-	body.is-phone .strong-start-tables-board.is-detail .strong-start-tables-list {
+	body.is-phone .strong-start-tables-board.is-detail .strong-start-tables-side {
 		display: none;
 		padding-left: 0;
 	}
@@ -3472,7 +3534,9 @@ body.is-phone .strong-start-header-selector select {
 /* Form fields at ≥16px: sub-16px focused inputs trigger auto-zoom in mobile
    webviews (the "field takes over the screen" effect). */
 body.is-phone .strong-start-view input[type="text"],
+body.is-phone .strong-start-view input[type="search"],
 body.is-phone .strong-start-view textarea,
+body.is-phone .strong-start-view .strong-start-wrapping-field,
 body.is-phone .strong-start-view select {
 	font-size: max(16px, var(--font-ui-medium));
 }
@@ -3617,6 +3681,7 @@ body.is-mobile .strong-start-secrets-chip,
 body.is-mobile .strong-start-chip-create,
 body.is-mobile .strong-start-chip-offer,
 body.is-mobile .strong-start-thread-add,
+body.is-mobile .strong-start-add-button,
 body.is-mobile .strong-start-last-recap-toggle,
 body.is-mobile .strong-start-secret-sync-button,
 body.is-mobile .strong-start-secret-retired-toggle,

@@ -85,6 +85,8 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Add a rollable table | Core: new module in `src/content/` + registry entry. User-facing: table note with `lazyCampaign.type: table` |
 | Add a prep step behavior | `src/sessions/steps.ts` registry + a renderer in `src/views/prep/steps/` |
 | New dialog | Extend `src/lib/form-modal.ts`, fields from `form-fields.ts`; set `guardsDraft` if closing it could lose real work |
+| Field for one line of a note | `createWrappingField` (`src/lib/wrapping-field.ts`): shows all of the text, never holds a line break. Set its text with `setFieldText`. With `renderAddButton` beside or below it if Enter adds something |
+| Button or command that starts a session | `view.startSession(campaign)`, or `plugin.createSessionAndOpen(campaign)` without a view: no second session from a double click, and it ends in Prep |
 | Surface an async vault-write failure | Wrap at the UI entry point with `tryFileOp` from `src/lib/notify.ts` |
 | 5e-specific anything | Gate on the `dnd5e` feature toggle (`src/features.ts`); zero 5e UI when off |
 

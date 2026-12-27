@@ -15,6 +15,7 @@ import {
 	type EntryDest,
 	type LinkOffer,
 } from "../../../sessions/link-list";
+import { renderAddButton } from "../../panel-kit";
 import type { StepContext } from "../step-context";
 import type { LinkStepKey } from "../../../sessions/steps";
 import type { SessionModel } from "../../../sessions/types";
@@ -54,6 +55,8 @@ export interface ChipEditorOptions extends NoteSources {
 	stepId: string;
 	fmKey: LinkStepKey;
 	placeholder: string;
+	/** What the button beside the field does, for a screen reader. */
+	addLabel: string;
 	/** Omitted for monsters — no create-note affordance (SCHEMA.md: no
 	 * monster note type in v1, monsters are strings or links to the GM's own
 	 * notes). */
@@ -145,7 +148,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 
 	const chipRow = container.createDiv({ cls: "strong-start-chip-row" });
 
-	const inputRow = container.createDiv({ cls: "strong-start-chip-input-row" });
+	const inputRow = container.createDiv({ cls: "strong-start-add-row" });
 	const input = inputRow.createEl("input", {
 		type: "text",
 		cls: "strong-start-chip-input",
@@ -168,6 +171,18 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 			if (evt.key !== "Enter") return;
 		evt.preventDefault();
 		commitAdd(input.value);
+	});
+
+	renderAddButton(inputRow, {
+		text: "Add",
+		label: options.addLabel,
+		key: `${options.stepId}-add-button`,
+		registerDomEvent: ctx.registerDomEvent,
+		onClick: () => {
+			suggest.close(); // it would cover what is added
+			commitAdd(input.value);
+			input.focus();
+		},
 	});
 
 	const offersEl = container.createDiv({ cls: "strong-start-chip-offers", attr: { "data-key": `${options.stepId}-offers` } });

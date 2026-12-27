@@ -253,6 +253,11 @@ export class LazyCampaignView extends ItemView {
 		this.homePanel?.openWizard();
 	}
 
+	/** Create the next session and open it in Prep, for every button that says so. */
+	async startSession(campaign: CampaignModel): Promise<void> {
+		if (await this.plugin.createSession(campaign)) this.setMode("prep");
+	}
+
 	private isNavMode(value: string | undefined): value is NavMode {
 		return DESTINATIONS.some((d) => d.mode === value);
 	}
@@ -325,6 +330,12 @@ export class LazyCampaignView extends ItemView {
 		const scope = this.renderScopes.next("header");
 		this.headerEl.empty();
 
+		if (campaigns.length === 0) {
+			const newBtn = this.headerEl.createEl("button", { text: "New campaign…", attr: { type: "button", "data-key": "campaign" } });
+			scope.registerDomEvent(newBtn, "click", () => this.openCampaignCreation());
+			return;
+		}
+
 		const selectorEl = this.headerEl.createDiv({ cls: "strong-start-header-selector" });
 		const dropdown = new DropdownComponent(selectorEl);
 		dropdown.selectEl.setAttribute("data-key", "campaign");
@@ -336,8 +347,7 @@ export class LazyCampaignView extends ItemView {
 		dropdown.setValue(active?.path ?? "__new__");
 		dropdown.onChange((value) => {
 			if (value === "__new__") {
-				this.setMode("home");
-				this.homePanel?.openWizard();
+				this.openCampaignCreation();
 				return;
 			}
 			const campaign = campaigns.find((c) => c.path === value);

@@ -8,6 +8,7 @@ import { readCampaignBody } from "../../campaigns/campaign-files";
 import { updateNoteSection } from "../../lib/note-sections";
 import { parseFronts, togglePortentByText, type FrontRef } from "../../campaigns/fronts";
 import { renderEmptyState, renderEmptyStateAction } from "../panel-kit";
+import { renderFrontsHint } from "./fronts-hint";
 import { featureEnabled } from "../../features";
 import { SESSION_ZERO_CHECKLIST } from "../../content/session-zero";
 import type { CampaignModel } from "../../campaigns/types";
@@ -134,6 +135,7 @@ export class DashboardPanel {
 		const fronts = parseFronts(sectionContent(this.frontsBody, FRONTS_HEADING));
 		if (fronts.length === 0) {
 			renderEmptyState(card, "Nothing to fight yet. Optimistic.");
+			renderFrontsHint(card);
 			const link = card.createEl("a", { text: "Add a front on the foundation tab →", attr: { href: "#" } });
 			this.view.registerDomEvent(link, "click", (evt) => {
 				evt.preventDefault();
@@ -198,8 +200,8 @@ export class DashboardPanel {
 
 		if (!latest) {
 			card.createEl("p", { text: "No sessions yet." });
-			const button = actions.createEl("button", { cls: "mod-cta", text: "Prep session 1" });
-			this.view.registerDomEvent(button, "click", () => this.view.setMode("prep"));
+			const button = actions.createEl("button", { cls: "mod-cta", text: "Start session 1" });
+			this.view.registerDomEvent(button, "click", () => void this.view.startSession(campaign));
 			return;
 		}
 
@@ -217,7 +219,7 @@ export class DashboardPanel {
 		} else {
 			card.createEl("p", { text: `Session ${latest.session} — Played` });
 			const nextBtn = actions.createEl("button", { cls: "mod-cta", text: `Prep session ${latest.session + 1}` });
-			this.view.registerDomEvent(nextBtn, "click", () => void this.prepNextSession(campaign));
+			this.view.registerDomEvent(nextBtn, "click", () => void this.view.startSession(campaign));
 		}
 
 		const openBtn = actions.createEl("button", { text: "Open note" });
@@ -284,12 +286,6 @@ export class DashboardPanel {
 				void this.openSessionNote(session.path);
 			});
 		}
-	}
-
-	/** "Prep session N+1" (latest session already played) — create the next
-	 * session and jump straight to the board, rather than the raw note. */
-	private async prepNextSession(campaign: CampaignModel): Promise<void> {
-		if (await this.view.plugin.createSession(campaign)) this.view.setMode("prep");
 	}
 
 	private async openSessionNote(path: string): Promise<void> {

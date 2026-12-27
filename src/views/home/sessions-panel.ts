@@ -38,7 +38,9 @@ export class SessionsPanel {
 		card.createEl("h3", { text: "Sessions" });
 
 		if (sessions.length === 0) {
-			renderEmptyState(card, "No sessions yet — the prep board starts session 1.");
+			renderEmptyState(card, "No sessions yet.");
+			const startBtn = card.createEl("button", { cls: "mod-cta", text: "Start session 1", attr: { type: "button" } });
+			this.view.registerDomEvent(startBtn, "click", () => void this.view.startSession(campaign));
 			return;
 		}
 

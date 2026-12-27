@@ -13,6 +13,7 @@ export function renderLocationsStep(container: HTMLElement, ctx: StepContext): v
 		stepId: "locations",
 		fmKey: "locations",
 		placeholder: "Add a location…",
+		addLabel: "Add location",
 		suggestions: () => ctx.plugin.store?.locationNotesOf(ctx.campaign.path) ?? [],
 		offerFrom: ctx.prior,
 		createNote: async (name) => {

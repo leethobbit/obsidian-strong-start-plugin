@@ -27,6 +27,7 @@ import {
 } from "../../campaigns/fronts";
 import { renderHint } from "../../help/hint";
 import { renderEmptyState, renderEmptyStateAction } from "../panel-kit";
+import { renderFrontsHint } from "./fronts-hint";
 import { renderInspireControl, type RegisterDomEvent } from "../roll-chip";
 import { renderListSectionEditor, type SectionEditorCtx } from "../prep/steps/list-section-editor";
 import { rollTable } from "../../tables/roll";
@@ -304,6 +305,7 @@ export class FoundationPanel {
 			stepId: "truths",
 			heading: TRUTHS_HEADING,
 			placeholder: "A truth about this world…",
+			addLabel: "Add truth",
 			hint: "",
 			dice: {
 				tableId: TRUTHS_TABLE_ID,
@@ -320,6 +322,7 @@ export class FoundationPanel {
 		const header = card.createDiv({ cls: "strong-start-foundation-card-header" });
 		header.createEl("h3", { text: "Fronts" });
 
+		renderFrontsHint(card);
 		if (this.fronts.length === 0) {
 			renderEmptyState(card, "Nothing to fight yet. Optimistic. One good villain beats three vague ones.");
 		}

@@ -6,6 +6,7 @@ import { mountRollChip, renderInspireControl, type RegisterDomEvent } from "../r
 import { rollTable } from "../../tables/roll";
 import { campaignFolderExists, createCampaignNote, CreateCampaignModal } from "../../campaigns/create-campaign";
 import { createPcNote } from "../../roster/entity-files";
+import { renderFrontsHint } from "./fronts-hint";
 import type { WizardFrontInput } from "../../campaigns/fronts";
 import type { RollResult } from "../../tables/types";
 import type { CampaignModel } from "../../campaigns/types";
@@ -302,6 +303,7 @@ export class CampaignWizardPanel {
 
 	private renderStepFronts(container: HTMLElement): void {
 		container.createEl("h3", { text: "Fronts" });
+		renderFrontsHint(container);
 		container.createEl("p", { cls: "strong-start-hint", text: "One good villain beats three vague ones." });
 
 		const list = container.createDiv();

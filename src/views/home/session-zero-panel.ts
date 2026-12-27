@@ -1,6 +1,7 @@
 import { Component, debounce, Notice, setIcon, type App, type TFile } from "obsidian";
 import { renderMarkdown } from "../../lib/rendered-text";
-import { renderCollapsibleSection, renderEmptyState, renderEmptyStateAction, SectionState } from "../panel-kit";
+import { renderAddButton, renderCollapsibleSection, renderEmptyState, renderEmptyStateAction, SectionState } from "../panel-kit";
+import type { RegisterDomEvent } from "../roll-chip";
 import { PendingWrites } from "../../lib/pending-writes";
 import { SectionSaver } from "../../lib/section-saver";
 import { sectionContent, withSection } from "../../lib/sections";
@@ -468,7 +469,7 @@ export class SessionZeroPanel {
 		}
 
 		const inputKey = `session-zero-${kind}-add`;
-		const inputRow = container.createDiv({ cls: "strong-start-chip-input-row" });
+		const inputRow = container.createDiv({ cls: "strong-start-add-row" });
 		const input = inputRow.createEl("input", {
 			type: "text",
 			cls: "strong-start-chip-input",
@@ -482,20 +483,44 @@ export class SessionZeroPanel {
 			if (evt.isComposing) return; // Enter confirming an IME candidate must not commit
 			if (evt.key !== "Enter") return;
 			evt.preventDefault();
+			addTyped();
+		});
+		renderAddButton(inputRow, {
+			text: "Add",
+			label: kind === "line" ? "Add hard line" : "Add veil",
+			key: `${inputKey}-button`,
+			registerDomEvent: this.registerDomEvent,
+			onClick: () => {
+				addTyped();
+				currentField()?.focus();
+			},
+		});
+
+		// The panel can have been redrawn since.
+		const currentField = (): HTMLInputElement | null | undefined =>
+			this.containerEl?.querySelector<HTMLInputElement>(`[data-key="${inputKey}"]`);
+		const addTyped = (): void => {
 			const value = input.value.trim();
 			if (value.length === 0) return;
 			// Before the redraw, which brings back whatever is in the field.
 			input.value = "";
 			void this.commitZero(campaign, (fm) => addZeroItem(fm, list, value)).then((saved) => {
-				if (saved) return;
-				// The panel has been redrawn since.
-				const field = this.containerEl?.querySelector<HTMLInputElement>(`[data-key="${inputKey}"]`);
+				const field = saved ? null : currentField();
 				if (field) handBack(field, value);
 			});
-		});
+		};
 	}
 
 	// ---- Shared helpers ---------------------------------------------------
+
+	/** A generic function, so that it fits `RegisterDomEvent` without a cast. */
+	private registerDomEvent: RegisterDomEvent = <K extends keyof HTMLElementEventMap>(
+		el: HTMLElement,
+		type: K,
+		cb: (evt: HTMLElementEventMap[K]) => void
+	): void => {
+		this.view.registerDomEvent(el, type, cb);
+	};
 
 	private currentFm(campaign: CampaignModel): SessionZeroFm {
 		return this.fm ?? emptyFm(campaign);

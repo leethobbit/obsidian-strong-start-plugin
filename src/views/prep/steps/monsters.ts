@@ -29,6 +29,7 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 		stepId: "monsters",
 		fmKey: "monsters",
 		placeholder: "Add a monster…",
+		addLabel: "Add monster",
 		// Suggest from any vault note (monster notes included — they're notes
 		// too), and no "Create note" affordance (createNote omitted): free-text
 		// chips like "4 × goblin" stay first-class.

@@ -75,10 +75,9 @@ export class CreateCampaignModal extends FormModal {
 	constructor(
 		app: App,
 		private readonly plugin: LazyCampaignPlugin,
-		/** Called after the note is created and the active campaign is set,
-		 * before the note is opened in a new leaf — the guided wizard's step 1
-		 * "Quick create" link passes this to close itself back to the Dashboard
-		 * instead of leaving a stale wizard behind the newly-opened note. */
+		/** Called after the note is created and the active campaign is set, before
+		 * the dashboard opens: the guided wizard's step 1 "Quick create" link
+		 * passes this to close itself. */
 		private readonly onCreated?: () => void
 	) {
 		super(app);
@@ -131,7 +130,6 @@ export class CreateCampaignModal extends FormModal {
 		this.close();
 		this.onCreated?.();
 
-		const leaf = this.app.workspace.getLeaf(true);
-		await leaf.openFile(created.file);
+		await this.plugin.openView("home", "dashboard");
 	}
 }

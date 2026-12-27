@@ -34,8 +34,6 @@ import type { SessionModel } from "../../sessions/types";
 import type { LazyCampaignView } from "../lazy-view";
 
 const PREP_TICK_MS = 5000;
-/** The slowest double-click Windows can be set to is 900 ms. */
-const DOUBLE_CLICK_MS = 1000;
 const REREAD_MS = 4000;
 
 /**
@@ -67,7 +65,6 @@ export class PrepPanel {
 	private masterListEl: HTMLElement | null = null;
 	/** The step (of which session) the list was last scrolled to. */
 	private stripShows = "";
-	private sessionCreatedAt = 0;
 	private workspaceEl: HTMLElement | null = null;
 	/** Phone master→detail (docs/plan.md M12): false = the step list is the
 	 * screen, true = the active step's workspace is, with a back header. Only
@@ -205,7 +202,7 @@ export class PrepPanel {
 				title: `Nothing prepped for ${campaign.name}.`,
 				body: "Eight steps, about thirty minutes — that's the whole job.",
 				ctaText: "Start session 1",
-				onCta: () => void this.createAndSwitchSession(campaign),
+				onCta: () => void this.view.startSession(campaign),
 			});
 			return;
 		}
@@ -556,13 +553,6 @@ export class PrepPanel {
 		this.pending.release();
 	}
 
-	private async createAndSwitchSession(campaign: CampaignModel): Promise<void> {
-		// The second half of a double-click lands on the redrawn "+".
-		if (Date.now() - this.sessionCreatedAt < DOUBLE_CLICK_MS) return;
-		if (await this.view.plugin.createSession(campaign)) this.sessionCreatedAt = Date.now();
-		this.render();
-	}
-
 	/** Sets the open session and syncs `plugin.ui.lastSessionPath` — the
 	 * shared selection Run mode reads so its picker agrees with whatever Prep
 	 * currently shows (docs/plan.md M6). */
@@ -618,7 +608,7 @@ export class PrepPanel {
 			attr: { "aria-label": "New session", type: "button" },
 		});
 		setIcon(newBtn, "plus");
-		scope.registerDomEvent(newBtn, "click", () => void this.createAndSwitchSession(campaign));
+		scope.registerDomEvent(newBtn, "click", () => void this.view.startSession(campaign));
 
 		const openNoteBtn = toolbarEl.createEl("button", { cls: "strong-start-prep-open-note", text: "Open note" });
 		scope.registerDomEvent(openNoteBtn, "click", () => void this.openNote(session.path));

@@ -9,6 +9,8 @@
 import { setIcon, TFile } from "obsidian";
 import { tryFileOp } from "../../lib/notify";
 import { patchLazyFrontmatter } from "../../lib/frontmatter";
+import { entryPath } from "../../lib/note-link";
+import { preppedFor, sessionsListing } from "../../sessions/planned-in";
 import { QUEST_CODEC } from "../../roster/entity-schema";
 import { renderCollapsibleSection, renderEmptyState, renderEmptyStateAction, SectionState } from "../panel-kit";
 import { openEntityEditor, type EntityKind } from "./entity-editor-modal";
@@ -67,12 +69,14 @@ export class WorldPanel {
 			"No characters yet — every chair at the table gets a note."
 		);
 
+		const sessions = store.sessionsOf(campaign.path);
 		const npcs = store.npcNotesOf(campaign.path);
+		const npcSessions = sessionsListing(sessions, (s) => s.npcs, (entry, s) => entryPath(this.view.app, entry, s.path, npcs));
 		this.renderGroup(shell, campaign, "npc", `NPCs (${npcs.length})`, "New NPC",
 			npcs.map((npc) => ({
 				path: npc.path,
 				name: npc.name,
-				meta: joinMeta([npc.role, npc.location, npc.status === "dead" ? "Dead" : undefined]),
+				meta: joinMeta([npc.role, npc.location, npc.status === "dead" ? "Dead" : undefined, preppedFor(npcSessions.get(npc.path))]),
 			})),
 			"No NPCs yet — the prep board's step 6 and the generators both make them."
 		);
@@ -90,8 +94,9 @@ export class WorldPanel {
 		}
 
 		const locations = store.locationNotesOf(campaign.path);
+		const locationSessions = sessionsListing(sessions, (s) => s.locations, (entry, s) => entryPath(this.view.app, entry, s.path, locations));
 		this.renderGroup(shell, campaign, "location", `Locations (${locations.length})`, "New location",
-			locations.map((location) => ({ path: location.path, name: location.name, meta: "" })),
+			locations.map(({ path, name }) => ({ path, name, meta: preppedFor(locationSessions.get(path)) ?? "" })),
 			"No locations yet — somewhere fantastic is waiting."
 		);
 

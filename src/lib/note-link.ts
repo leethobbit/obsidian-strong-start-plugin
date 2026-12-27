@@ -1,5 +1,5 @@
 import type { App, TFile } from "obsidian";
-import { linkTargets } from "../sessions/link-list";
+import { isWikilink, linkTargets } from "../sessions/link-list";
 import { findNote } from "./find-note";
 
 /** What `noteLink` writes for a note in the vault's root that shares its name:
@@ -46,6 +46,20 @@ export function resolveLink(
 		if (dest) return dest;
 	}
 	return null;
+}
+
+/** The note that an entry in the lists of the session at `sessionPath` is about:
+ * where its link leads, or the only one of `own` with that name. */
+export function entryPath(
+	app: App,
+	entry: string,
+	sessionPath: string,
+	own: ReadonlyArray<{ name: string; path: string }>
+): string | undefined {
+	if (isWikilink(entry)) return resolveLink(app, entry, sessionPath, own)?.path;
+	const name = entry.trim().toLowerCase();
+	const named = own.filter((note) => note.name.toLowerCase() === name);
+	return named.length === 1 ? named[0].path : undefined;
 }
 
 /** The link that puts a note in `campaign` (SCHEMA.md: "Wikilinks are join keys"). */

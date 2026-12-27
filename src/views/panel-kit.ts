@@ -1,4 +1,5 @@
 import { Component, setIcon, type Menu } from "obsidian";
+import type { RegisterDomEvent } from "./roll-chip";
 
 /**
  * Per-render child `Component` scopes. Registering a re-rendered region's DOM
@@ -41,6 +42,30 @@ export function showMenu(menu: Menu, evt: MouseEvent): void {
 	}
 	const { left, bottom } = button.getBoundingClientRect();
 	menu.showAtPosition({ x: left, y: bottom }, button.doc);
+}
+
+export interface AddButtonOptions {
+	text: string;
+	/** What it adds, if `text` doesn't say. */
+	label?: string;
+	key: string;
+	registerDomEvent: RegisterDomEvent;
+	onClick: () => void;
+}
+
+/** Adds what is typed in the field beside it, or a row to the list above it.
+ * Enter does the same, but not everyone finds that. */
+export function renderAddButton(container: HTMLElement, options: AddButtonOptions): void {
+	const button = container.createEl("button", {
+		cls: "strong-start-add-button",
+		attr: { type: "button", "data-key": options.key },
+	});
+	if (options.label) button.setAttribute("aria-label", options.label);
+	setIcon(button.createSpan({ cls: "strong-start-thread-add-icon" }), "plus");
+	button.createSpan({ text: options.text });
+	// The field keeps the focus, and a phone its keyboard.
+	options.registerDomEvent(button, "mousedown", (evt) => evt.preventDefault());
+	options.registerDomEvent(button, "click", options.onClick);
 }
 
 /** A single muted line for a quiet empty state. */

@@ -1,0 +1,65 @@
+// A field for one line of text that shows all of it, on as many lines of the
+// screen as that takes. No `obsidian` import. A text area doesn't grow with its
+// text by itself in every web view Obsidian runs in, so it shares a grid cell
+// with a hidden copy of the text (`styles.css`), which sets the height.
+
+const WRAPPER_CLASS = "strong-start-wrapping-field";
+
+export interface WrappingFieldOptions {
+	cls: string;
+	value?: string;
+	attr: Record<string, string>;
+	registerDomEvent: <K extends keyof HTMLElementEventMap>(
+		el: HTMLElement,
+		type: K,
+		cb: (evt: HTMLElementEventMap[K]) => void
+	) => void;
+	/** Instead of a line break, which the text can't have. */
+	onEnter: () => void;
+}
+
+export function createWrappingField(container: HTMLElement, options: WrappingFieldOptions): HTMLTextAreaElement {
+	const { cls, value = "", attr, registerDomEvent, onEnter } = options;
+	const field = container.createDiv({ cls: WRAPPER_CLASS }).createEl("textarea", { cls, attr: { rows: "1", ...attr } });
+	setFieldText(field, value);
+
+	registerDomEvent(field, "input", () => {
+		joinLines(field);
+		fitToText(field);
+	});
+	registerDomEvent(field, "keydown", (evt) => {
+		if (evt.isComposing || evt.key !== "Enter") return; // Enter can confirm an IME candidate
+		evt.preventDefault();
+		if (!evt.repeat) onEnter();
+	});
+	// The keyboard of a phone doesn't always say which key it was.
+	registerDomEvent(field, "beforeinput", (evt) => {
+		if (evt.inputType !== "insertLineBreak" && evt.inputType !== "insertParagraph") return;
+		evt.preventDefault();
+		onEnter();
+	});
+	return field;
+}
+
+/** For text that isn't typed: setting `value` alone leaves the height as it was. */
+export function setFieldText(field: HTMLInputElement | HTMLTextAreaElement, text: string): void {
+	field.value = text;
+	fitToText(field);
+}
+
+function fitToText(field: HTMLInputElement | HTMLTextAreaElement): void {
+	const wrapper = field.parentElement;
+	if (wrapper?.hasClass(WRAPPER_CLASS)) wrapper.setAttribute("data-text", field.value || field.placeholder);
+}
+
+/** Pasted text can have several lines. */
+function joinLines(field: HTMLTextAreaElement): void {
+	if (!/[\r\n]/.test(field.value)) return;
+	const caret = oneLine(field.value.slice(0, field.selectionStart)).length;
+	field.value = oneLine(field.value);
+	field.setSelectionRange(caret, caret);
+}
+
+export function oneLine(text: string): string {
+	return text.replace(/\s*[\r\n]+\s*/g, " ");
+}

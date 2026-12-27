@@ -2,6 +2,8 @@ import { debounce, setIcon } from "obsidian";
 import { sectionContent } from "../../../lib/sections";
 import { PLAIN_LIST, type ListFormat, type TaskRow } from "../../../sessions/bullet-list";
 import { preserveFocus } from "../../../lib/focus-preserve";
+import { createWrappingField } from "../../../lib/wrapping-field";
+import { renderAddButton } from "../../panel-kit";
 import { mountRollChip, type RegisterDomEvent } from "../../roll-chip";
 import type { RollResult } from "../../../tables/types";
 
@@ -33,6 +35,8 @@ export interface ListSectionOptions {
 	/** Managed H2 heading this editor is bound to. */
 	heading: string;
 	placeholder: string;
+	/** On the button below the rows. */
+	addLabel: string;
 	hint: string;
 	/** How the rows are written in the note. Bullets without boxes by default. */
 	format?: ListFormat;
@@ -71,9 +75,9 @@ export interface ListSectionEditorHandle {
 }
 
 /**
- * Shared one-line-row list editor bound to a managed body section — used by
- * the Scenes and Rewards prep steps and the Foundation sub-tab's Six truths
- * editor (only heading/copy/`format`/`dice` differ). Keeps its own local
+ * Shared list editor, one line of the note per row, bound to a managed body
+ * section — used by the Scenes and Rewards prep steps and the Foundation
+ * sub-tab's Six truths editor (only heading/copy/`format`/`dice` differ). Keeps its own local
  * `rows` array as the editing surface's source of truth; writes through
  * `ctx.writeSection` on idle debounce and on blur, and never reads back
  * through a fresh body snapshot after a local edit (that would replay the
@@ -98,6 +102,16 @@ export function renderListSectionEditor(
 	let rows: EditorRow[] = parsed.rows.length > 0 ? parsed.rows : [{ text: "", done: false }];
 
 	const listEl = container.createDiv({ cls: "strong-start-list-rows" });
+	renderAddButton(container, {
+		text: options.addLabel,
+		key: `${options.stepId}-add`,
+		registerDomEvent: ctx.registerDomEvent,
+		onClick: () => {
+			const last = rows.length - 1;
+			if (isEmpty(rows[last])) rebuildRows(last, ROW_INPUT_SELECTOR);
+			else insertRow(last + 1);
+		},
+	});
 	if (options.hint.length > 0) container.createEl("p", { cls: "strong-start-hint", text: options.hint });
 
 	const debouncedCommit = debounce(() => commit(), 800, true);
@@ -105,6 +119,12 @@ export function renderListSectionEditor(
 
 	function commit(): void {
 		void ctx.writeSection(options.heading, format.render(rows));
+	}
+
+	function insertRow(at: number): void {
+		rows.splice(at, 0, { text: "", done: false });
+		rebuildRows(at, ROW_INPUT_SELECTOR);
+		commit();
 	}
 
 	/** Redraw, then put the focus on the first of `controls` that can be used in
@@ -157,12 +177,13 @@ export function renderListSectionEditor(
 					commit();
 				});
 			}
-			const input = rowEl.createEl("input", {
-				type: "text",
+			const input = createWrappingField(rowEl, {
 				cls: "strong-start-list-row-input",
+				value: row.text,
 				attr: { "data-key": `${options.stepId}-row-${index}`, placeholder: options.placeholder },
+				registerDomEvent: ctx.registerDomEvent,
+				onEnter: () => insertRow(index + 1),
 			});
-			input.value = row.text;
 
 			ctx.registerDomEvent(input, "input", () => {
 				rows[index] = { ...rows[index], text: input.value };
@@ -170,14 +191,6 @@ export function renderListSectionEditor(
 				debouncedCommit();
 			});
 			ctx.registerDomEvent(input, "blur", () => debouncedCommit.run());
-			ctx.registerDomEvent(input, "keydown", (evt) => {
-				if (evt.isComposing) return; // Enter confirming an IME candidate must not commit
-			if (evt.key !== "Enter") return;
-				evt.preventDefault();
-				rows.splice(index + 1, 0, { text: "", done: false });
-				rebuildRows(index + 1, ROW_INPUT_SELECTOR);
-				commit();
-			});
 
 			const controls = rowEl.createDiv({ cls: "strong-start-list-row-controls" });
 			if (detail) {
@@ -294,6 +307,10 @@ export function renderListSectionEditor(
 			commit();
 		},
 	};
+}
+
+function isEmpty(row: TaskRow): boolean {
+	return row.text.trim().length === 0 && row.detail === undefined;
 }
 
 function renderMalformedBanner(container: HTMLElement, ctx: SectionEditorCtx, heading: string): void {

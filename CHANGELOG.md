@@ -14,6 +14,17 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - End session asks what has changed, after the recap: quests finished, rewards handed out, NPCs who died, and portents that came true (folded, in case the players can see your screen). A loose end you type there becomes a secret for the next session or a quest. All of it can be skipped.
 - Rewards can be ticked as handed out, in Prep and when you end the session. Those left over show up in "Since last time", one press to add them again. Rewards from before this version aren't brought up until you tick one of them or end their session.
 - Rewards can have detail below them, as scenes do: properties, value, where it lies. Run shows it with the reward.
+- Tables: a search field above the list. Your own tables now come first, before the built-in ones.
+- Prep: an Add button below or beside every list you can add to, in session zero and the six truths as well. Enter still works.
+- World: each NPC and location says which sessions you prepped it for. It comes from the lists in your session notes, so it can't tell whether the players ever met them.
+- A short explanation of fronts, grim portents and doom, where you create them.
+
+### Changed
+
+- Prep: long scenes, secrets, rewards and truths wrap, so all of the text shows. Secrets look like the other lists, and "Remove" is now an ×.
+- "Start session 1" is one press from the dashboard, the Sessions tab and Run.
+- The commands "New session" and "Create campaign" open Strong Start instead of the note they made. So does "Quick create".
+- With no campaigns yet, the top of the view has a "New campaign…" button instead of a list with nothing else in it.
 
 ### Fixed
 

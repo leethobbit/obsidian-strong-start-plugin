@@ -10,7 +10,9 @@ import {
 } from "../../../sessions/secrets-ops";
 import { canHardDelete, openSecrets, syncCarried, type DerivedSecret } from "../../../sessions/carryover";
 import { preserveFocus } from "../../../lib/focus-preserve";
+import { createWrappingField, setFieldText } from "../../../lib/wrapping-field";
 import { rollTable } from "../../../tables/roll";
+import { renderAddButton } from "../../panel-kit";
 import { renderInspireControl } from "../../roll-chip";
 import type { Secret } from "../../../sessions/types";
 import type { StepContext } from "../step-context";
@@ -73,21 +75,30 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 	container.createEl("h4", { cls: "strong-start-secret-section-heading", text: "New this session" });
 	const listEl = container.createDiv({ cls: "strong-start-secret-rows", attr: { "data-key": "secrets-new" } });
 
-	const addRow = container.createDiv({ cls: "strong-start-secret-add-row" });
-	const addInput = addRow.createEl("input", {
-		type: "text",
+	const addRow = container.createDiv({ cls: "strong-start-add-row" });
+	const addInput = createWrappingField(addRow, {
 		cls: "strong-start-secret-add-input",
 		attr: { placeholder: "Add a secret…", "data-key": "secrets-add", "data-draft": ctx.session.path },
+		registerDomEvent: ctx.registerDomEvent,
+		onEnter: addTyped,
 	});
-	ctx.registerDomEvent(addInput, "keydown", (evt) => {
-		if (evt.isComposing) return; // Enter confirming an IME candidate must not commit
-			if (evt.key !== "Enter") return;
-		evt.preventDefault();
+	renderAddButton(addRow, {
+		text: "Add",
+		label: "Add secret",
+		key: "secrets-add-button",
+		registerDomEvent: ctx.registerDomEvent,
+		onClick: () => {
+			addTyped();
+			addInput.focus();
+		},
+	});
+
+	function addTyped(): void {
 		const text = addInput.value.trim();
 		if (text.length === 0) return;
-		addInput.value = "";
+		setFieldText(addInput, "");
 		handleAdd(text);
-	});
+	}
 
 	renderInspireControl({
 		container,
@@ -171,37 +182,42 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 	function renderTextRow(
 		mountEl: HTMLElement,
 		secret: Secret,
-		options: { extraCls?: string; onDelete: () => void; deleteLabel: string; showOrigin?: boolean }
+		isCarriedOver: boolean
 	): void {
 		const derived = derivedById.get(secret.id);
 		const row = mountEl.createDiv({
-			cls: `strong-start-secret-row${options.extraCls ? ` ${options.extraCls}` : ""}`,
+			cls: `strong-start-list-row strong-start-secret-row${isCarriedOver ? ` ${agedClass(derived)}` : ""}`,
 			attr: { "data-key": `secret-row-${secret.id}` },
 		});
 
-		if (options.showOrigin) {
+		if (isCarriedOver) {
 			const hourglass = row.createSpan({ cls: "strong-start-secret-hourglass" });
 			setIcon(hourglass, "hourglass");
 			if (derived) row.createSpan({ cls: "strong-start-secret-origin-tag", text: `s.${derived.originSession}` });
 		}
 
-		const input = row.createEl("input", {
-			type: "text",
-			cls: "strong-start-secret-input",
-			attr: { "data-key": `secret-input-${secret.id}` },
-		});
 		let saved = secret.text;
-		input.value = saved;
+		const input = createWrappingField(row, {
+			cls: "strong-start-secret-input",
+			value: saved,
+			attr: { "data-key": `secret-input-${secret.id}`, "aria-label": "Secret" },
+			registerDomEvent: ctx.registerDomEvent,
+			onEnter: () => addInput.focus(), // on to the next one, as in the other lists
+		});
 		ctx.registerDomEvent(input, "blur", () => {
 			const trimmed = input.value.trim();
-			if (trimmed.length === 0) input.value = saved; // Remove is how a secret goes away
+			if (trimmed.length === 0) setFieldText(input, saved); // Remove is how a secret goes away
 			if (trimmed.length === 0 || trimmed === saved) return;
 			saved = trimmed;
 			commit((current) => editSecretText(current, secret.id, trimmed));
 		});
 
-		const deleteBtn = row.createEl("button", { cls: "strong-start-secret-action-button", text: options.deleteLabel });
-		ctx.registerDomEvent(deleteBtn, "click", options.onDelete);
+		const controls = row.createDiv({ cls: "strong-start-list-row-controls" });
+		const deleteBtn = isCarriedOver
+			? controls.createEl("button", { cls: "strong-start-secret-action-button", text: "Retire", attr: { type: "button" } })
+			: controls.createEl("button", { cls: "strong-start-icon-button", attr: { type: "button", "aria-label": "Remove secret" } });
+		if (!isCarriedOver) setIcon(deleteBtn, "x");
+		ctx.registerDomEvent(deleteBtn, "click", () => handleDelete(secret));
 	}
 
 	function renderCarried(): void {
@@ -211,14 +227,7 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 			carriedListEl.createDiv({ cls: "strong-start-empty-state", text: "Nothing carried over yet." });
 			return;
 		}
-		for (const secret of rows) {
-			renderTextRow(carriedListEl, secret, {
-				extraCls: agedClass(derivedById.get(secret.id)),
-				onDelete: () => handleDelete(secret),
-				deleteLabel: "Retire",
-				showOrigin: true,
-			});
-		}
+		for (const secret of rows) renderTextRow(carriedListEl, secret, true);
 	}
 
 	function renderNew(): void {
@@ -228,12 +237,7 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 			listEl.createDiv({ cls: "strong-start-empty-state", text: "No secrets yet." });
 			return;
 		}
-		for (const secret of rows) {
-			renderTextRow(listEl, secret, {
-				onDelete: () => handleDelete(secret),
-				deleteLabel: "Remove",
-			});
-		}
+		for (const secret of rows) renderTextRow(listEl, secret, false);
 	}
 
 	function renderRetired(): void {
@@ -247,10 +251,10 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 		}
 		for (const secret of rows) {
 			const row = retiredListEl.createDiv({
-				cls: "strong-start-secret-row is-retired",
+				cls: "strong-start-list-row strong-start-secret-row is-retired",
 				attr: { "data-key": `secret-row-${secret.id}` },
 			});
-			row.createSpan({ cls: "strong-start-secret-input strong-start-secret-retired-text", text: secret.text });
+			row.createSpan({ cls: "strong-start-secret-retired-text", text: secret.text });
 			const restoreBtn = row.createEl("button", { cls: "strong-start-secret-action-button", text: "Restore" });
 			ctx.registerDomEvent(restoreBtn, "click", () => handleRestore(secret));
 		}

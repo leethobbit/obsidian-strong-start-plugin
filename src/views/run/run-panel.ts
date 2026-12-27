@@ -237,9 +237,9 @@ export class RunPanel {
 			this.containerEl.empty();
 			renderEmptyStateAction(this.containerEl, this.view, {
 				title: "Nothing to run yet.",
-				body: "Prep a session first — the eight steps take about thirty minutes.",
-				ctaText: "Go to prep",
-				onCta: () => this.view.setMode("prep"),
+				body: "A session starts with prep: eight steps, about thirty minutes.",
+				ctaText: "Start session 1",
+				onCta: () => void this.view.startSession(campaign),
 			});
 			return;
 		}

@@ -1,4 +1,5 @@
 import type { PointerHold } from "./pointer-hold";
+import { setFieldText } from "./wrapping-field";
 
 // Focus-preserving rebuild helpers for the prep board (AGENTS.md risk #2, M2
 // acceptance criterion: the caret must survive an external `processFrontMatter`
@@ -126,9 +127,11 @@ export function focusRegion(el: HTMLElement): void {
 	el.focus({ preventScroll: true });
 }
 
-/** Move the focus to the control with this `data-key`, if it is there. */
-export function focusKey(container: HTMLElement, key: string): void {
-	byKey(container, key)?.focus();
+/** Move the focus to the control with this `data-key`. False if it isn't there. */
+export function focusKey(container: HTMLElement, key: string): boolean {
+	const el = byKey(container, key);
+	el?.focus();
+	return Boolean(el);
 }
 
 /** Everything in `container` that scrolls, and what it scrolls in itself. */
@@ -157,7 +160,7 @@ function restoreScroll(container: HTMLElement, tops: ReadonlyMap<string, number>
 
 function captureDrafts(container: HTMLElement): Map<string, string> {
 	const drafts = new Map<string, string>();
-	for (const field of container.querySelectorAll<HTMLInputElement>(`[${DRAFT_ATTR}]`)) {
+	for (const field of container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(`[${DRAFT_ATTR}]`)) {
 		if (field.value.length > 0) drafts.set(draftKey(field), field.value);
 	}
 	return drafts;
@@ -165,8 +168,8 @@ function captureDrafts(container: HTMLElement): Map<string, string> {
 
 function restoreDrafts(container: HTMLElement, drafts: ReadonlyMap<string, string>): void {
 	if (drafts.size === 0) return;
-	for (const field of container.querySelectorAll<HTMLInputElement>(`[${DRAFT_ATTR}]`)) {
-		field.value = drafts.get(draftKey(field)) ?? field.value;
+	for (const field of container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(`[${DRAFT_ATTR}]`)) {
+		setFieldText(field, drafts.get(draftKey(field)) ?? field.value);
 	}
 }
 

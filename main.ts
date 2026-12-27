@@ -53,6 +53,8 @@ interface PersistedData {
 	};
 }
 
+/** The slowest double-click Windows can be set to is 900 ms. */
+const DOUBLE_CLICK_MS = 1000;
 const DEFAULT_UI: PersistedData["ui"] = {};
 const DEFAULT_HINTS: PersistedData["hints"] = { dismissed: [] };
 
@@ -63,6 +65,8 @@ export default class LazyCampaignPlugin extends Plugin {
 	/** The session note `createSession` just made, until the store has indexed
 	 * it — see `selectSession`. */
 	createdSession: { path: string; campaignPath: string } | null = null;
+	/** When `createSession` last made one. */
+	private sessionCreatedAt = 0;
 	/** How long each session has been played, across restarts. */
 	runClocks = new RunClocks([], () => undefined);
 	store: CampaignStore | null = null;
@@ -302,15 +306,18 @@ export default class LazyCampaignPlugin extends Plugin {
 	}
 
 	/** Create the next session note and make it the one every panel shows. The
-	 * store indexes it a moment later; Prep waits for that (`selectSession`). */
+	 * store indexes it a moment later; Prep waits for that (`selectSession`).
+	 * Null if that failed, or if it is the second half of a double click. */
 	async createSession(campaign: CampaignModel): Promise<TFile | null> {
 		const store = this.store;
-		if (!store) return null;
+		if (!store || Date.now() - this.sessionCreatedAt < DOUBLE_CLICK_MS) return null;
 
+		this.sessionCreatedAt = Infinity; // not another one while this one is being made
 		const file = await tryFileOp(
 			() => createNextSession(this.app, this.settings, campaign, store),
 			"Couldn't create the session note — check the console for details."
 		);
+		this.sessionCreatedAt = file ? Date.now() : 0;
 		if (!file) return null;
 
 		const indexed = store.sessionsOf(campaign.path).some((s) => s.path === file.path);
@@ -322,11 +329,7 @@ export default class LazyCampaignPlugin extends Plugin {
 	}
 
 	async createSessionAndOpen(campaign: CampaignModel): Promise<void> {
-		const file = await this.createSession(campaign);
-		if (!file) return;
-
-		const leaf = this.app.workspace.getLeaf(true);
-		await leaf.openFile(file);
+		if (await this.createSession(campaign)) await this.openView("prep");
 	}
 
 	/** The "Copy session sheet" command's global entry point (Prep's toolbar
