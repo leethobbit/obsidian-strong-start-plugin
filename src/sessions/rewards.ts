@@ -38,23 +38,19 @@ function readReward(line: string): TaskRow | null {
  * indented. The whole list can be, or a part of it: a bullet is a sub-point if
  * it is two columns or more to the right of the reward above it. */
 export function atMargin(lines: readonly string[]): string[] {
-	let margin: string | null = null;
+	let margin: number | null = null;
 	return lines.map((line) => {
 		const text = line.trimStart();
 		if (text.length === 0) return "";
-		const indent = line.slice(0, line.length - text.length);
+		const column = line.slice(0, line.length - text.length).replace(/\t/g, "    ").length;
 		const row = readReward(line);
-		if (margin !== null && columns(indent) > columns(margin) + (row ? 1 : 0)) {
-			return line.startsWith(margin) ? line.slice(margin.length) : line;
+		if (margin !== null && column > margin + (row ? 1 : 0)) {
+			return margin === 0 ? line : " ".repeat(column - margin) + text;
 		}
 		// Nothing belongs to an empty bullet.
-		margin = row && row.text.length > 0 ? indent : null;
+		margin = row && row.text.length > 0 ? column : null;
 		return text;
 	});
-}
-
-function columns(indent: string): number {
-	return indent.replace(/\t/g, "    ").length;
 }
 
 function isReward(row: TaskRow): boolean {

@@ -121,19 +121,23 @@ export function withoutHiddenBlocks(lines: readonly string[]): string[] {
 			if (closesFence(line, fence)) fence = null;
 			return "";
 		}
-		// An odd number of marks: a comment opens or closes here.
-		const hasOddMark = line.split("%%").length % 2 === 0;
+		const hasOddMark = opensOrClosesComment(line);
 		if (isComment) {
 			isComment = !hasOddMark;
 			return "";
 		}
 		// One that isn't closed in this section hides nothing.
-		isComment = hasOddMark && lines.slice(i + 1).some((later) => later.includes("%%"));
+		isComment = hasOddMark && lines.slice(i + 1).some(opensOrClosesComment);
 		if (isComment && line.trimStart().startsWith("%%")) return "";
 		if (/^\s/.test(line)) return line;
 		fence = fenceOpener(line);
 		return fence === null ? line : "";
 	});
+}
+
+/** An odd number of marks: the others are pairs. */
+function opensOrClosesComment(line: string): boolean {
+	return line.split("%%").length % 2 === 0;
 }
 
 /** Whether pairing fences the CommonMark way leaves the last one open, i.e.

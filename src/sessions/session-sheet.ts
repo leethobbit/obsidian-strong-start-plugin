@@ -36,7 +36,7 @@ function rewardRows(body: string): string[] {
 	return atMargin(sectionContent(body, "Rewards").split("\n"))
 		.map((line) => line.trimEnd())
 		.filter((line) => line.length > 0)
-		.map((line) => (/^\s|^[-*]\s/.test(line) ? line : `- ${line}`));
+		.map((line) => (/^\s|^-|^\*\s/.test(line) ? line : `- ${line}`));
 }
 
 /**

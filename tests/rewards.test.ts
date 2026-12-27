@@ -96,6 +96,10 @@ describe("what isn't a reward", () => {
 		expect(setRewardDone(section, { text: "120 gp", nth: 0 }, true)).toBe(section.replace("* 120", "* [x] 120"));
 	});
 
+	it("keeps points side by side in an indented list with tabs and spaces", () => {
+		expect(parseRewards("  - Potion\n    - a\n\t- b").rows).toEqual([{ text: "Potion", done: false, isPlain: true, detail: "- a\n- b" }]);
+	});
+
 	it("nor code in an indented list", () => {
 		const section = `  - Ring\n  ${FENCE}yaml\n  traits:\n    - name: Fire\n  ${FENCE}\n  - Rope`;
 		expect(texts(section)).toEqual(["Ring", "Rope"]);
@@ -104,6 +108,7 @@ describe("what isn't a reward", () => {
 	it("nor a comment that opens behind other text, but one that never closes hides nothing", () => {
 		expect(texts("Cut for time: %%\n- Old sword\n%%\n- Ring\n- Potion")).toEqual(["Ring", "Potion"]);
 		expect(texts("- Potion, heals 50%%\n- Ring")).toEqual(["Potion, heals 50%%", "Ring"]);
+		expect(texts("- Potion, heals 50%%\n- Ring %% cursed %%\n- Cup")).toEqual(["Potion, heals 50%%", "Ring %% cursed %%", "Cup"]);
 	});
 
 	it("but what stands below an empty bullet is", () => {

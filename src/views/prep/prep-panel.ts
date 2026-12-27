@@ -5,7 +5,7 @@ import { selectSession } from "../../sessions/session-select";
 import { sameSession, toSessionFm, type SessionFm } from "../../sessions/session-schema";
 import { laterCopies } from "../../sessions/carryover";
 import { patchSession, type SecretChange } from "../../sessions/session-files";
-import { parseTaskBulletSection } from "../../sessions/bullet-list";
+import { parseBulletSection, parseTaskBulletSection } from "../../sessions/bullet-list";
 import { rewardsIn } from "../../sessions/rewards";
 import { sessionBefore } from "../../sessions/scene-carryover";
 import { buildSessionSheet } from "../../sessions/session-sheet";
@@ -1014,7 +1014,10 @@ function hasContent(step: StepDef, session: SessionModel, body: string, pcCount:
 /** Without the lines that belong to a row. */
 function rowCount(step: StepDef, body: string): number {
 	const section = sectionContent(body, step.sectionHeading ?? "");
-	return (step.id === "rewards" ? rewardsIn(section) : parseTaskBulletSection(section).rows).length;
+	if (step.id === "rewards") return rewardsIn(section).length;
+	const { rows, malformed } = parseTaskBulletSection(section);
+	// Such a list can be indented as a whole.
+	return malformed ? parseBulletSection(section).rows.length : rows.length;
 }
 
 function summaryFor(step: StepDef, session: SessionModel, body: string): string | null {

@@ -82,7 +82,11 @@ describe("buildSessionSheet", () => {
 		const sheet = buildSessionSheet("Camp", session(), "## Rewards\n- [ ] Flametongue\n    - +2d6 fire\n* [x] 120 gp\n");
 		expect(sheet).toContain("## Rewards\n\n- [ ] Flametongue\n    - +2d6 fire\n* [x] 120 gp");
 		// Indented that far, the whole list would be a block of code.
-		expect(buildSessionSheet("Camp", session(), "## Rewards\n\t- Ring\n\t\t- of fire\n\t- Rope\n")).toContain("## Rewards\n\n- Ring\n\t- of fire\n- Rope");
+		expect(buildSessionSheet("Camp", session(), "## Rewards\n\t- Ring\n\t\t- of fire\n\t- Rope\n")).toContain("## Rewards\n\n- Ring\n    - of fire\n- Rope");
+	});
+
+	it("adds no bullet to a line across the page", () => {
+		expect(buildSessionSheet("Camp", session(), "## Rewards\n- Ring\n---\n- Rope\n")).toContain("- Ring\n---\n- Rope");
 	});
 
 	it("renders reward rows verbatim, adding a bullet if missing", () => {
