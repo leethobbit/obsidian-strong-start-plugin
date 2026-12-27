@@ -536,9 +536,8 @@ export class CampaignWizardPanel {
 			);
 		}
 
-		plugin.ui.lastCampaignId = created.id;
-		await plugin.persist();
 		new Notice(`Created ${name}.`);
+		await plugin.selectNewCampaign(created.id);
 		this.options.onCreated();
 	}
 }

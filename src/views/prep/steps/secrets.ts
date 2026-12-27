@@ -10,7 +10,7 @@ import {
 } from "../../../sessions/secrets-ops";
 import { canHardDelete, openSecrets, syncCarried, type DerivedSecret } from "../../../sessions/carryover";
 import { preserveFocus } from "../../../lib/focus-preserve";
-import { createWrappingField, setFieldText } from "../../../lib/wrapping-field";
+import { createWrappingField, fieldLine, setFieldText } from "../../../lib/wrapping-field";
 import { rollTable } from "../../../tables/roll";
 import { renderAddButton } from "../../panel-kit";
 import { renderInspireControl } from "../../roll-chip";
@@ -42,6 +42,12 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 	const progressEl = container.createEl("p", { cls: "strong-start-progress-text" });
 
 	let secrets = [...ctx.session.secrets];
+
+	// The rows someone is typing in. They save on `blur`, but on an iPhone or
+	// iPad a field that is redrawn while it has the focus never gets one.
+	const typedIn = new Set<() => void>();
+	const saveTyped = (): void => typedIn.forEach((save) => save());
+	ctx.registerDebounce({ cancel: () => typedIn.clear(), run: saveTyped });
 
 	// Every session other than the current one, older by number — the
 	// "prior" set carryForward/syncCarried/canHardDelete reason about.
@@ -94,10 +100,11 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 	});
 
 	function addTyped(): void {
-		const text = addInput.value.trim();
+		const text = fieldLine(addInput).trim();
 		if (text.length === 0) return;
 		setFieldText(addInput, "");
 		handleAdd(text);
+		addInput.scrollIntoView({ block: "nearest" }); // the new row has pushed it down
 	}
 
 	renderInspireControl({
@@ -204,12 +211,16 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 			registerDomEvent: ctx.registerDomEvent,
 			onEnter: () => addInput.focus(), // on to the next one, as in the other lists
 		});
-		ctx.registerDomEvent(input, "blur", () => {
-			const trimmed = input.value.trim();
-			if (trimmed.length === 0) setFieldText(input, saved); // Remove is how a secret goes away
+		const save = (): void => {
+			const trimmed = fieldLine(input).trim();
 			if (trimmed.length === 0 || trimmed === saved) return;
 			saved = trimmed;
 			commit((current) => editSecretText(current, secret.id, trimmed));
+		};
+		ctx.registerDomEvent(input, "input", () => typedIn.add(save));
+		ctx.registerDomEvent(input, "blur", () => {
+			if (typedIn.delete(save)) save();
+			if (input.value.trim().length === 0) setFieldText(input, saved); // Remove is how a secret goes away
 		});
 
 		const controls = row.createDiv({ cls: "strong-start-list-row-controls" });
@@ -261,6 +272,7 @@ export function renderSecretsStep(container: HTMLElement, ctx: StepContext): voi
 	}
 
 	function renderAll(): void {
+		saveTyped();
 		preserveFocus(container, () => {
 			renderCarried();
 			renderNew();

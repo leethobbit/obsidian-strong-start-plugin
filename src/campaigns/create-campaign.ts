@@ -124,12 +124,10 @@ export class CreateCampaignModal extends FormModal {
 		);
 		if (!created) return;
 
-		this.plugin.ui.lastCampaignId = created.id;
-		await this.plugin.persist();
 		new Notice(`Created ${name}.`);
 		this.close();
+		await this.plugin.selectNewCampaign(created.id);
 		this.onCreated?.();
-
 		await this.plugin.openView("home", "dashboard");
 	}
 }

@@ -120,6 +120,7 @@ export class HomePanel {
 	}
 
 	openWizard(): void {
+		const isOpen = this.wizardActive;
 		this.wizardActive = true;
 		if (!this.wizard) {
 			this.wizard = new CampaignWizardPanel(this.view, {
@@ -128,6 +129,8 @@ export class HomePanel {
 			});
 		}
 		this.render();
+		// Asked for again: show where it is.
+		if (isOpen) this.wizardEl.querySelector<HTMLElement>("input, textarea")?.focus();
 	}
 
 	private closeWizard(): void {

@@ -22,6 +22,8 @@ interface IndexedNote {
 
 type Subscriber = (changedPaths: Set<string>) => void;
 
+const LISTED_TIMEOUT_MS = 3000;
+
 /**
  * The observable index of every note carrying a `lazyCampaign` frontmatter
  * key. Discovery is a `metadataCache` scan — never a folder walk.
@@ -130,6 +132,27 @@ export class CampaignStore extends Component {
 		return () => {
 			this.subscribers.delete(cb);
 		};
+	}
+
+	/** Settles once the campaign is among `campaigns()`: a note that was just
+	 * made is indexed a moment later. Gives up after a few seconds. */
+	whenListed(campaignId: string): Promise<void> {
+		return new Promise((resolve) => {
+			const isListed = (): boolean => this.campaignById(campaignId) !== null;
+			if (isListed()) {
+				resolve();
+				return;
+			}
+			const finish = (): void => {
+				unsubscribe();
+				window.clearTimeout(timer);
+				resolve();
+			};
+			const unsubscribe = this.subscribe(() => {
+				if (isListed()) finish();
+			});
+			const timer = window.setTimeout(finish, LISTED_TIMEOUT_MS);
+		});
 	}
 
 	private notify(changedPaths: Set<string>): void {

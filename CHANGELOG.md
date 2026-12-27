@@ -36,6 +36,9 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Prep: rewards with points below them keep those points. Changing anything in the list used to turn them into rewards of their own. "Copy session sheet" did the same.
 - A new note whose name starts with dots ("...and who paid?") gets a name without them. Obsidian hid the note.
 - Prep and Run: when two campaigns have a note of the same name, a session's NPCs, locations and monsters lead to its own campaign's.
+- Prep: when a change to a session couldn't be saved, going to another session and back could show the text from before it, and your next edit then replaced it.
+- Prep, on an iPhone or iPad: what you are typing in a secret is kept when the session's note changes meanwhile, by a sync for example.
+- Prep: the field for a new secret stays in sight as the list grows. In a narrow pane, a rolled truth no longer sticks out of the page.
 - Links to notes work wherever Strong Start shows a note's text: the strong start, scene details and opened notes in Run, and the pitch, house rules and session zero on Home. Clicking one did nothing.
 
 ## [0.8.0] - 2026-12-26

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesSearch } from "../src/lib/text-search";
+import { isNamed, matchesSearch } from "../src/lib/text-search";
 
 describe("matchesSearch", () => {
 	it("finds parts of words, whatever the case and the order", () => {
@@ -25,5 +25,13 @@ describe("matchesSearch", () => {
 	it("takes the query as text, not as a pattern", () => {
 		expect(matchesSearch("(", "Traps (dungeon)")).toBe(true);
 		expect(matchesSearch(".*", "Traps")).toBe(false);
+	});
+});
+
+describe("isNamed", () => {
+	it("wants the whole name, whatever the case and the accents", () => {
+		expect(isNamed(" taverns ", "Taverns")).toBe(true);
+		expect(isNamed("cafes", "Cafés")).toBe(true);
+		expect(isNamed("taverns", "Bad taverns")).toBe(false);
 	});
 });

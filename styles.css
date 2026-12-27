@@ -651,13 +651,24 @@
 	line-height: var(--line-height-tight);
 }
 
+.strong-start-wrapping-field,
+.strong-start-secret-retired-text {
+	--strong-start-field-inset: var(--size-4-2);
+}
+
+/* As Obsidian's other fields, which are rounder there. */
+body.is-mobile .strong-start-wrapping-field,
+body.is-mobile .strong-start-secret-retired-text {
+	--strong-start-field-inset: var(--size-4-4);
+}
+
 .strong-start-wrapping-field > textarea,
 .strong-start-wrapping-field::after,
 .strong-start-secret-retired-text {
 	box-sizing: border-box;
 	min-height: var(--input-height);
 	padding-block: calc((var(--input-height) - 1em * var(--line-height-tight)) / 2 - var(--input-border-width));
-	padding-inline: var(--size-4-2);
+	padding-inline: var(--strong-start-field-inset);
 	overflow-wrap: anywhere;
 }
 
@@ -672,6 +683,12 @@
 	resize: none;
 }
 
+/* Their names are for a screen reader. Hovering would only cover the text. */
+.strong-start-secret-input,
+.strong-start-tables-search input {
+	--no-tooltip: true;
+}
+
 .strong-start-wrapping-field::after {
 	border: var(--input-border-width) solid transparent;
 	content: attr(data-text) " ";
@@ -681,7 +698,7 @@
 
 /* The web view of an iPhone or iPad puts 3px more on both sides of the text in a text area. */
 body.is-ios .strong-start-wrapping-field::after {
-	padding-inline: calc(var(--size-4-2) + 3px);
+	padding-inline: calc(var(--strong-start-field-inset) + 3px);
 }
 
 .strong-start-add-row {
@@ -711,6 +728,10 @@ body.is-ios .strong-start-wrapping-field::after {
 
 	.strong-start-list-row-controls {
 		margin-inline-start: auto;
+	}
+
+	.strong-start-list-row-dice {
+		max-width: 100%;
 	}
 }
 
@@ -768,6 +789,7 @@ body.is-ios .strong-start-wrapping-field::after {
 
 .strong-start-secret-section-header {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--size-4-2);
@@ -3194,6 +3216,16 @@ body.is-tablet .strong-start-last-recap-toggle {
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+
+@container strong-start (max-width: 500px) {
+	.strong-start-world-row {
+		flex-wrap: wrap;
+	}
+
+	.strong-start-world-row-title {
+		flex-basis: 60%;
+	}
 }
 
 .strong-start-world-row-name {

@@ -2,7 +2,7 @@ import { debounce, setIcon } from "obsidian";
 import { sectionContent } from "../../../lib/sections";
 import { PLAIN_LIST, type ListFormat, type TaskRow } from "../../../sessions/bullet-list";
 import { preserveFocus } from "../../../lib/focus-preserve";
-import { createWrappingField } from "../../../lib/wrapping-field";
+import { createWrappingField, fieldLine } from "../../../lib/wrapping-field";
 import { renderAddButton } from "../../panel-kit";
 import { mountRollChip, type RegisterDomEvent } from "../../roll-chip";
 import type { RollResult } from "../../../tables/types";
@@ -186,7 +186,7 @@ export function renderListSectionEditor(
 			});
 
 			ctx.registerDomEvent(input, "input", () => {
-				rows[index] = { ...rows[index], text: input.value };
+				rows[index] = { ...rows[index], text: fieldLine(input) };
 				rowEl.setAttribute("data-key", rowKey(index));
 				debouncedCommit();
 			});

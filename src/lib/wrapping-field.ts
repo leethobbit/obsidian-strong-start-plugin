@@ -24,8 +24,11 @@ export function createWrappingField(container: HTMLElement, options: WrappingFie
 	setFieldText(field, value);
 
 	registerDomEvent(field, "input", () => {
-		joinLines(field);
+		const height = field.offsetHeight;
 		fitToText(field);
+		// The browser has scrolled to the caret already, but to where it was in the lower field.
+		const atEnd = field.selectionEnd === field.value.length;
+		if (atEnd && field.offsetHeight > height) field.scrollIntoView({ block: "nearest" });
 	});
 	registerDomEvent(field, "keydown", (evt) => {
 		if (evt.isComposing || evt.key !== "Enter") return; // Enter can confirm an IME candidate
@@ -52,14 +55,13 @@ function fitToText(field: HTMLInputElement | HTMLTextAreaElement): void {
 	if (wrapper?.hasClass(WRAPPER_CLASS)) wrapper.setAttribute("data-text", field.value || field.placeholder);
 }
 
-/** Pasted text can have several lines. */
-function joinLines(field: HTMLTextAreaElement): void {
-	if (!/[\r\n]/.test(field.value)) return;
-	const caret = oneLine(field.value.slice(0, field.selectionStart)).length;
-	field.value = oneLine(field.value);
-	field.setSelectionRange(caret, caret);
+/** The text of the field, for the note. Pasted text can have several lines, and
+ * they stay in the field until it is redrawn: changing its `value` would break
+ * the browser's undo. */
+export function fieldLine(field: HTMLTextAreaElement): string {
+	return oneLine(field.value);
 }
 
 export function oneLine(text: string): string {
-	return text.replace(/\s*[\r\n]+\s*/g, " ");
+	return text.replace(/^[\r\n]+|[\r\n]+$/g, "").replace(/\s*[\r\n]+\s*/g, " ");
 }

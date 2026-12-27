@@ -36,6 +36,11 @@ import type { LazyCampaignView } from "../lazy-view";
 const PREP_TICK_MS = 5000;
 const REREAD_MS = 4000;
 
+interface SessionPatch {
+	path: string;
+	mutate: (fm: SessionFm) => SessionFm;
+}
+
 /**
  * The Prep board: master (8-step) list + a right-pane workspace per step. See
  * AGENTS.md risk #2 for the focus-preserve/self-write architecture this panel
@@ -75,9 +80,10 @@ export class PrepPanel {
 	private suggesters: Array<{ close(): void }> = [];
 	private readonly pending = new PendingWrites();
 	private readonly sections: SectionSaver;
-	/** Edits whose save failed. They stay on screen, and go in ahead of the next
-	 * edit, or at the next redraw. */
-	private failedPatches: Array<{ path: string; mutate: (fm: SessionFm) => SessionFm }> = [];
+	/** Edits their note doesn't have yet, the oldest first: on their way, or the
+	 * save failed. Those stay on screen, and go in with the next edit or at the
+	 * next redraw. */
+	private unsavedPatches: SessionPatch[] = [];
 	private patchQueue: Promise<unknown> = Promise.resolve();
 	/** The just-created session this panel is waiting to see indexed. */
 	private awaitingPath: string | null = null;
@@ -273,7 +279,7 @@ export class PrepPanel {
 
 	/** The open session's note was renamed: same session, same step. */
 	private followRename(from: string, session: SessionModel): void {
-		this.session = session;
+		this.session = this.withUnsaved(session);
 		const elapsed = this.prepElapsedMs.get(from);
 		if (elapsed !== undefined) this.prepElapsedMs.set(session.path, elapsed);
 	}
@@ -285,7 +291,8 @@ export class PrepPanel {
 		const path = this.session?.path;
 		if (path === undefined || this.pending.busy) return;
 		if (changedPaths && isSelfWrite(path) && !changedPaths.has(path)) return;
-		this.session = sessions.find((s) => s.path === path) ?? this.session;
+		const indexed = sessions.find((s) => s.path === path);
+		if (indexed) this.session = this.withUnsaved(indexed);
 	}
 
 	/** Shown for the moment between creating a session note and the store
@@ -478,9 +485,9 @@ export class PrepPanel {
 	/** Save again what couldn't be before, in the note at `path` or in any. */
 	private retryFailed(path?: string): void {
 		this.sections.retry(path);
-		const paths = new Set(this.failedPatches.map((failed) => currentPath(this.view.app, failed.path)));
-		for (const failed of paths) {
-			if (path === undefined || this.isNoteAt(path, failed)) void this.patchFrontmatterFor(failed, (fm) => fm);
+		const paths = new Set(this.unsavedPatches.map((patch) => currentPath(this.view.app, patch.path)));
+		for (const unsaved of paths) {
+			if (path === undefined || this.isNoteAt(path, unsaved)) void this.savePatches(unsaved);
 		}
 	}
 
@@ -557,7 +564,7 @@ export class PrepPanel {
 	 * shared selection Run mode reads so its picker agrees with whatever Prep
 	 * currently shows (docs/plan.md M6). */
 	private setSession(session: SessionModel | null): void {
-		this.session = session;
+		this.session = session && this.withUnsaved(session);
 		if (!session) return;
 		this.view.plugin.ui.lastSessionPath = session.path;
 		void this.view.plugin.persist();
@@ -909,40 +916,51 @@ export class PrepPanel {
 		// on screen can be behind it, and writing that back would undo whatever
 		// landed in between.
 		const open = this.session;
-		if (open && this.isNoteAt(path, open.path)) {
-			this.session = { ...open, ...mutate(this.withFailed(path)(toSessionFm(open))) };
-		}
-		// One at a time: an edit that fails has to go in ahead of the next one,
-		// never after it.
-		const saved = this.patchQueue.then(() => this.savePatch(path, mutate));
+		if (open && this.isNoteAt(path, open.path)) this.session = { ...open, ...mutate(toSessionFm(open)) };
+		this.unsavedPatches.push({ path, mutate });
+		return this.savePatches(path);
+	}
+
+	/** One save at a time: an edit that fails has to go in ahead of the next
+	 * one, never after it. False if the note doesn't have the edits so far. */
+	private savePatches(path: string): Promise<boolean> {
+		const saved = this.patchQueue.then(() => this.saveUnsaved(path));
 		this.patchQueue = saved;
 		return this.pending.track(saved);
 	}
 
-	/** The edits the note at `path` hasn't taken yet. */
-	private withFailed(path: string): (fm: SessionFm) => SessionFm {
-		const failed = this.failedPatches.filter((patch) => this.isNoteAt(patch.path, currentPath(this.view.app, path)));
-		return (fm) => failed.reduce((model, patch) => patch.mutate(model), fm);
-	}
-
-	/** False if the note doesn't have it. */
-	private async savePatch(path: string, mutate: (fm: SessionFm) => SessionFm): Promise<boolean> {
-		const failed = this.withFailed(path);
-		const now = currentPath(this.view.app, path);
-		this.failedPatches = this.failedPatches.filter((patch) => !this.isNoteAt(patch.path, now));
-		if (!findNote(this.view.app, path)) {
+	private async saveUnsaved(path: string): Promise<boolean> {
+		const patches = this.unsavedIn(path);
+		const isGone = !findNote(this.view.app, path);
+		if (patches.length === 0) return !isGone; // the save before this one had them
+		const forget = (): void => {
+			this.unsavedPatches = this.unsavedPatches.filter((patch) => !patches.includes(patch));
+		};
+		if (isGone) {
+			forget();
 			new Notice("That session's note is gone, so your last change to it wasn't saved.");
 			return false;
 		}
-		const change = (fm: SessionFm): SessionFm => mutate(failed(fm));
 
 		const saved = await tryFileOp(
-			() => patchSession(this.view.app, path, change),
+			() => patchSession(this.view.app, path, (fm) => applyAll(patches, fm)),
 			"Couldn't save that change — check the console for details."
 		);
-		if (saved === null) this.failedPatches.push({ path, mutate: change });
-		else this.sections.retry(path);
-		return saved !== null;
+		if (saved === null) return false;
+		forget();
+		this.sections.retry(path);
+		return true;
+	}
+
+	private unsavedIn(path: string): SessionPatch[] {
+		const now = currentPath(this.view.app, path);
+		return this.unsavedPatches.filter((patch) => this.isNoteAt(patch.path, now));
+	}
+
+	/** The store's copy of a session, with the edits its note doesn't have yet.
+	 * Without them the old text would be shown, and the next edit made on that. */
+	private withUnsaved(session: SessionModel): SessionModel {
+		return { ...session, ...applyAll(this.unsavedIn(session.path), toSessionFm(session)) };
 	}
 
 	private async patchLaterCopies(path: string, id: string, change: SecretChange): Promise<void> {
@@ -982,6 +1000,10 @@ export class PrepPanel {
 		const leaf = this.view.app.workspace.getLeaf(true);
 		await leaf.openFile(file);
 	}
+}
+
+function applyAll(patches: readonly SessionPatch[], fm: SessionFm): SessionFm {
+	return patches.reduce((model, patch) => patch.mutate(model), fm);
 }
 
 function hasContent(step: StepDef, session: SessionModel, body: string, pcCount: number): boolean {

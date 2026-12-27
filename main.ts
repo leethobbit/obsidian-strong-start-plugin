@@ -161,9 +161,8 @@ export default class LazyCampaignPlugin extends Plugin {
 					);
 					if (!created) return;
 					this.runClocks.resetIn(created.file.parent?.path ?? "");
-					this.ui.lastCampaignId = created.id;
-					await this.persist();
 					new Notice("Demo campaign created — delete its folder to remove it.");
+					await this.selectNewCampaign(created.id);
 					await this.openView("home");
 				})();
 			},
@@ -283,9 +282,8 @@ export default class LazyCampaignPlugin extends Plugin {
 		);
 		if (!created) return false;
 		this.runClocks.resetIn(created.file.parent?.path ?? "");
-		this.ui.lastCampaignId = created.id;
-		await this.persist();
 		new Notice("Whitesparrow is ready — session 1 is fully prepped; swap the sample party for your own.");
+		await this.selectNewCampaign(created.id);
 		await this.openView("home");
 		return true;
 	}
@@ -303,6 +301,14 @@ export default class LazyCampaignPlugin extends Plugin {
 			? campaigns.find((c) => c.id === this.ui.lastCampaignId)
 			: undefined;
 		return remembered ?? campaigns[0] ?? null;
+	}
+
+	/** Make a campaign that was just created the active one. Resolves when the
+	 * store lists it: a panel opened before that would show another one. */
+	async selectNewCampaign(campaignId: string): Promise<void> {
+		this.ui.lastCampaignId = campaignId; // first: the store's news redraws the header
+		await this.persist();
+		await this.store?.whenListed(campaignId);
 	}
 
 	/** Create the next session note and make it the one every panel shows. The

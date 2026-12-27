@@ -11,7 +11,8 @@ import {
 import { announce } from "../../lib/announce";
 import { focusKey, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
-import { matchesSearch } from "../../lib/text-search";
+import { isPhone } from "../../lib/platform";
+import { isNamed, matchesSearch } from "../../lib/text-search";
 import { markChosen, renderEmptyState, RenderScopes } from "../panel-kit";
 import { renderHint } from "../../help/hint";
 import { TableEditorModal } from "./table-editor-modal";
@@ -213,12 +214,21 @@ export class TablesPanel {
 			if (evt.isComposing || this.search.trim().length === 0) return;
 			if (evt.key === "Enter") {
 				evt.preventDefault();
-				this.containerEl.querySelector<HTMLElement>(`.strong-start-tables-list ${ROW_BUTTON}`)?.click();
+				this.openFound(search.inputEl);
 			} else if (evt.key === "Escape") {
 				evt.preventDefault();
 				search.setValue("").onChanged();
 			}
 		});
+	}
+
+	/** The table with exactly that name, or else the first one. */
+	private openFound(field: HTMLInputElement): void {
+		const rows = Array.from(this.containerEl.querySelectorAll<HTMLElement>(`.strong-start-tables-list ${ROW_BUTTON}`));
+		const named = rows.find((row) => isNamed(this.search, row.firstChild?.textContent ?? ""));
+		// A phone's "search" key means "show me": a table would cover the others found.
+		if (!named && rows.length > 1 && isPhone(this.view.app)) field.blur();
+		else (named ?? rows[0])?.click();
 	}
 
 	/** How many tables it lists. */

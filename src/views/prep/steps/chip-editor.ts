@@ -77,6 +77,8 @@ export interface ChipEditorOptions extends NoteSources {
  * dispatch is exactly what's needed) — see ui-recipes.md's leak rules.
  */
 class VaultNoteSuggest extends AbstractInputSuggest<NoteChoice> {
+	private quiet = false;
+
 	constructor(
 		app: App,
 		inputEl: HTMLInputElement,
@@ -85,11 +87,25 @@ class VaultNoteSuggest extends AbstractInputSuggest<NoteChoice> {
 		super(app, inputEl);
 	}
 
+	/** Something was added, and the field has the focus again. The list would
+	 * cover it, and take the next Enter. A phone opens it only when the keyboard
+	 * is up, so closing it now isn't enough. */
+	rest(): void {
+		this.quiet = true;
+		this.close();
+	}
+
+	/** The field was left: coming back to it opens the list. */
+	wake(): void {
+		this.quiet = false;
+	}
+
 	/** Enter takes the first, so that has to be the note called what was typed. */
 	protected getSuggestions(query: string): NoteChoice[] {
 		const q = query.trim().toLowerCase();
 		const notes = lookUp(this.sources);
-		if (q.length === 0) return notes.all.slice(0, 20);
+		if (q.length === 0) return this.quiet ? [] : notes.all.slice(0, 20);
+		this.quiet = false;
 		const meant = noteCalled(notes, q)?.path;
 		const ranked: NoteChoice[][] = [[], [], [], []];
 		for (const choice of notes.all) {
@@ -165,6 +181,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		addNote(choice, lookUp(options));
 	});
 	ctx.registerSuggest(suggest);
+	ctx.registerDomEvent(input, "blur", () => suggest.wake());
 
 	ctx.registerDomEvent(input, "keydown", (evt) => {
 		if (evt.isComposing) return; // Enter confirming an IME candidate must not commit
@@ -179,9 +196,9 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		key: `${options.stepId}-add-button`,
 		registerDomEvent: ctx.registerDomEvent,
 		onClick: () => {
-			suggest.close(); // it would cover what is added
 			commitAdd(input.value);
 			input.focus();
+			suggest.rest();
 		},
 	});
 

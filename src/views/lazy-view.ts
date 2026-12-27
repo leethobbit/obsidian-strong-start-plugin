@@ -253,9 +253,11 @@ export class LazyCampaignView extends ItemView {
 		this.homePanel?.openWizard();
 	}
 
-	/** Create the next session and open it in Prep, for every button that says so. */
+	/** Create the next session and open it in Prep, for every button that says so.
+	 * Unless another campaign was opened meanwhile: Prep would show that one. */
 	async startSession(campaign: CampaignModel): Promise<void> {
-		if (await this.plugin.createSession(campaign)) this.setMode("prep");
+		const created = await this.plugin.createSession(campaign);
+		if (created && this.plugin.activeCampaign()?.path === campaign.path) this.setMode("prep");
 	}
 
 	private isNavMode(value: string | undefined): value is NavMode {
