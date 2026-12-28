@@ -13,9 +13,9 @@ Everything the plugin creates is a plain markdown note in your vault — campaig
 ## The lazy RPG prep workflow
 
 1. **Create a campaign** — a guided wizard for the pitch, six truths, and a front or two, with inspiration rolls at every field.
-2. **Prep a session** — the eight-step worksheet: characters, strong start, scenes, secrets & clues, locations, NPCs, monsters, and rewards.
+2. **Prep a session** — the eight-step worksheet: characters, strong start, scenes, secrets & clues, locations, NPCs, monsters, and rewards. From the second session on, step 1 also shows what is still open from the last one.
 3. **Run it** — A dedicated window with a session timer, scene list, face-down secrets that peek before they reveal, a dice roller, safety tools, and a log bar for taking notes during the session.
-4. **End the session** — tallies and a recap, then unrevealed secrets carry forward to the next session automatically.
+4. **End the session** — write a recap and tick what has changed in the campaign. Unrevealed secrets carry forward to the next session automatically.
 
 ![Campaign dashboard](assets/dashboard.png)
 
@@ -25,11 +25,15 @@ Everything the plugin creates is a plain markdown note in your vault — campaig
 
 ## Features
 
-- **Eight-step prep board** — master/detail worksheet with per-step "inspire me" rolls for prepping quickly.
+- **Eight-step prep board** — master/detail worksheet with per-step "inspire me" rolls for prepping quickly. The NPCs and locations from the previous session are one press away.
+- **Since last time** — step 1 of prep shows the previous session's recap and what is still open: the players' wishes, unplayed scenes, rewards not handed out, open quests, and what comes next on each front. One press turns a line into a scene, a secret, or a reward.
 - **Secrets & clues that carry forward** — unrevealed secrets flow into the next session; a ledger tracks what's in play, revealed, or retired across the whole campaign.
+- **Scene carry-over** (toggleable) — bring over the scenes you didn't get to with one press, or have every new session start with them.
 - **Run mode** — read-optimized and players-glancing-safe. Secrets stay masked until you peek and reveal them.
+- **End-of-session review** — after the recap, tick the quests finished, rewards handed out, NPCs who died, and portents that came true. A loose end you type there becomes a secret for the next session or a quest. All of it can be skipped.
 - **Built-in tables & generators** — strong starts, secrets, NPCs, treasure, traps, monuments, town events, dungeon monsters, and more from the Lazy GM's Resource Document, plus NPC/treasure/trap/monument/quest generators with per-line rerolls.
-- **Custom tables** — any note with a bullet list or die-range table becomes rollable; a custom table with a built-in's id replaces that built-in.
+- **Custom tables** — any note with a bullet list or die-range table becomes rollable; a custom table with a built-in's id replaces that built-in. Your own tables come first in the list, which has a search field.
+- **World tab** — a campaign's characters, NPCs, locations, quests, and monsters in one place. Each NPC and location says which sessions you prepped it for.
 - **Session zero & safety tools** — interactive checklist, lines & veils that surface in run mode's safety card.
 - **Player-facing exports** — copy a campaign recap that mechanically filters unrevealed secrets, a session-zero player guide, or a one-page session sheet.
 - **Starter campaign** — one command builds the document's own village of Whitesparrow and "The Night Blade" adventure as a ready-to-run campaign: eight NPCs, five locations, a quest, and session 1 fully prepped.
@@ -37,6 +41,7 @@ Everything the plugin creates is a plain markdown note in your vault — campaig
 - **Monster builder** (5e module) — build a custom monster from the Lazy GM's per-CR statistics table (or seven general-use stat blocks), customize attacks, roles, and features with a live preview, and save it as a campaign note; boss/minion pairings and monsters-by-location reference tables included.
 - **Lazy Solo 5e** (toggleable) — the document's solo-play oracle tables and procedure.
 - **Phone-ready** — bottom tab bar, drill-down prep, and a run mode built for the phone at the table.
+- **Keyboard and screen readers** — everything can be used from the keyboard, with shortcuts for the prep steps and inspiration rolls. Screen readers hear the result of a roll.
 
 <img src="assets/phone-run.png" width="280" alt="Run mode on a phone">
 
