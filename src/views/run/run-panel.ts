@@ -1,6 +1,6 @@
 import { Component, Notice, setIcon } from "obsidian";
 import { renderMarkdown } from "../../lib/rendered-text";
-import { renderEmptyState, renderEmptyStateAction, renderCollapsibleSection, RenderScopes, SectionState } from "../panel-kit";
+import { renderEmptyState, renderEmptyStateAction, renderCollapsibleSection, renderOpening, RenderScopes, SectionState } from "../panel-kit";
 import { announce } from "../../lib/announce";
 import { currentPath, findNote, isSameNote } from "../../lib/find-note";
 import { updateNoteSection } from "../../lib/note-sections";
@@ -315,7 +315,10 @@ export class RunPanel {
 		if (!isRetry) {
 			// The clock, the scenes and "End session" are the new session's at
 			// once, so the one before can't stay on screen until this is read.
-			if (!this.isBodyOf(session.path)) this.clearBoard();
+			if (!this.isBodyOf(session.path)) {
+				this.clearBoard();
+				renderOpening(this.containerEl);
+			}
 			this.unreadable.clear();
 			this.sections.retry();
 		}
@@ -1283,6 +1286,9 @@ export class RunPanel {
 			],
 			portents: portentGroup(app, campaign),
 			onSubmit: (input) => this.handleEndSession(campaign, session, added, input),
+			// Not the dashboard: it lists open secrets, and the players are still
+			// at the table.
+			onEnded: () => this.view.setMode("home", "sessions"),
 		}).open();
 	}
 
@@ -1333,9 +1339,6 @@ export class RunPanel {
 		}
 
 		this.view.plugin.runClocks.pause(this.clockPath(session));
-		// Not the dashboard: it lists open secrets, and the players are still
-		// at the table.
-		this.view.setMode("home", "sessions");
 		return true;
 	}
 }

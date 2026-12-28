@@ -1,5 +1,5 @@
 import { Modal, Platform, type App } from "obsidian";
-import { confirmDiscard } from "./confirm-discard";
+import { confirmDiscard, type DiscardQuestion } from "./confirm-discard";
 
 export interface FormModalButtonsOptions {
 	ctaText: string;
@@ -9,6 +9,23 @@ export interface FormModalButtonsOptions {
 
 /** A note that is still in the cloud can keep a save waiting for good. */
 const STUCK_MS = 10_000;
+
+const LEAVE_WHILE_SAVING: DiscardQuestion = {
+	title: "Leave while this is being saved?",
+	warning: "It may still turn up in your notes. Look there before you type it again.",
+	keep: "Wait",
+	discard: "Leave",
+};
+
+interface ButtonRow {
+	el: HTMLElement;
+	/** Says that it takes long. */
+	status: HTMLElement;
+	cancel: HTMLElement;
+	cancelText: string;
+	cta: HTMLElement;
+	ctaText: string;
+}
 
 /**
  * Base class for single-purpose data-entry modals (create campaign, etc).
@@ -27,14 +44,17 @@ export abstract class FormModal extends Modal {
 	/** It has been saving for so long that the GM can leave. */
 	private isStuck = false;
 	private isLeaving = false;
-	private cta: { el: HTMLElement; text: string } | null = null;
+	private buttons: ButtonRow | null = null;
+	/** What can't be used while it saves. */
+	private locked: HTMLElement[] = [];
 	private firstInput: HTMLInputElement | HTMLTextAreaElement | null = null;
 	/** Set by the editors that hold real work (a note body, a recap): closing
 	 * one with unsaved changes asks first. Escape and a click outside the modal
 	 * both arrive at `close()`, and used to throw the work away silently. */
 	protected readonly guardsDraft: boolean = false;
 	private openedWith = "";
-	private asking = false;
+	/** Open while the GM is asked whether to leave. */
+	private question: AbortController | null = null;
 	/** Where the GM was typing. A click outside has already taken the focus
 	 * away by the time `close()` runs, so "Keep editing" gives it back. */
 	private lastFocused: HTMLElement | null = null;
@@ -43,7 +63,7 @@ export abstract class FormModal extends Modal {
 		super(app);
 		// While it saves nothing in the form can have the focus, and Tab would go
 		// on to the buttons behind it.
-		this.scope.register(null, "Tab", () => (this.submitting ? false : undefined));
+		this.scope.register(null, "Tab", () => (this.submitting && !this.isStuck ? false : undefined));
 	}
 
 	onOpen(): void {
@@ -71,15 +91,14 @@ export abstract class FormModal extends Modal {
 		void this.closeUnlessKept();
 	}
 
-	/** Close without asking: for a submit handler that has saved everything. */
-	protected finish(): void {
-		this.leave();
-	}
-
-	private leave(): void {
-		if (this.isLeaving) return; // left while it was saving, and now that is done
+	/** Close without asking: for a submit handler that has saved everything.
+	 * False if the GM left while it was saving: they are busy with something else
+	 * by now, so tell them, but don't take them anywhere. */
+	protected finish(): boolean {
+		if (this.isLeaving) return false;
 		this.isLeaving = true;
 		super.close();
+		return true;
 	}
 
 	/** Obsidian asks this before a swipe down or a click outside takes a dialog
@@ -100,17 +119,17 @@ export abstract class FormModal extends Modal {
 		// A save on its way closes the form itself, or leaves it open if it fails.
 		if (this.guardsDraft && this.submitting && !this.isStuck) return false;
 		if (this.guardsDraft && this.hasDraft()) {
-			if (this.asking) return false;
-			this.asking = true;
-			const stuckWarning = "This is still being saved, and may not get into your notes.";
-			const discard = await confirmDiscard(this.app, this.isStuck ? stuckWarning : this.discardWarning());
-			this.asking = false;
+			if (this.question) return false;
+			this.question = new AbortController();
+			const warning = this.discardWarning();
+			const discard = await confirmDiscard(this.app, this.isStuck ? LEAVE_WHILE_SAVING : warning ? { warning } : {}, this.question.signal);
+			this.question = null;
 			if (!discard) {
 				this.lastFocused?.focus();
 				return false;
 			}
 		}
-		this.leave();
+		this.finish();
 		return true;
 	}
 
@@ -153,38 +172,63 @@ export abstract class FormModal extends Modal {
 	protected async submit(onSubmit: () => void | Promise<void>): Promise<void> {
 		if (this.submitting) return;
 		this.submitting = true;
-		const { contentEl } = this;
+		const { contentEl, buttons } = this;
 		const focused = contentEl.ownerDocument.activeElement;
-		contentEl.inert = true;
-		const { cta } = this;
+		this.lock([contentEl]);
 		// Most saves are done before anyone could read it.
-		const slow = window.setTimeout(() => cta?.el.setText("Saving…"), 200);
-		const stuck = window.setTimeout(() => {
-			this.isStuck = true;
-			cta?.el.setText("Still saving…");
-		}, STUCK_MS);
+		const slow = window.setTimeout(() => buttons?.cta.setText("Saving…"), 200);
+		const stuck = window.setTimeout(() => this.offerToLeave(), STUCK_MS);
 		try {
 			await onSubmit();
 		} finally {
 			window.clearTimeout(slow);
 			window.clearTimeout(stuck);
 			this.isStuck = false;
-			cta?.el.setText(cta.text);
+			buttons?.cta.setText(buttons.ctaText);
+			buttons?.cancel.setText(buttons.cancelText);
+			buttons?.status.empty();
 			this.submitting = false;
-			contentEl.inert = false;
+			this.lock([]);
+			// Saved, or it can be tried again: either way the answer is out of date.
+			this.question?.abort();
 			// Being inert took the focus away. A closed form is still there while a
 			// phone slides it off the screen, and Obsidian has moved the focus on.
-			if (!this.isLeaving && focused?.instanceOf(HTMLElement) && contentEl.contains(focused)) focused.focus({ preventScroll: true });
+			if (!this.isLeaving && focused?.instanceOf(HTMLElement) && contentEl.contains(focused)) {
+				this.lastFocused = focused;
+				focused.focus({ preventScroll: true });
+			}
 		}
+	}
+
+	private lock(els: HTMLElement[]): void {
+		for (const el of this.locked) el.inert = false;
+		this.locked = els;
+		for (const el of els) el.inert = true;
+	}
+
+	/** The form can't be changed while it saves, but the GM can go. */
+	private offerToLeave(): void {
+		this.isStuck = true;
+		const { buttons } = this;
+		if (!buttons || this.isLeaving) return;
+		const rest = Array.from(this.contentEl.children).filter((el): el is HTMLElement => el !== buttons.el && el.instanceOf(HTMLElement));
+		this.lock([...rest, buttons.cta]);
+		buttons.cta.setText("Still saving…");
+		buttons.cancel.setText("Close");
+		buttons.status.setText("This is taking long. You can close this and carry on.");
+		// Nothing has had the focus since it began to save.
+		buttons.cancel.focus({ preventScroll: true });
 	}
 
 	/** CTA + cancel button row. */
 	protected renderButtons(contentEl: HTMLElement, options: FormModalButtonsOptions): void {
 		const row = contentEl.createDiv({ cls: "strong-start-form-modal-buttons" });
-		const cancel = row.createEl("button", { text: options.cancelText ?? "Cancel" });
+		const status = row.createDiv({ cls: "strong-start-form-modal-status", attr: { role: "status" } });
+		const { ctaText, cancelText = "Cancel" } = options;
+		const cancel = row.createEl("button", { text: cancelText });
 		cancel.addEventListener("click", () => this.close());
-		const cta = row.createEl("button", { text: options.ctaText, cls: "mod-cta" });
+		const cta = row.createEl("button", { text: ctaText, cls: "mod-cta" });
 		cta.addEventListener("click", () => void this.submit(options.onSubmit));
-		this.cta = { el: cta, text: options.ctaText };
+		this.buttons = { el: row, status, cancel, cancelText, cta, ctaText };
 	}
 }

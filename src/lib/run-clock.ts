@@ -11,7 +11,8 @@ export interface RunClock {
 	ms: number;
 	/** Running from this moment. Absent = stopped. */
 	since?: number;
-	/** The last time the GM touched Run while it was running. */
+	/** The last time the GM touched Run while it was running, or paused or reset
+	 * it. Of two devices' clocks for one session, the later one holds. */
 	seen: number;
 	/** Paused by hand, so only a tap starts it again. */
 	held?: boolean;
@@ -52,7 +53,7 @@ export class RunClocks {
 
 	pause(path: string): void {
 		const clock = this.find(path);
-		if (clock) this.replace(path, { ...stopped(clock, this.now()), held: true });
+		if (clock) this.replace(path, { ...stopped(clock, this.now()), seen: this.now(), held: true });
 	}
 
 	/** Something happened at the table. Starts the clock, unless the GM paused it. */
@@ -75,9 +76,10 @@ export class RunClocks {
 		this.save(this.clocks);
 	}
 
-	/** Back to 0:00. Also for a new note at a path an old one had. */
+	/** Back to 0:00. Also for a new note at a path an old one had. The clock
+	 * stays, at nothing, or another device's copy of it would come back. */
 	reset(path: string): void {
-		if (this.find(path)) this.replace(path, null);
+		if (this.find(path)) this.replace(path, { path, ms: 0, seen: this.now() });
 	}
 
 	/** The same for all notes of a campaign just made. */
@@ -86,19 +88,24 @@ export class RunClocks {
 	}
 
 	renamed(from: string, to: string): void {
-		this.reset(to); // of a note that is gone
+		if (this.find(to)) this.replace(to, null); // of a note that is gone
 		const clock = this.find(from);
 		if (clock) this.replace(from, { ...clock, path: to });
 	}
 
-	/** `data.json` was changed by a sync: its clocks, and those used here since.
-	 * Returns what holds from now on, unsaved: two devices saving after each
-	 * other's saves would go on forever. */
+	/** `data.json` was changed by a sync: both devices' clocks, for each session
+	 * the one used last. One that only this device has may never have reached the
+	 * other. Returns what holds from now on, unsaved: two devices saving after
+	 * each other's saves would go on forever. */
 	adopt(synced: readonly RunClock[]): readonly RunClock[] {
-		const syncedAt = Math.max(0, ...synced.map((clock) => clock.seen));
-		const isNewer = (ours: RunClock): boolean => ours.seen > (synced.find((clock) => clock.path === ours.path)?.seen ?? syncedAt);
-		const ours = this.clocks.filter(isNewer);
-		this.clocks = [...ours, ...synced.filter(({ path }) => !ours.some((clock) => clock.path === path))].slice(0, KEEP);
+		const byPath = new Map(synced.map((clock) => [clock.path, clock]));
+		for (const ours of this.clocks) {
+			if (ours.seen >= (byPath.get(ours.path)?.seen ?? 0)) byPath.set(ours.path, ours);
+		}
+		const latest = [...byPath.values()].sort((a, b) => b.seen - a.seen).slice(0, KEEP);
+		const now = this.now();
+		const running = latest.find((clock) => isRunning(clock, now));
+		this.clocks = latest.map((clock) => (clock.since === undefined || clock === running ? clock : stopped(clock, clock.seen)));
 		return this.clocks;
 	}
 

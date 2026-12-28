@@ -1,6 +1,6 @@
 import { Component, debounce, Notice, setIcon, type App, type TFile } from "obsidian";
 import { renderMarkdown } from "../../lib/rendered-text";
-import { renderAddButton, renderCollapsibleSection, renderEmptyState, renderEmptyStateAction, SectionState } from "../panel-kit";
+import { renderAddButton, renderCollapsibleSection, renderEmptyState, renderEmptyStateAction, renderOpening, SectionState } from "../panel-kit";
 import type { RegisterDomEvent } from "../roll-chip";
 import { PendingWrites } from "../../lib/pending-writes";
 import { SectionSaver } from "../../lib/section-saver";
@@ -92,6 +92,9 @@ export class SessionZeroPanel {
 
 	constructor(private readonly view: LazyCampaignView) {
 		this.sections = new SectionSaver(view.app, this.pending);
+		const { vault } = view.app;
+		view.registerEvent(vault.on("rename", (file, from) => this.drafts.noteMoved(this.containerEl, from, file.path)));
+		view.registerEvent(vault.on("delete", (file) => this.drafts.noteMoved(this.containerEl, file.path, null)));
 	}
 
 	render(container: HTMLElement, changedPaths?: ReadonlySet<string>): void {
@@ -180,7 +183,10 @@ export class SessionZeroPanel {
 		const isRetry = this.unreadable.is(campaign.path);
 		if (!isRetry) {
 			this.unreadable.clear();
-			if (this.drawnPath !== campaign.path) this.clear(container);
+			if (this.drawnPath !== campaign.path) {
+				this.clear(container);
+				renderOpening(container);
+			}
 			this.sections.retry();
 		}
 		let zeroBody = "";
@@ -543,15 +549,17 @@ export class SessionZeroPanel {
 
 		// The panel can have been redrawn since.
 		const currentField = (): HTMLInputElement | null | undefined =>
-			this.containerEl?.querySelector<HTMLInputElement>(`[data-key="${inputKey}"]`);
+			this.drawnPath === campaign.path ? this.containerEl?.querySelector<HTMLInputElement>(`[data-key="${inputKey}"]`) : null;
 		const addTyped = (): void => {
 			const value = input.value.trim();
 			if (value.length === 0) return;
 			// Before the redraw, which brings back whatever is in the field.
 			input.value = "";
 			void this.commitZero(campaign, (fm) => addZeroItem(fm, list, value)).then((saved) => {
-				const field = saved ? null : currentField();
+				if (saved) return;
+				const field = currentField();
 				if (field) handBack(field, value);
+				else this.drafts.handBack(inputKey, campaign.path, value);
 			});
 		};
 	}

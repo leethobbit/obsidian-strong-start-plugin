@@ -49,6 +49,24 @@ describe("a table note that can't be read", () => {
 		vi.restoreAllMocks();
 	});
 
+	it("is one notice for a whole folder of them", async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal("window", globalThis);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		notices.length = 0;
+		const { vault, store } = await setup({ "T/A.md": note("- One"), "T/B.md": note("- Two"), "T/C.md": note("- Three") });
+		const read = vault.app.vault.cachedRead;
+		vault.app.vault.cachedRead = () => Promise.reject(new Error("in the cloud"));
+		for (const name of ["A", "B", "C"]) vault.app.vault.getFileByPath(`T/${name}.md`)!.stat.mtime++;
+		await store.ensureFresh();
+		await store.ensureFresh();
+		expect(notices).toEqual(["Couldn't read 3 tables. Trying again every few seconds."]);
+		vault.app.vault.cachedRead = read;
+		await store.ensureFresh();
+		expect(store.userTables()).toHaveLength(3);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it("doesn't hide the others, keeps what it said before, and is tried again", async () => {
 		vi.useFakeTimers();
 		vi.stubGlobal("window", globalThis);

@@ -39,27 +39,29 @@ export class DashboardPanel {
 	 * actually differs from the cache, so it converges instead of looping. */
 	private frontsBody = "";
 	private frontsBodyPath: string | null = null;
-	private frontsBodyLoading = false;
-	/** The campaign note that couldn't be read. Tried again while its message
-	 * is on screen. */
+	private isReadingFronts = false;
+	/** The campaign note that can't be read right now. Tried again while the
+	 * dashboard is on screen. */
 	private unreadablePath: string | null = null;
-	/** Draws the dashboard again, if the fronts are to be read again. */
-	private readAgain: (() => void) | null = null;
+	/** The campaign on screen. */
+	private campaignPath: string | null = null;
+	private redraw: () => void = () => undefined;
 	private containerEl: HTMLElement | null = null;
 	private frontsWriteQueue: Promise<void> = Promise.resolve();
 
 	constructor(private readonly view: LazyCampaignView) {
 		view.every(REREAD_MS, () => {
-			if (this.containerEl?.isShown()) this.readAgain?.();
+			if (this.unreadablePath !== null && this.containerEl?.isShown()) void this.readFronts();
 		});
 	}
 
 	render(container: HTMLElement, onOpenWizard: () => void): void {
 		this.containerEl = container;
-		this.readAgain = null;
+		this.redraw = () => preserveFocus(container, () => this.render(container, onOpenWizard));
 		container.empty();
 		const plugin = this.view.plugin;
 		const campaign = plugin.activeCampaign();
+		this.campaignPath = campaign?.path ?? null;
 
 		if (!campaign) {
 			renderEmptyStateAction(container, this.view, {
@@ -81,9 +83,7 @@ export class DashboardPanel {
 		this.renderNextSessionCard(shell, campaign, latest);
 		this.renderSessionZeroNudge(shell, campaign);
 		this.renderSecretsCard(shell, sessions);
-		this.renderFrontsCard(shell, campaign, () =>
-			preserveFocus(container, () => this.render(container, onOpenWizard))
-		);
+		this.renderFrontsCard(shell, campaign);
 		this.renderRecentSessions(shell, sessions);
 	}
 
@@ -120,34 +120,34 @@ export class DashboardPanel {
 		});
 	}
 
-	private renderFrontsCard(container: HTMLElement, campaign: CampaignModel, requestRerender: () => void): void {
+	/** Draws the dashboard again only if what the fronts card shows is out of
+	 * date: each redraw can take a button from under a finger. */
+	private async readFronts(): Promise<void> {
+		const path = this.campaignPath;
+		if (path === null || this.isReadingFronts) return;
+		this.isReadingFronts = true;
+		const body = await readCampaignBody(this.view.app, path).catch((error: unknown) => {
+			if (this.unreadablePath !== path) console.error(`Strong Start: couldn't read ${path}`, error);
+			return null;
+		});
+		this.isReadingFronts = false;
+		if (this.campaignPath !== path) return this.readFronts(); // another campaign was picked
+		const hasText = this.frontsBodyPath === path;
+		const isNews = body === null ? !hasText && this.unreadablePath !== path : !hasText || this.frontsBody !== body;
+		this.unreadablePath = body === null ? path : null;
+		if (body !== null) {
+			this.frontsBody = body;
+			this.frontsBodyPath = path;
+		}
+		if (isNews) this.view.pointer.whenFree(() => this.redraw());
+	}
+
+	private renderFrontsCard(container: HTMLElement, campaign: CampaignModel): void {
 		const card = container.createDiv({ cls: "strong-start-card" });
 		card.createEl("h3", { text: "Fronts" });
 
-		const cacheValid = this.frontsBodyPath === campaign.path;
-		if (!this.frontsBodyLoading) {
-			this.frontsBodyLoading = true;
-			readCampaignBody(this.view.app, campaign.path)
-				.then((body) => {
-					this.frontsBodyLoading = false;
-					this.unreadablePath = null;
-					const changed = this.frontsBodyPath !== campaign.path || this.frontsBody !== body;
-					this.frontsBody = body;
-					this.frontsBodyPath = campaign.path;
-					if (changed) requestRerender();
-				})
-				.catch((error) => {
-					this.frontsBodyLoading = false;
-					if (this.unreadablePath === campaign.path) {
-						this.readAgain = requestRerender;
-						return;
-					}
-					console.error(`Strong Start: couldn't read ${campaign.path}`, error);
-					this.unreadablePath = campaign.path;
-					requestRerender(); // to say so, and to try once more
-				});
-		}
-		if (!cacheValid) {
+		void this.readFronts();
+		if (this.frontsBodyPath !== campaign.path) {
 			const isUnreadable = this.unreadablePath === campaign.path;
 			renderEmptyState(card, isUnreadable ? "The campaign's note can't be read right now." : "Loading…");
 			return;
@@ -181,7 +181,7 @@ export class DashboardPanel {
 					cls: `strong-start-fronts-pip${portent.done ? " is-done" : ""}`,
 					attr: { type: "button", "aria-label": portent.text, "aria-pressed": String(portent.done) },
 				});
-				this.view.registerDomEvent(pip, "click", () => this.toggleFront(campaign, { index, name: front.name }, portent.text, requestRerender));
+				this.view.registerDomEvent(pip, "click", () => this.toggleFront(campaign, { index, name: front.name }, portent.text));
 			});
 		});
 	}
@@ -195,7 +195,7 @@ export class DashboardPanel {
 	 * positional indices from a stale render can land on the wrong pip.
 	 * Serialized through `frontsWriteQueue`: two quick taps otherwise
 	 * interleave their read-modify-write cycles. */
-	private toggleFront(campaign: CampaignModel, front: FrontRef, portentText: string, requestRerender: () => void): void {
+	private toggleFront(campaign: CampaignModel, front: FrontRef, portentText: string): void {
 		const task = async (): Promise<void> => {
 			const fresh = await tryFileOp(
 				() =>
@@ -208,7 +208,7 @@ export class DashboardPanel {
 			if (this.frontsBodyPath === campaign.path) {
 				this.frontsBody = fresh;
 			}
-			requestRerender();
+			this.redraw();
 		};
 		this.frontsWriteQueue = this.frontsWriteQueue.then(task, task);
 	}

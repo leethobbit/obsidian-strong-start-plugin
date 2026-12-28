@@ -1034,6 +1034,17 @@ body.is-tablet .strong-start-last-recap-toggle {
 	margin-top: var(--size-4-4);
 }
 
+/* On a line of its own, above the buttons. */
+.strong-start-form-modal-status {
+	flex: 1 0 100%;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.strong-start-form-modal-status:empty {
+	display: none;
+}
+
 /* ---- Inspire control + roll chip (uniform inspiration-roll pattern) -------- */
 
 .strong-start-inspire {

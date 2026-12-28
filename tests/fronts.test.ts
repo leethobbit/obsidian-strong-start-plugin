@@ -359,6 +359,32 @@ describe("editing a hand-written Fronts section", () => {
 	});
 });
 
+describe("fronts of the same name", () => {
+	const section = "### New front\nBurn the mill\n\n### New front\nWake the god\n\n### New front\nWake the god\n- [ ] A sign";
+	const goals = (text: string | null): string[] | null => text === null ? null : parseFronts(text).map((front) => front.goal);
+
+	it("finds one by its goal, wherever it is by now", () => {
+		const ref = { index: 1, name: "New front", goal: "Burn the mill" };
+		expect(goals(removeFront(section, ref))).toEqual(["Wake the god", "Wake the god"]);
+		expect(parseFronts(renameFront(section, ref, "The baron") ?? "").map((front) => front.name)).toEqual(["The baron", "New front", "New front"]);
+	});
+
+	it("goes by its place between those with the same goal", () => {
+		const left = removeFront(section, { index: 2, name: "New front", goal: "Wake the god" });
+		expect(left).not.toContain("A sign");
+		expect(goals(left)).toEqual(["Burn the mill", "Wake the god"]);
+	});
+
+	it("changes nothing if the one meant is gone", () => {
+		expect(removeFront(section, { index: 1, name: "New front", goal: "Take the crown" })).toBeNull();
+		expect(removeFront(section, { index: 0, name: "New front", goal: "Wake the god" })).toBeNull();
+	});
+
+	it("doesn't need the goal if there is only one of that name", () => {
+		expect(goals(removeFront("### Cult\nNew goal", { index: 3, name: "Cult", goal: "Old goal" }))).toEqual([]);
+	});
+});
+
 describe("frontFromWizardInput", () => {
 	it("trims fields and drops empty portent slots", () => {
 		const front = frontFromWizardInput({

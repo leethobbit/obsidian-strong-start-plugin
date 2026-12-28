@@ -32,6 +32,8 @@ import type { LazyCampaignView } from "../lazy-view";
 /** Looked up only for a list that has something in it. */
 type OwnNotes = () => ReadonlyArray<{ name: string; path: string }> | undefined;
 
+const REREAD_MS = 4000;
+
 const EDITABLE_KINDS: ReadonlySet<string> = new Set<EntityKind>(["pc", "npc", "location", "quest"]);
 
 export class GlancePane {
@@ -44,11 +46,15 @@ export class GlancePane {
 	private sessionBody = "";
 	private sectionState: SectionState | null = null;
 	private readonly mdBucket: Component[] = [];
+	/** The note that the pane says can't be read. */
+	private unreadable: TFile | null = null;
 
 	constructor(
 		private readonly view: LazyCampaignView,
 		private readonly openInNewLeaf: (path: string) => Promise<void>
-	) {}
+	) {
+		view.every(REREAD_MS, () => void this.readAgain());
+	}
 
 	/** A session switch drops the detail — it belonged to the previous list. */
 	resetForSession(): void {
@@ -90,10 +96,24 @@ export class GlancePane {
 
 	private async draw(container: HTMLElement): Promise<void> {
 		this.disposeMd();
+		this.unreadable = null;
 		container.empty();
 		container.toggleClass("is-detail", this.mode.kind === "detail");
 		if (this.mode.kind === "detail") await this.renderDetail(container, this.mode.path);
 		else this.renderLists(container);
+	}
+
+	private async readAgain(): Promise<void> {
+		const file = this.unreadable;
+		if (!file || !this.containerEl?.isShown()) return;
+		try {
+			await this.view.app.vault.cachedRead(file);
+		} catch {
+			return; // the pane says so already
+		}
+		this.view.pointer.whenFree(() => {
+			if (this.unreadable === file) this.rerender();
+		});
 	}
 
 	/** `from` is the key of the link, for the way back. */
@@ -278,6 +298,7 @@ export class GlancePane {
 		});
 		if (seq !== this.detailSeq || this.containerEl !== container) return; // superseded mid-await
 		if (raw === null) {
+			this.unreadable = file;
 			renderEmptyState(container, "This note can't be read right now.");
 			return;
 		}

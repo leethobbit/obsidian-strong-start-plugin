@@ -15,6 +15,19 @@ import type { PcModel } from "../../../roster/types";
 const MIN_LEVEL = 1;
 const MAX_LEVEL = 20;
 
+/** Levels on their way into their notes, by note. Until the store has read such
+ * a note again, a redraw would show the level before, and the next click would
+ * go on from that. */
+const asked = new Map<string, { level: number; saves: number; forget?: number }>();
+const FORGET_MS = 3000;
+
+function levelOf(pc: PcModel): number {
+	const level = pc.level ?? MIN_LEVEL;
+	const latest = asked.get(pc.path);
+	if (latest?.saves === 0 && latest.level === level) asked.delete(pc.path);
+	return latest?.level ?? level;
+}
+
 /**
  * Roster from a store scan for `type: pc` notes of this campaign. Nothing
  * beyond the master-list "done" tick persists per session (SCHEMA.md: "Step
@@ -47,7 +60,7 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
 			const levelRow = item.createSpan({ cls: "strong-start-roster-level" });
 			levelRow.createSpan({ cls: "strong-start-roster-level-label", text: "Lv" });
 			renderStepper(levelRow, ctx, {
-				value: pc.level ?? MIN_LEVEL,
+				value: levelOf(pc),
 				min: MIN_LEVEL,
 				max: MAX_LEVEL,
 				label: `${pc.name}'s level`,
@@ -79,11 +92,31 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
  * stepper shows the new level already. A redraw here would take it back for a
  * moment: the store hasn't read the note again yet, and tells when it has. */
 async function setPcLevel(ctx: StepContext, pc: PcModel, level: number): Promise<void> {
+	const latest = asked.get(pc.path) ?? { level, saves: 0 };
+	latest.level = level;
+	latest.saves++;
+	window.clearTimeout(latest.forget);
+	asked.set(pc.path, latest);
 	const saved = await tryFileOp(
 		() => patchLazyFrontmatter(ctx.app, pc.path, PC_CODEC, (fm) => ({ ...fm, level })),
 		"Couldn't save that character's level — check the console for details."
 	);
-	if (saved === null) ctx.requestRerender();
+	latest.saves--;
+	if (saved === null) {
+		asked.delete(pc.path);
+		ctx.requestRerender();
+	} else if (latest.saves === 0) {
+		latest.forget = window.setTimeout(() => forgetLevel(ctx, pc.path), FORGET_MS);
+	}
+}
+
+/** The note says something else by now, from another device: show that. */
+function forgetLevel(ctx: StepContext, path: string): void {
+	const latest = asked.get(path);
+	if (!latest) return;
+	asked.delete(path);
+	const now = ctx.plugin.store?.pcsOf(ctx.campaign.path).find((pc) => pc.path === path);
+	if (now && now.level !== latest.level) ctx.requestRerender();
 }
 
 class CreatePcModal extends FormModal {

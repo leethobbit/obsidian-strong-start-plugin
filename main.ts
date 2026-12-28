@@ -496,10 +496,13 @@ export default class LazyCampaignPlugin extends Plugin {
 		// Unreadable while the sync is still writing it: there will be another call.
 		const data = (await this.loadData().catch(() => null)) as Partial<PersistedData> | null;
 		if (!data) return;
+		const before = JSON.stringify(this.settings);
 		this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
 		this.hints.dismissed = [...new Set([...this.hints.dismissed, ...(data.hints?.dismissed ?? [])])];
 		this.ui.runClocks = this.runClocks.adopt(readRunClocks(data.ui?.runClocks));
-		this.notifyFeaturesChanged();
+		// A running clock is saved every minute. A redraw each time would close the
+		// dice popover and take a rolled idea away.
+		if (JSON.stringify(this.settings) !== before) this.notifyFeaturesChanged();
 	}
 
 	async persist(): Promise<void> {

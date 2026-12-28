@@ -198,6 +198,30 @@ export class Drafts {
 			if (field.value.length === 0) setFieldText(field, text);
 		}
 	}
+
+	/** `handBack` for a field that isn't on screen. `field` is its `data-key`,
+	 * `path` what it adds to. */
+	handBack(field: string, path: string, text: string): void {
+		const key = `${field}\n${path}`;
+		this.kept.set(key, [text, this.kept.get(key) ?? ""].filter((part) => part.length > 0).join(" "));
+	}
+
+	/** The note they are for has another name now, or none (`to` is null): the
+	 * next note at that path must not get them. */
+	noteMoved(container: HTMLElement | null, from: string, to: string | null): void {
+		for (const [key, text] of [...this.kept]) {
+			const [field, path] = key.split("\n");
+			if (path !== from) continue;
+			this.kept.delete(key);
+			if (to !== null) this.kept.set(`${field}\n${to}`, text);
+		}
+		if (!container) return;
+		for (const field of draftFields(container)) {
+			if (field.getAttribute(DRAFT_ATTR) !== from) continue;
+			if (to === null) field.removeAttribute(DRAFT_ATTR);
+			else field.setAttribute(DRAFT_ATTR, to);
+		}
+	}
 }
 
 /** Put text that couldn't be saved back in its field, ahead of whatever has

@@ -40,7 +40,7 @@ export class TableStore extends Component {
 	/** In-flight `refreshNow()` — see `ensureFresh` for the coalescing rule. */
 	private inflight: Promise<boolean> | null = null;
 	private rerunRequested = false;
-	/** Notes that can't be read right now: the GM has been told. */
+	/** Notes that can't be read right now. */
 	private readonly unreadable = new Set<string>();
 	private retryTimer: number | null = null;
 
@@ -135,6 +135,7 @@ export class TableStore extends Component {
 	private async refreshNow(): Promise<boolean> {
 		const notes = this.campaignStore.tableNotes();
 		const seenPaths = new Set<string>();
+		const toldOf = new Set(this.unreadable);
 		let changed = false;
 
 		for (const note of notes) {
@@ -170,6 +171,7 @@ export class TableStore extends Component {
 		}
 
 		for (const path of this.unreadable) if (!seenPaths.has(path)) this.unreadable.delete(path);
+		this.report(notes.filter(({ path }) => this.unreadable.has(path) && !toldOf.has(path)));
 		this.cancelRetry();
 		if (this.unreadable.size > 0) this.retryTimer = window.setTimeout(() => void this.ensureFresh(), RETRY_MS);
 
@@ -188,9 +190,16 @@ export class TableStore extends Component {
 			if (this.unreadable.has(file.path)) return null;
 			this.unreadable.add(file.path);
 			console.error(`Strong Start: couldn't read ${file.path}`, error);
-			new Notice(`Couldn't read the table "${file.basename}". Trying again every few seconds.`);
 			return null;
 		}
+	}
+
+	/** Once per table, and one notice for all of them: a whole folder can be
+	 * still in the cloud. */
+	private report(notes: ReadonlyArray<{ file: TFile }>): void {
+		if (notes.length === 0) return;
+		const what = notes.length === 1 ? `the table "${notes[0].file.basename}"` : `${notes.length} tables`;
+		new Notice(`Couldn't read ${what}. Trying again every few seconds.`);
 	}
 
 	private cancelRetry(): void {

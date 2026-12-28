@@ -7,7 +7,7 @@ const A = "Sessions/Session 1.md";
 const B = "Sessions/Session 2.md";
 
 /** Clocks on a wall clock the test moves, and what `data.json` would hold. */
-function table(): { clocks: RunClocks; saved: () => RunClock[]; saves: () => number; pass: (ms: number) => void; restart: () => RunClocks } {
+function table(): { clocks: RunClocks; saved: () => RunClock[]; saves: () => number; pass: (ms: number) => void; now: () => number; restart: () => RunClocks } {
 	let now = 1_800_000_000_000;
 	let disk = "[]";
 	let saves = 0;
@@ -25,6 +25,7 @@ function table(): { clocks: RunClocks; saved: () => RunClock[]; saves: () => num
 		saved: () => JSON.parse(disk) as RunClock[],
 		saves: () => saves,
 		pass: (ms) => void (now += ms),
+		now: () => now,
 		restart: open,
 	};
 }
@@ -159,21 +160,25 @@ describe("run clock", () => {
 	});
 
 	it("forgets a whole campaign folder, and only that one", () => {
-		const { clocks, saved } = table();
-		for (const path of ["C/Mill/Sessions/Session 1.md", "C/Mill/Sessions/Session 2.md", "C/Mill 2/Session 1.md", "D/C/Mill/x.md"]) clocks.toggle(path);
+		const { clocks, pass, saved } = table();
+		for (const path of ["C/Mill/Sessions/Session 1.md", "C/Mill/Sessions/Session 2.md", "C/Mill 2/Session 1.md", "D/C/Mill/x.md"]) {
+			clocks.toggle(path);
+			pass(MIN);
+		}
 		clocks.resetIn("C/Mill");
-		expect(saved().map((c) => c.path)).toEqual(["D/C/Mill/x.md", "C/Mill 2/Session 1.md"]);
+		expect(saved().flatMap((c) => (clocks.time(c.path) > 0 ? [c.path] : []))).toEqual(["D/C/Mill/x.md", "C/Mill 2/Session 1.md"]);
 	});
 
 	it("resets", () => {
-		const { clocks, pass, saved } = table();
+		const { clocks, pass, restart } = table();
 		clocks.toggle(A);
 		pass(MIN);
 		clocks.reset(A);
 		pass(MIN);
-		expect(clocks.time(A)).toBe(0);
-		expect(clocks.running(A)).toBe(false);
-		expect(saved()).toEqual([]);
+		for (const each of [clocks, restart()]) expect([each.time(A), each.running(A)]).toEqual([0, false]);
+		clocks.act(A);
+		pass(MIN);
+		expect(clocks.time(A)).toBe(MIN);
 	});
 
 	it("saves touches once a minute at most", () => {
@@ -205,7 +210,7 @@ describe("run clock", () => {
 
 describe("data.json changed by a sync", () => {
 	const clock = (path: string, seen: number, more: Partial<RunClock> = {}): RunClock => ({ path, ms: seen, seen, ...more });
-	const merge = (ours: RunClock[], theirs: RunClock[]): readonly RunClock[] => new RunClocks(ours, () => undefined).adopt(theirs);
+	const merge = (ours: RunClock[], theirs: RunClock[]): readonly RunClock[] => new RunClocks(ours, () => undefined, () => 40).adopt(theirs);
 
 	it("takes over the other device's clocks", () => {
 		expect(merge([clock(A, 10)], [clock(A, 20), clock(B, 15)])).toEqual([clock(A, 20), clock(B, 15)]);
@@ -217,8 +222,53 @@ describe("data.json changed by a sync", () => {
 		expect(merge([running], [clock(B, 15)])).toEqual([running, clock(B, 15)]);
 	});
 
-	it("doesn't bring back one that was reset there", () => {
-		expect(merge([clock(A, 10)], [clock(B, 15)])).toEqual([clock(B, 15)]);
+	it("keeps one the other device never got, even if that was used later", () => {
+		expect(merge([clock(A, 10)], [clock(B, 15)])).toEqual([clock(B, 15), clock(A, 10)]);
+	});
+
+	it("doesn't bring back one that was reset, here or there", () => {
+		const { clocks, pass } = table();
+		clocks.toggle(A);
+		pass(10 * MIN);
+		const before = clocks.adopt([]);
+		pass(MIN);
+		clocks.reset(A);
+		const after = clocks.adopt([]);
+		clocks.adopt(before);
+		expect(clocks.time(A)).toBe(0);
+		expect(merge([...before], [...after]).find(({ path }) => path === A)?.ms).toBe(0);
+	});
+
+	it("takes over a pause", () => {
+		const { clocks, pass } = table();
+		clocks.toggle(A);
+		pass(10 * MIN);
+		const running = clocks.adopt([]);
+		clocks.pause(A);
+		clocks.adopt(running);
+		expect(clocks.running(A)).toBe(false);
+	});
+
+	it("lets only the one used last run, and stops the other when it was last used", () => {
+		const { clocks, pass, now } = table();
+		clocks.toggle(A);
+		pass(10 * MIN);
+		clocks.touch(A);
+		pass(5 * MIN);
+		clocks.adopt([{ path: B, ms: 0, since: now() - MIN, seen: now() }]);
+		expect([clocks.running(A), clocks.running(B)]).toEqual([false, true]);
+		expect([clocks.time(A), clocks.time(B)]).toEqual([10 * MIN, MIN]);
+	});
+
+	it("moves with its note onto the path of one that was reset", () => {
+		const { clocks, pass } = table();
+		clocks.toggle(A);
+		clocks.reset(A);
+		clocks.toggle(B);
+		pass(10 * MIN);
+		clocks.renamed(B, A);
+		expect(clocks.time(A)).toBe(10 * MIN);
+		expect(clocks.adopt([])).toHaveLength(1);
 	});
 
 	it("counts on from what it took over", () => {

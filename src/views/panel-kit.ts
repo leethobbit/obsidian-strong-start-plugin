@@ -73,6 +73,16 @@ export function renderEmptyState(el: HTMLElement, text: string): void {
 	el.createDiv({ cls: "strong-start-empty-state", text });
 }
 
+const OPENING_AFTER_MS = 500;
+
+/** `el` has been emptied for a note that is still being read. Usually that is
+ * done at once; if not, say so. */
+export function renderOpening(el: HTMLElement): void {
+	el.win.setTimeout(() => {
+		if (el.isConnected && el.childElementCount === 0) renderEmptyState(el, "Opening the note…");
+	}, OPENING_AFTER_MS);
+}
+
 export interface EmptyStateActionOptions {
 	title: string;
 	body: string;

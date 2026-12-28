@@ -74,7 +74,7 @@ export function parseFronts(sectionContent: string): Front[] {
 	const lines = sectionContent.split("\n");
 	return scanFronts(lines).map((block) => ({
 		name: block.name,
-		goal: block.goal === null ? "" : lines[block.goal].trim(),
+		goal: goalOf(lines, block),
 		portents: block.portents.map((i) => {
 			const task = TASK_BULLET_RE.exec(lines[i]);
 			return { text: task?.[2].trim() ?? "", done: task?.[1].toLowerCase() === "x" };
@@ -93,11 +93,13 @@ export function nextPortent(front: Front): { text: string; isDoom: boolean } | n
 	return portents.length > 0 && front.doom.length > 0 ? { text: front.doom, isDoom: true } : null;
 }
 
-/** Which front an edit is for: its name, and where it stood when the card was
- * drawn (which only decides between fronts sharing a name). */
+/** Which front an edit is for: its name and, for fronts sharing a name ("New
+ * front"), the goal it shows and where it stood when the card was drawn. */
 export interface FrontRef {
 	index: number;
 	name: string;
+	/** Left out if that isn't known. */
+	goal?: string;
 }
 
 /** A portent as it was shown. */
@@ -117,8 +119,17 @@ export function nextPortents(section: string): PortentRef[] {
 	});
 }
 
-function findFrontIndex(blocks: readonly FrontBlock[], ref: FrontRef): number {
-	return blocks[ref.index]?.name === ref.name ? ref.index : blocks.findIndex((b) => b.name === ref.name);
+/** -1 if it is gone, or if others have its name and none is clearly the one:
+ * better no edit than one to another front. */
+function findFrontIndex(lines: readonly string[], blocks: readonly FrontBlock[], { index, name, goal }: FrontRef): number {
+	const named = blocks.flatMap((block, i) => (block.name === name ? [i] : []));
+	if (named.length < 2 || goal === undefined) return named.includes(index) ? index : (named[0] ?? -1);
+	const alike = named.filter((i) => goalOf(lines, blocks[i]) === goal);
+	return alike.length === 1 ? alike[0] : alike.includes(index) ? index : -1;
+}
+
+function goalOf(lines: readonly string[], block: FrontBlock): string {
+	return block.goal === null ? "" : lines[block.goal].trim();
 }
 
 /** Shared shape of the line edits below: find the front, change its lines.
@@ -127,7 +138,7 @@ function findFrontIndex(blocks: readonly FrontBlock[], ref: FrontRef): number {
 function editFront(section: string, ref: FrontRef, edit: (lines: string[], block: FrontBlock) => boolean | void): string | null {
 	const lines = section.split("\n");
 	const blocks = scanFronts(lines);
-	const index = findFrontIndex(blocks, ref);
+	const index = findFrontIndex(lines, blocks, ref);
 	if (index === -1) return null;
 	return edit(lines, blocks[index]) === false ? null : lines.join("\n");
 }
@@ -230,7 +241,8 @@ export function setPortentDone(section: string, { front, index, text }: PortentR
  * front or the portent is no longer there. */
 export function togglePortentByText(section: string, ref: FrontRef, text: string): string | null {
 	const fronts = parseFronts(section);
-	const frontIndex = findFrontIndex(scanFronts(section.split("\n")), ref);
+	const lines = section.split("\n");
+	const frontIndex = findFrontIndex(lines, scanFronts(lines), ref);
 	const portentIndex = fronts[frontIndex]?.portents.findIndex((p) => p.text === text) ?? -1;
 	return portentIndex === -1 ? null : toggleFrontPortent(section, frontIndex, portentIndex);
 }

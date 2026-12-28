@@ -125,7 +125,7 @@ export class CreateCampaignModal extends FormModal {
 		if (!created) return;
 
 		new Notice(`Created ${name}.`);
-		this.close();
+		if (!this.finish()) return;
 		const isChosen = await this.plugin.selectNewCampaign(created.id);
 		this.onCreated?.();
 		if (isChosen) await this.plugin.openView("home", "dashboard");

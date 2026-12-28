@@ -1,4 +1,4 @@
-import type { App } from "obsidian";
+import { Notice, type App } from "obsidian";
 import { FormModal } from "../../lib/form-modal";
 import { newId } from "../../lib/id";
 import type { RunTallies } from "../../sessions/run-derive";
@@ -26,6 +26,8 @@ export interface EndSessionModalOptions {
 	/** False keeps the dialog open. The same ticks and loose ends come back with
 	 * the next try, marked with what has been saved. */
 	onSubmit: (input: EndSessionInput) => Promise<boolean>;
+	/** It has ended, and the GM was still in the dialog. */
+	onEnded: () => void;
 }
 
 interface LooseEndRow {
@@ -218,7 +220,8 @@ export class EndSessionModal extends FormModal {
 			looseEnds,
 		});
 		if (isDone) {
-			this.finish();
+			if (this.finish()) this.options.onEnded();
+			else new Notice("The session has ended, and what you filled in is saved.");
 			return;
 		}
 		this.hasTried = true;

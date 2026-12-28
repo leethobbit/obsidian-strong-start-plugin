@@ -1,5 +1,5 @@
 import { DropdownComponent, Menu, Notice, setIcon, type Component } from "obsidian";
-import { renderEmptyState, renderEmptyStateAction, RenderScopes, showMenu } from "../panel-kit";
+import { renderEmptyState, renderEmptyStateAction, renderOpening, RenderScopes, showMenu } from "../panel-kit";
 import { STEPS, type StepDef } from "../../sessions/steps";
 import { selectSession } from "../../sessions/session-select";
 import { sameSession, toSessionFm, type SessionFm } from "../../sessions/session-schema";
@@ -118,6 +118,9 @@ export class PrepPanel {
 			(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
 			(ms, run) => this.view.every(ms, run)
 		);
+		const { vault } = this.view.app;
+		this.view.registerEvent(vault.on("rename", (file, from) => this.drafts.noteMoved(containerEl, from, file.path)));
+		this.view.registerEvent(vault.on("delete", (file) => this.drafts.noteMoved(containerEl, file.path, null)));
 		this.view.registerDomEvent(containerEl, "keydown", (evt) => this.handleKeydown(evt));
 		this.view.every(PREP_TICK_MS, () => this.tickPrepTimer());
 		this.view.every(REREAD_MS, () => {
@@ -370,7 +373,10 @@ export class PrepPanel {
 		const isRetry = this.unreadable.is(session.path);
 		if (!isRetry) {
 			this.unreadable.clear();
-			if (!this.isBodyOf(session.path)) this.clearBoard();
+			if (!this.isBodyOf(session.path)) {
+				this.clearBoard();
+				renderOpening(this.statusEl ?? this.containerEl);
+			}
 			this.retryFailed();
 		}
 		void this.readOtherNotes(session, rebuild);
@@ -451,6 +457,7 @@ export class PrepPanel {
 		if (this.isBodyOf(session.path)) return;
 		// Without a board there would be no way to another session.
 		if (!this.workspaceEl) void this.fullRebuild();
+		this.statusEl?.empty();
 		if (this.statusEl) renderEmptyState(this.statusEl, "This session's note can't be read right now.");
 	}
 
