@@ -7,6 +7,8 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-28
+
 ### Added
 
 - Prep, step 1: "Since last time" shows the previous session's recap and what is still open: the players' wishes, unplayed scenes, open quests, and what comes next on each front. One press turns a line into a scene or a secret.
