@@ -29,7 +29,8 @@ export interface Front {
 }
 
 const FRONT_HEADING_RE = /^###[ \t]+(.+?)[ \t]*$/;
-const TASK_BULLET_RE = /^\s*[-*]\s+\[([ xX])\]\s+(.*)$/;
+/** With or without text: the end of a section is trimmed, down to `- [ ]`. */
+const TASK_BULLET_RE = /^\s*[-*]\s+\[([ xX])\](?:\s+(.*))?$/;
 const DOOM_RE = /^\*\*Doom:\*\*\s*(.*)$/i;
 const CHECKBOX_RE = /\[([ xX])\]/;
 
@@ -75,10 +76,10 @@ export function parseFronts(sectionContent: string): Front[] {
 	return scanFronts(lines).map((block) => ({
 		name: block.name,
 		goal: goalOf(lines, block),
-		portents: block.portents.map((i) => {
-			const task = TASK_BULLET_RE.exec(lines[i]);
-			return { text: task?.[2].trim() ?? "", done: task?.[1].toLowerCase() === "x" };
-		}),
+		portents: block.portents.map((i) => ({
+			text: portentAt(lines, i),
+			done: TASK_BULLET_RE.exec(lines[i])?.[1].toLowerCase() === "x",
+		})),
 		doom: block.doom === null ? "" : (DOOM_RE.exec(lines[block.doom].trim())?.[1].trim() ?? ""),
 		extra: block.extra.map((i) => lines[i].trim()),
 	}));
@@ -157,7 +158,7 @@ export function storedFrontName(value: string): string {
 export function storedFrontLine(value: string): string {
 	let text = value.trim();
 	for (;;) {
-		const next = text.replace(/^(?:#+\s+|[-*]\s+\[[ xX]\]\s+|\*\*Doom:\*\*\s*)/i, "");
+		const next = text.replace(/^(?:#+\s+|[-*]\s+\[[ xX]\](?:\s+|$)|\*\*Doom:\*\*\s*)/i, "");
 		if (next === text) return text;
 		text = next;
 	}
@@ -192,9 +193,9 @@ export function setFrontLine(section: string, ref: FrontRef, field: "goal" | "do
 	});
 }
 
-/** Change the portent that reads `from`, the front's `index`th; an empty
- * `from` adds one there (`done` says whether it is ticked), an empty `to`
- * removes it. Null if the one to remove was changed elsewhere. */
+/** Change the portent that reads `from`, the front's `index`th, empty ones not
+ * counted; an empty `from` adds one there (`done` says whether it is ticked),
+ * an empty `to` removes it. Null if the one to remove was changed elsewhere. */
 export function setFrontPortent(
 	section: string,
 	ref: FrontRef,
@@ -205,20 +206,25 @@ export function setFrontPortent(
 ): string | null {
 	return editFront(section, ref, (lines, block) => {
 		const text = to.trim();
-		const at = from.length === 0 ? undefined : findPortent(lines, block, index, from);
+		const portents = block.portents.filter((i) => portentAt(lines, i).length > 0);
+		const at = from.length === 0 ? undefined : findPortent(lines, portents, index, from);
 		if (at === undefined) {
-			if (text.length === 0) return from.length === 0 || block.portents.length === 0;
-			const before = block.portents[index] ?? lastOf(block.heading, block.goal, ...block.portents) + 1;
+			if (text.length === 0) return from.length === 0 || portents.length === 0;
+			const before = portents[index] ?? lastOf(block.heading, block.goal, ...block.portents) + 1;
 			lines.splice(before, 0, `- [${done ? "x" : " "}] ${text}`);
 		} else if (text.length === 0) lines.splice(at, 1);
 		else lines[at] = lines[at].slice(0, lines[at].indexOf("]") + 1) + ` ${text}`;
 	});
 }
 
+function portentAt(lines: readonly string[], i: number): string {
+	return TASK_BULLET_RE.exec(lines[i])?.[2]?.trim() ?? "";
+}
+
 /** The line of the portent that reads `text`: the `index`th if that is it. */
-function findPortent(lines: readonly string[], block: FrontBlock, index: number, text: string): number | undefined {
-	const isIt = (i: number | undefined): boolean => i !== undefined && TASK_BULLET_RE.exec(lines[i])?.[2].trim() === text;
-	return isIt(block.portents[index]) ? block.portents[index] : block.portents.find(isIt);
+function findPortent(lines: readonly string[], portents: readonly number[], index: number, text: string): number | undefined {
+	const isIt = (i: number | undefined): boolean => i !== undefined && portentAt(lines, i) === text;
+	return isIt(portents[index]) ? portents[index] : portents.find(isIt);
 }
 
 /** Say whether a portent has come true. Safe to apply twice, unlike the
@@ -229,7 +235,7 @@ export function setPortentDone(section: string, { front, index, text }: PortentR
 	// Several can have the same name ("New front"), and another one can stand in
 	// this one's old place by now.
 	for (const block of [blocks[front.index], ...blocks]) {
-		const at = block?.name === front.name ? findPortent(lines, block, index, text) : undefined;
+		const at = block?.name === front.name ? findPortent(lines, block.portents, index, text) : undefined;
 		if (at === undefined) continue;
 		lines[at] = lines[at].replace(CHECKBOX_RE, done ? "[x]" : "[ ]");
 		return lines.join("\n");
@@ -252,8 +258,34 @@ export function addFront(section: string): string {
 	return existing.length > 0 ? `${existing}\n\n${renderFronts([blankFront()])}` : renderFronts([blankFront()]);
 }
 
-export function removeFront(section: string, ref: FrontRef): string | null {
-	return editFront(section, ref, (lines, block) => void lines.splice(block.heading, block.end - block.heading));
+/** Remove the `index`th of the fronts that were `shown`. Null unless it is still
+ * there and says the same: another front can have its name and its place by now. */
+export function removeFront(section: string, shown: readonly Front[], index: number): string | null {
+	const at = indexOfFront(parseFronts(section), shown, index);
+	if (at === -1) return null;
+	const lines = section.split("\n");
+	const block = scanFronts(lines)[at];
+	lines.splice(block.heading, block.end - block.heading);
+	return lines.join("\n");
+}
+
+/** Where the `index`th of the fronts that were `shown` is by now, -1 if it is
+ * gone or was changed. Also if one of several that say the same is: it can be
+ * that one. */
+export function indexOfFront(fronts: readonly Front[], shown: readonly Front[], index: number): number {
+	const text = textOf(shown[index]);
+	const placesIn = (list: readonly Front[]): number[] => list.flatMap((front, i) => (textOf(front) === text ? [i] : []));
+	const now = placesIn(fronts);
+	const before = placesIn(shown);
+	return now.length < before.length ? -1 : now[before.indexOf(index)];
+}
+
+/** What a front says. What is empty doesn't count, nor the order: once its goal
+ * is cleared, the next line is the goal. */
+function textOf({ name, goal, portents, doom, extra }: Front): string {
+	const signs = portents.filter(({ text }) => text.length > 0).map(({ text, done }) => `- [${done ? "x" : " "}] ${text}`);
+	const lines = [goal, `**Doom:** ${doom}`, ...extra].map((line) => line.replace(DOOM_RE, "**Doom:** $1").trim());
+	return JSON.stringify([name, ...[...signs, ...lines].filter((line) => line.length > 0 && line !== "**Doom:**").sort()]);
 }
 
 /** Render new fronts as `## Fronts` section content (campaign creation, "Add

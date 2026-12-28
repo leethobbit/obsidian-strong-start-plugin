@@ -12,14 +12,15 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Run, Foundation and session zero: while a note was slow to open or couldn't be read (held by a sync, still in the cloud), the previous session or campaign stayed on screen. In Run, the clock, scene ticks and "End session" already belonged to the new session. Now the old one goes at once, the view says when a note takes a while or can't be read, and keeps trying. The dashboard's fronts and the note preview in Run do the same. The editors and the "Copy…" commands say when a note can't be read.
 - Settings changed on another device are taken over as soon as they sync, without a restart, and each session keeps the clock that was used last, whichever device that was on. Before, the device that saved last undid the other one's changes.
 - Half-typed text in an add field is still there when you come back to that step, session or campaign.
-- Foundation: a front or system name that couldn't be saved isn't lost when you open another campaign. It's still in its field when you come back.
+- Foundation: a front or system name that couldn't be saved isn't lost when you open another campaign. It's still in its field when you come back. If another device has changed the system since, that one stays and you're told.
 - An edit from another device that comes in just as you start typing waits until you're done. In Prep it could put the cursor in another row, in Fronts in another front.
-- Fronts: if you cleared a goal, doom or portent that another device had just reworded, nothing happened. Now you're told, and shown the new text. "Remove this front?" never moves to another front when a front is added or removed on another device.
+- Fronts: if you cleared a goal, doom or portent that another device had just reworded, nothing happened. Now you're told, and shown the new text. "Remove this front?" stays on its front when others are added, removed or moved on another device. If that front itself has changed, the question goes, and nothing else is removed in its place. Text you type in a front while another one is being removed stays in its front, and so does the cursor. Ticking a portent whose text couldn't be saved saves both. An empty `- [ ]` line in the note no longer puts a new portent in the wrong place, and has no dot on the dashboard.
 - A campaign link written by hand without quotes (`campaign: [[Mill]]`) works. Such notes weren't listed.
 - One table note that can't be read no longer hides the tables after it. You're told which one, or how many.
 - Tables: the die next to the number of entries counts their weights, so it's the die you would roll.
 - Quick clicks on + or − of a character's level all count.
 - A dialog that can't finish saving can be left after ten seconds, and says so. If the save comes through later, you're told and stay where you are.
+- Dialogs: Enter on "Cancel" cancels. In most small dialogs it created or renamed the thing instead.
 - The campaign list no longer says "New campaign…" after you cancel creating one.
 
 ## [0.9.0] - 2026-12-28

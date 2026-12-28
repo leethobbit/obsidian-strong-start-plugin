@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createRng } from "../src/lib/rng";
+import { replaceSection, sectionContent } from "../src/lib/sections";
 import {
 	addFront,
+	indexOfFront,
 	blankFront,
 	frontFromWizardInput,
 	nextPortent,
@@ -17,6 +19,7 @@ import {
 	toggleFrontPortent,
 	togglePortentByText,
 	type Front,
+	type FrontRef,
 } from "../src/campaigns/fronts";
 
 const TWO_FRONTS = [
@@ -263,7 +266,6 @@ describe("editing a hand-written Fronts section", () => {
 		expect(renameFront(HAND_WRITTEN, gone, "x")).toBeNull();
 		expect(setFrontLine(HAND_WRITTEN, gone, "goal", "", "x")).toBeNull();
 		expect(setFrontPortent(HAND_WRITTEN, gone, 0, "", "x")).toBeNull();
-		expect(removeFront(HAND_WRITTEN, gone)).toBeNull();
 		expect(togglePortentByText(HAND_WRITTEN, cult, "No such portent")).toBeNull();
 	});
 
@@ -272,7 +274,7 @@ describe("editing a hand-written Fronts section", () => {
 		expect(added.startsWith(HAND_WRITTEN)).toBe(true);
 		expect(parseFronts(added).map((f) => f.name)).toEqual(["Cult", "Guild", "New front"]);
 		expect(addFront("")).toBe("### New front");
-		const removed = removeFront(HAND_WRITTEN, guild) ?? "";
+		const removed = removeFront(HAND_WRITTEN, parseFronts(HAND_WRITTEN), 1) ?? "";
 		expect(HAND_WRITTEN.startsWith(removed)).toBe(true);
 		expect(parseFronts(removed).map((f) => f.name)).toEqual(["Cult"]);
 	});
@@ -361,27 +363,135 @@ describe("editing a hand-written Fronts section", () => {
 
 describe("fronts of the same name", () => {
 	const section = "### New front\nBurn the mill\n\n### New front\nWake the god\n\n### New front\nWake the god\n- [ ] A sign";
-	const goals = (text: string | null): string[] | null => text === null ? null : parseFronts(text).map((front) => front.goal);
+	const renamed = (text: string, ref: FrontRef): string[] | null => {
+		const next = renameFront(text, ref, "The baron");
+		return next === null ? null : parseFronts(next).map((front) => front.name);
+	};
 
 	it("finds one by its goal, wherever it is by now", () => {
-		const ref = { index: 1, name: "New front", goal: "Burn the mill" };
-		expect(goals(removeFront(section, ref))).toEqual(["Wake the god", "Wake the god"]);
-		expect(parseFronts(renameFront(section, ref, "The baron") ?? "").map((front) => front.name)).toEqual(["The baron", "New front", "New front"]);
+		expect(renamed(section, { index: 1, name: "New front", goal: "Burn the mill" })).toEqual(["The baron", "New front", "New front"]);
 	});
 
 	it("goes by its place between those with the same goal", () => {
-		const left = removeFront(section, { index: 2, name: "New front", goal: "Wake the god" });
-		expect(left).not.toContain("A sign");
-		expect(goals(left)).toEqual(["Burn the mill", "Wake the god"]);
+		expect(renamed(section, { index: 2, name: "New front", goal: "Wake the god" })).toEqual(["New front", "New front", "The baron"]);
 	});
 
 	it("changes nothing if the one meant is gone", () => {
-		expect(removeFront(section, { index: 1, name: "New front", goal: "Take the crown" })).toBeNull();
-		expect(removeFront(section, { index: 0, name: "New front", goal: "Wake the god" })).toBeNull();
+		expect(renamed(section, { index: 1, name: "New front", goal: "Take the crown" })).toBeNull();
+		expect(renamed(section, { index: 0, name: "New front", goal: "Wake the god" })).toBeNull();
 	});
 
 	it("doesn't need the goal if there is only one of that name", () => {
-		expect(goals(removeFront("### Cult\nNew goal", { index: 3, name: "Cult", goal: "Old goal" }))).toEqual([]);
+		expect(renamed("### Cult\nNew goal", { index: 3, name: "Cult", goal: "Old goal" })).toEqual(["The baron"]);
+	});
+});
+
+describe("a front with an empty portent in the note", () => {
+	const cult: FrontRef = { index: 0, name: "Cult" };
+	const section = "### Cult\n- [ ] \n- [ ] Bells\n- [x] Smoke\n- [ ] Bells";
+
+	it("adds a portent where it was typed", () => {
+		expect(setFrontPortent(section, cult, 3, "", "Fire")).toBe(`${section}\n- [ ] Fire`);
+	});
+
+	it("changes the one that was edited, not another that reads the same", () => {
+		expect(setFrontPortent(section, cult, 2, "Bells", "Fire")).toBe(section.replace(/Bells$/, "Fire"));
+	});
+});
+
+describe("a portent without text", () => {
+	it("is a portent, with or without the space that trimming takes", () => {
+		for (const line of ["- [ ]", "- [ ] "]) {
+			expect(parseFronts(`### Cult\n${line}`)[0]).toMatchObject({ goal: "", portents: [{ text: "", done: false }], extra: [] });
+		}
+	});
+
+	it("can't be typed as a goal or doom", () => {
+		expect(storedFrontLine("- [ ]")).toBe("");
+	});
+});
+
+describe("removing a front", () => {
+	const mill = "### New front\nBurn the mill\n- [ ] Smoke";
+	const god = "### New front\nWake the god";
+	const front = (section: string): Front => parseFronts(section)[0];
+
+	it("removes the one that was shown, wherever it is by now", () => {
+		expect(removeFront(`${god}\n\n${mill}`, [front(mill)], 0)).toBe(`${god}\n`);
+	});
+
+	it("never removes another one with its name and place", () => {
+		expect(removeFront(god, [front(mill)], 0)).toBeNull();
+		expect(removeFront("### New front", [front(mill)], 0)).toBeNull();
+		expect(removeFront("", [front(mill)], 0)).toBeNull();
+	});
+
+	it("doesn't remove one that has changed since", () => {
+		expect(removeFront(mill.replace("[ ]", "[x]"), [front(mill)], 0)).toBeNull();
+		expect(removeFront(`${mill}\nFrom the phone`, [front(mill)], 0)).toBeNull();
+	});
+
+	it("knows one again with its portents in another order", () => {
+		const shown = { ...front(`${mill}\n- [ ] Fire`), portents: [{ text: "Fire", done: false }, { text: "Smoke", done: false }] };
+		expect(removeFront(`${mill}\n- [ ] \n- [ ] Fire`, [shown], 0)).toBe("");
+	});
+
+	it("knows one again after any edits made here, however it was written", () => {
+		const lines = ["Wake the god", "Mirna is their patron", "- [ ] ", "- [x]", "- [x]  Bells", "* [ ] Smoke", "**Doom:**", "**doom:**  Flood", "**Doom:** The moon cracks", "", "- A plain bullet"];
+		const typed = ["", " Fire ", "Two words", "**Doom:** Ash", "- [ ] Rats", "- [ ]", "Bells"];
+		// Through the note: writing a section trims its end.
+		const written = (section: string | null): string => sectionContent(replaceSection("## Fronts\n", "Fronts", section ?? ""), "Fronts");
+		let seed = 7;
+		const pick = <T>(from: readonly T[]): T => from[(seed = (seed * 48271) % 2147483647) % from.length];
+		for (let run = 0; run < 3000; run++) {
+			const start = ["### Cult", ...Array.from({ length: pick([0, 2, 4, 6]) }, () => pick(lines))].join("\n");
+			let section = start;
+			const ref: FrontRef = { index: 0, name: "Cult" };
+			// As the panel keeps it: a row for each portent, and a free one.
+			const shown = front(start);
+			const rows = [...shown.portents, { text: "", done: false }];
+			for (let i = 0; i < 4; i++) {
+				const text = pick(typed);
+				const row = pick(rows);
+				const field = pick(["goal", "doom", "portent", "tick"] as const);
+				if (field === "goal" || field === "doom") {
+					section = written(setFrontLine(section, ref, field, shown[field], text));
+					shown[field] = storedFrontLine(text);
+				} else if (field === "portent") {
+					const index = rows.slice(0, rows.indexOf(row)).filter((other) => other.text.length > 0).length;
+					section = written(setFrontPortent(section, ref, index, row.text, text, row.done));
+					row.text = text.trim();
+				} else if (row.text.length > 0 && rows.filter((other) => other.text === row.text).length === 1) {
+					section = written(togglePortentByText(section, ref, row.text));
+					row.done = !row.done;
+				}
+				expect([start, section, removeFront(section, [{ ...shown, portents: rows }], 0)]).toEqual([start, section, ""]);
+			}
+		}
+	});
+
+	it("tells those that say the same apart by their order", () => {
+		const shown = parseFronts([god, mill, god].join("\n\n"));
+		const places = (now: string[]): number[] => [0, 1, 2].map((index) => indexOfFront(parseFronts(now.join("\n\n")), shown, index));
+		expect(places([god, mill, god])).toEqual([0, 1, 2]);
+		expect(places([mill, god, god])).toEqual([1, 0, 2]);
+		expect(places([god, god, mill, god])).toEqual([0, 2, 1]);
+	});
+
+	it("doesn't remove the last of several that say the same: the one that was meant can be gone already", () => {
+		const shown = parseFronts([god, god].join("\n\n"));
+		expect(removeFront(god, shown, 0)).toBeNull();
+		expect(removeFront(`${mill}\n\n${god}`, shown, 1)).toBeNull();
+		expect(removeFront([god, god].join("\n\n"), shown, 1)).toBe(`${god}\n`);
+	});
+
+
+	it("knows one again whose goal or doom was cleared: the next line counts as that now", () => {
+		const note = "### Cult\nWake the god\nMirna is their patron\n**Doom:** Flood\n**Doom:** The moon cracks\n- [ ] ";
+		const shown = { ...front(note), goal: "", doom: "", portents: [] };
+		const cleared = note.replace("Wake the god\n", "").replace("**Doom:** Flood\n", "");
+		expect(front(cleared).goal).toBe("Mirna is their patron");
+		expect(removeFront(cleared, [shown], 0)).toBe("");
 	});
 });
 

@@ -153,14 +153,16 @@ export abstract class FormModal extends Modal {
 	}
 
 	/** Enter anywhere in the form submits, once, consuming the event so it
-	 * doesn't also insert a newline or fire a second handler. Shift+Enter is
-	 * left alone for any future multi-line field. */
+	 * doesn't also insert a newline or fire a second handler. Not on a button,
+	 * which it presses: "Cancel" would submit. Shift+Enter is left alone for any
+	 * future multi-line field. */
 	protected bindEnterToSubmit(el: HTMLElement, onSubmit: () => void | Promise<void>): void {
 		el.addEventListener("keydown", (evt: KeyboardEvent) => {
 			// IME users press Enter to confirm a composition candidate —
 			// that must never submit the form mid-word.
 			if (evt.isComposing) return;
 			if (evt.key !== "Enter" || evt.shiftKey) return;
+			if ((evt.target as HTMLElement).closest("button")) return;
 			evt.preventDefault();
 			void this.submit(onSubmit);
 		});

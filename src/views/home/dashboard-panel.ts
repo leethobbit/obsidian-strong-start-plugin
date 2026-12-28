@@ -39,7 +39,8 @@ export class DashboardPanel {
 	 * actually differs from the cache, so it converges instead of looping. */
 	private frontsBody = "";
 	private frontsBodyPath: string | null = null;
-	private isReadingFronts = false;
+	/** The read on its way. One that hangs doesn't hold up another campaign's. */
+	private reading: { path: string } | null = null;
 	/** The campaign note that can't be read right now. Tried again while the
 	 * dashboard is on screen. */
 	private unreadablePath: string | null = null;
@@ -124,14 +125,16 @@ export class DashboardPanel {
 	 * date: each redraw can take a button from under a finger. */
 	private async readFronts(): Promise<void> {
 		const path = this.campaignPath;
-		if (path === null || this.isReadingFronts) return;
-		this.isReadingFronts = true;
+		if (path === null || this.reading?.path === path) return;
+		const reading = { path };
+		this.reading = reading;
 		const body = await readCampaignBody(this.view.app, path).catch((error: unknown) => {
 			if (this.unreadablePath !== path) console.error(`Strong Start: couldn't read ${path}`, error);
 			return null;
 		});
-		this.isReadingFronts = false;
-		if (this.campaignPath !== path) return this.readFronts(); // another campaign was picked
+		if (this.reading !== reading) return; // another campaign was picked, and read
+		this.reading = null;
+		if (this.campaignPath !== path) return;
 		const hasText = this.frontsBodyPath === path;
 		const isNews = body === null ? !hasText && this.unreadablePath !== path : !hasText || this.frontsBody !== body;
 		this.unreadablePath = body === null ? path : null;
@@ -170,13 +173,14 @@ export class DashboardPanel {
 			const row = list.createDiv({ cls: "strong-start-fronts-card-row" });
 			row.createSpan({ cls: "strong-start-fronts-card-name", text: front.name });
 
-			if (front.portents.length === 0) {
+			const portents = front.portents.filter(({ text }) => text.length > 0);
+			if (portents.length === 0) {
 				row.createSpan({ cls: "strong-start-hint", text: "No grim portents yet" });
 				return;
 			}
 
 			const pips = row.createDiv({ cls: "strong-start-fronts-card-pips" });
-			front.portents.forEach((portent) => {
+			portents.forEach((portent) => {
 				const pip = pips.createEl("button", {
 					cls: `strong-start-fronts-pip${portent.done ? " is-done" : ""}`,
 					attr: { type: "button", "aria-label": portent.text, "aria-pressed": String(portent.done) },

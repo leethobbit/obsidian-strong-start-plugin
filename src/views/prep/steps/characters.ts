@@ -24,7 +24,10 @@ const FORGET_MS = 3000;
 function levelOf(pc: PcModel): number {
 	const level = pc.level ?? MIN_LEVEL;
 	const latest = asked.get(pc.path);
-	if (latest?.saves === 0 && latest.level === level) asked.delete(pc.path);
+	if (latest?.saves === 0 && latest.level === level) {
+		window.clearTimeout(latest.forget); // or it would forget the next click
+		asked.delete(pc.path);
+	}
 	return latest?.level ?? level;
 }
 
