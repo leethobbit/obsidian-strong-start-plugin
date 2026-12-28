@@ -1,5 +1,5 @@
 import { Notice, SearchComponent, setIcon, type Component } from "obsidian";
-import { rollTable } from "../../tables/roll";
+import { rollTable, tableSize } from "../../tables/roll";
 import type { TableRegistry } from "../../tables/registry";
 import type { RollResult, RollTable, TableCategory } from "../../tables/types";
 import {
@@ -393,7 +393,7 @@ export class TablesPanel {
 		detailEl.createEl("h3", { text: table.name });
 		detailEl.createEl("p", {
 			cls: "strong-start-hint",
-			text: `d${table.rows.length} · ${table.rows.length} ${table.rows.length === 1 ? "entry" : "entries"}`,
+			text: tableSize(table.rows),
 		});
 
 		const rollBtn = detailEl.createEl("button", {
@@ -426,7 +426,7 @@ export class TablesPanel {
 		});
 		detailEl.createEl("p", {
 			cls: "strong-start-hint",
-			text: `d${core.rows.length} · ${core.rows.length} ${core.rows.length === 1 ? "entry" : "entries"}`,
+			text: tableSize(core.rows),
 		});
 		const list = detailEl.createEl("ul", { cls: "strong-start-tables-peek-list" });
 		for (const row of core.rows) {

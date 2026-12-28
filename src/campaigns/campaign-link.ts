@@ -1,5 +1,6 @@
 import { Notice, type App, type TFile } from "obsidian";
 import { asLazy, patchLazyFrontmatter, type LazyCodec } from "../lib/frontmatter";
+import { readLink } from "../lib/lazy-list";
 import { noteLink, resolveLink } from "../lib/note-link";
 import { linkTargets } from "../sessions/link-list";
 
@@ -90,17 +91,19 @@ interface CampaignMember {
 }
 
 /** The notes with a campaign link that Obsidian takes for a link to `file`
- * though it means another note, or the other way round. */
+ * though it means another note, or the other way round. One without quotes is
+ * no link at all to Obsidian. */
 function misreadLinks(app: App, file: TFile): CampaignMember[] {
 	const notes = app.vault.getMarkdownFiles().map((note) => ({ note, lazy: asLazy(app.metadataCache.getFileCache(note)?.frontmatter) }));
 	const campaigns = new Map(notes.filter(({ lazy }) => lazy?.type === "campaign").map(({ note }) => [note.path, note]));
 	const paths = [...campaigns.keys()];
 
 	return notes.flatMap(({ note, lazy }) => {
-		if (typeof lazy?.type !== "string" || typeof lazy.campaign !== "string") return [];
-		const campaign = campaigns.get(campaignNamed(app, paths, lazy.campaign, note.path) ?? "");
+		const link = readLink(lazy?.campaign);
+		if (typeof lazy?.type !== "string" || link === null) return [];
+		const campaign = campaigns.get(campaignNamed(app, paths, link, note.path) ?? "");
 		// Obsidian cuts a link at `#`, whatever the note is called.
-		const dest = app.metadataCache.getFirstLinkpathDest(linkTargets(lazy.campaign).at(-1) ?? "", note.path);
+		const dest = typeof lazy.campaign === "string" ? app.metadataCache.getFirstLinkpathDest(linkTargets(link).at(-1) ?? "", note.path) : null;
 		if (!campaign || dest === campaign || (campaign !== file && dest !== file)) return [];
 		return [{ note, type: lazy.type, campaign }];
 	});

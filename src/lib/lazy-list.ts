@@ -66,6 +66,12 @@ export function asText(item: unknown): string | null {
 	return parts.length === 0 || parts.includes(null) ? null : parts.join(", ");
 }
 
+/** A field that holds one link. `[[Mill]]` without quotes is a list in a list to YAML. */
+export function readLink(value: unknown): string | null {
+	const link = Array.isArray(value) ? asText(value) : value;
+	return typeof link === "string" && link.length > 0 ? link : null;
+}
+
 function joined(items: readonly unknown[]): string | null {
 	return items.length > 0 && items.every(isScalar) ? items.map(String).join(", ") : null;
 }

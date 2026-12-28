@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { applyLazyPatch, type LazyCodec } from "../src/lib/frontmatter";
+import { NPC_CODEC, readLocationFm, readNpcFm, readPcFm, readQuestFm } from "../src/roster/entity-schema";
 import { addZeroItem, readSessionZeroFm, removeZeroItem, SESSION_ZERO_CODEC, setZeroDone } from "../src/checklist/session-zero-schema";
-import { MONSTER_CODEC } from "../src/dnd5e/monster-schema";
+import { MONSTER_CODEC, readMonsterFm } from "../src/dnd5e/monster-schema";
 import { carryForward } from "../src/sessions/carryover";
 import { archiveSecret, editSecretText, revealSecret } from "../src/sessions/secrets-ops";
 import { readSessionFm, SESSION_CODEC, type SessionFm } from "../src/sessions/session-schema";
@@ -19,6 +20,25 @@ function edit<T>(codec: LazyCodec<T>, data: Record<string, unknown>, change: (mo
 const zero = (data: Record<string, unknown>) => readSessionZeroFm({ campaign: "[[Camp]]", ...data });
 const session = (data: Record<string, unknown>) => readSessionFm({ campaign: "[[Camp]]", session: 1, ...data })!;
 const addNpc = (fm: SessionFm): SessionFm => ({ ...fm, npcs: [...fm.npcs, "Dan"] });
+
+describe("links written by hand", () => {
+	// `campaign: [[Mill]]` without quotes: YAML makes a list in a list of it.
+	const campaign = [["Mill"]];
+
+	it("puts a note in its campaign without quotes too", () => {
+		const read = [readSessionFm, readSessionZeroFm, readPcFm, readNpcFm, readLocationFm, readQuestFm];
+		for (const reader of read) expect(reader({ campaign })?.campaign).toBe("[[Mill]]");
+		expect(readMonsterFm({ campaign, cr: 1 })?.campaign).toBe("[[Mill]]");
+		expect(readSessionFm({ campaign: [["C/Mill/Mill|Mill"]] })?.campaign).toBe("[[C/Mill/Mill|Mill]]");
+		for (const nothing of [[], [[]], [""], null, 3, {}]) expect(readSessionFm({ campaign: nothing })).toBeNull();
+	});
+
+	it("shows an NPC's location, and leaves both as they are written", () => {
+		const npc = { campaign, location: [["Harbor"]], role: "smith" };
+		expect(readNpcFm(npc)).toMatchObject({ campaign: "[[Mill]]", location: "[[Harbor]]" });
+		expect(edit(NPC_CODEC, npc, (fm) => ({ ...fm, status: "dead" }))).toEqual({ type: "npc", ...npc, status: "dead" });
+	});
+});
 
 describe("lists written by hand", () => {
 	it("reads a single value as a list of one", () => {

@@ -123,6 +123,20 @@ describe("a location named after its campaign", () => {
 	});
 });
 
+describe("a campaign link without quotes", () => {
+	it("still leads to the campaign when that is renamed: Obsidian doesn't know it as a link", async () => {
+		const { vault, model, members } = setup({
+			"C/Mill/Mill.md": campaign("c-1"),
+			"Elsewhere/Tilly.md": { lazy: { type: "pc", campaign: [["Mill"]] } },
+			"Elsewhere/Bob.md": child("pc"),
+		});
+		expect(members()).toEqual({ "C/Mill/Mill.md": ["Bob", "Tilly"] });
+		await renameCampaign(vault.app, model("C/Mill/Mill.md"), "Weir");
+		expect(Object.values(members())).toEqual([["Bob", "Tilly"]]);
+		expect(vault.lazy("Elsewhere/Tilly.md").campaign).toBe("[[Weir]]");
+	});
+});
+
 describe("a note whose link leads to no campaign", () => {
 	it("belongs to the one that keeps its notes there, if that is clear", () => {
 		const { members } = setup({

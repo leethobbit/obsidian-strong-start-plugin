@@ -7,6 +7,9 @@ export interface FormModalButtonsOptions {
 	cancelText?: string;
 }
 
+/** A note that is still in the cloud can keep a save waiting for good. */
+const STUCK_MS = 10_000;
+
 /**
  * Base class for single-purpose data-entry modals (create campaign, etc).
  * Subclasses implement `render()` to build fields into `this.contentEl`,
@@ -21,6 +24,8 @@ export interface FormModalButtonsOptions {
  */
 export abstract class FormModal extends Modal {
 	private submitting = false;
+	/** It has been saving for so long that the GM can leave. */
+	private isStuck = false;
 	private isLeaving = false;
 	private cta: { el: HTMLElement; text: string } | null = null;
 	private firstInput: HTMLInputElement | HTMLTextAreaElement | null = null;
@@ -43,6 +48,7 @@ export abstract class FormModal extends Modal {
 
 	onOpen(): void {
 		this.submitting = false;
+		this.isStuck = false;
 		this.isLeaving = false;
 		this.contentEl.empty();
 		this.contentEl.addClass("strong-start-form-modal");
@@ -71,6 +77,7 @@ export abstract class FormModal extends Modal {
 	}
 
 	private leave(): void {
+		if (this.isLeaving) return; // left while it was saving, and now that is done
 		this.isLeaving = true;
 		super.close();
 	}
@@ -91,11 +98,12 @@ export abstract class FormModal extends Modal {
 	 * the form stays open. */
 	protected async closeUnlessKept(): Promise<boolean> {
 		// A save on its way closes the form itself, or leaves it open if it fails.
-		if (this.guardsDraft && this.submitting) return false;
+		if (this.guardsDraft && this.submitting && !this.isStuck) return false;
 		if (this.guardsDraft && this.hasDraft()) {
 			if (this.asking) return false;
 			this.asking = true;
-			const discard = await confirmDiscard(this.app, this.discardWarning());
+			const stuckWarning = "This is still being saved, and may not get into your notes.";
+			const discard = await confirmDiscard(this.app, this.isStuck ? stuckWarning : this.discardWarning());
 			this.asking = false;
 			if (!discard) {
 				this.lastFocused?.focus();
@@ -151,10 +159,16 @@ export abstract class FormModal extends Modal {
 		const { cta } = this;
 		// Most saves are done before anyone could read it.
 		const slow = window.setTimeout(() => cta?.el.setText("Saving…"), 200);
+		const stuck = window.setTimeout(() => {
+			this.isStuck = true;
+			cta?.el.setText("Still saving…");
+		}, STUCK_MS);
 		try {
 			await onSubmit();
 		} finally {
 			window.clearTimeout(slow);
+			window.clearTimeout(stuck);
+			this.isStuck = false;
 			cta?.el.setText(cta.text);
 			this.submitting = false;
 			contentEl.inert = false;

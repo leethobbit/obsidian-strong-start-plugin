@@ -4,7 +4,7 @@
 // lenient reader for `lines`/`veils` (run mode's safety card); M9's session
 // zero panel is what actually writes this note.
 
-import { readTextList } from "../lib/lazy-list";
+import { readLink, readTextList } from "../lib/lazy-list";
 import { buildScaffold } from "../lib/sections";
 import type { SessionZeroModel } from "./types";
 import type { LazyCodec } from "../lib/frontmatter";
@@ -16,10 +16,11 @@ export type SessionZeroFm = Omit<SessionZeroModel, "path">;
 export function readSessionZeroFm(fm: unknown): SessionZeroFm | null {
 	if (typeof fm !== "object" || fm === null) return null;
 	const source = fm as Record<string, unknown>;
-	if (typeof source.campaign !== "string" || source.campaign.length === 0) return null;
+	const campaign = readLink(source.campaign);
+	if (campaign === null) return null;
 
 	return {
-		campaign: source.campaign,
+		campaign,
 		done: readTextList(source.done),
 		lines: readTextList(source.lines),
 		veils: readTextList(source.veils),

@@ -3,6 +3,7 @@
 // NPC, location). Mirrors the shape of campaign-schema.ts/session-schema.ts.
 
 import type { LazyCodec } from "../lib/frontmatter";
+import { readLink } from "../lib/lazy-list";
 
 export interface PcFm {
 	campaign: string;
@@ -34,10 +35,6 @@ export interface QuestFm {
 	status: "open" | "done";
 }
 
-function readCampaignLink(source: Record<string, unknown>): string | null {
-	return typeof source.campaign === "string" && source.campaign.length > 0 ? source.campaign : null;
-}
-
 function readOptionalString(value: unknown): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
@@ -56,7 +53,7 @@ function readOptionalLevel(value: unknown): number | undefined {
 export function readPcFm(fm: unknown): PcFm | null {
 	if (typeof fm !== "object" || fm === null) return null;
 	const source = fm as Record<string, unknown>;
-	const campaign = readCampaignLink(source);
+	const campaign = readLink(source.campaign);
 	if (!campaign) return null;
 	return {
 		campaign,
@@ -79,12 +76,12 @@ export function writePcFm(model: PcFm): Record<string, unknown> {
 export function readNpcFm(fm: unknown): NpcFm | null {
 	if (typeof fm !== "object" || fm === null) return null;
 	const source = fm as Record<string, unknown>;
-	const campaign = readCampaignLink(source);
+	const campaign = readLink(source.campaign);
 	if (!campaign) return null;
 	return {
 		campaign,
 		role: readOptionalString(source.role),
-		location: readOptionalString(source.location),
+		location: readLink(source.location) ?? undefined,
 		status: source.status === "dead" ? "dead" : "alive",
 	};
 }
@@ -102,7 +99,7 @@ export function writeNpcFm(model: NpcFm): Record<string, unknown> {
 export function readQuestFm(fm: unknown): QuestFm | null {
 	if (typeof fm !== "object" || fm === null) return null;
 	const source = fm as Record<string, unknown>;
-	const campaign = readCampaignLink(source);
+	const campaign = readLink(source.campaign);
 	if (!campaign) return null;
 	return { campaign, status: source.status === "done" ? "done" : "open" };
 }
@@ -118,7 +115,7 @@ export function writeQuestFm(model: QuestFm): Record<string, unknown> {
 export function readLocationFm(fm: unknown): LocationFm | null {
 	if (typeof fm !== "object" || fm === null) return null;
 	const source = fm as Record<string, unknown>;
-	const campaign = readCampaignLink(source);
+	const campaign = readLink(source.campaign);
 	if (!campaign) return null;
 	return { campaign };
 }

@@ -353,7 +353,8 @@ export default class LazyCampaignPlugin extends Plugin {
 		const file = this.app.vault.getFileByPath(target.path);
 		if (!(file instanceof TFile)) return;
 
-		const body = await this.app.vault.cachedRead(file);
+		const body = await this.readForCopy(file);
+		if (body === null) return;
 		const sheet = buildSessionSheet(campaign.name, target, body);
 		const copied = await tryFileOp(
 			() => navigator.clipboard.writeText(sheet),
@@ -374,7 +375,9 @@ export default class LazyCampaignPlugin extends Plugin {
 		for (const session of sessions) {
 			const file = this.app.vault.getFileByPath(session.path);
 			if (!(file instanceof TFile)) continue;
-			sources.push({ session, body: await this.app.vault.cachedRead(file) });
+			const body = await this.readForCopy(file);
+			if (body === null) return; // a recap with a session missing looks complete
+			sources.push({ session, body });
 		}
 
 		const recap = buildPlayerRecap(campaign.name, sources);
@@ -394,14 +397,17 @@ export default class LazyCampaignPlugin extends Plugin {
 	async copySessionZeroGuide(campaign: CampaignModel): Promise<void> {
 		const campaignFile = this.app.vault.getFileByPath(campaign.path);
 		if (!(campaignFile instanceof TFile)) return;
-		const campaignBody = await this.app.vault.cachedRead(campaignFile);
+		const campaignBody = await this.readForCopy(campaignFile);
+		if (campaignBody === null) return;
 
 		const zero = this.store?.sessionZeroOf(campaign.path) ?? null;
 		let sessionZero: { lines: readonly string[]; veils: readonly string[]; body: string } | undefined;
 		if (zero) {
 			const zeroFile = this.app.vault.getFileByPath(zero.path);
 			if (zeroFile instanceof TFile) {
-				sessionZero = { lines: zero.lines, veils: zero.veils, body: await this.app.vault.cachedRead(zeroFile) };
+				const body = await this.readForCopy(zeroFile);
+				if (body === null) return;
+				sessionZero = { lines: zero.lines, veils: zero.veils, body };
 			}
 		}
 
@@ -415,6 +421,10 @@ export default class LazyCampaignPlugin extends Plugin {
 			"Couldn't copy the guide to the clipboard."
 		);
 		if (copied !== null) new Notice("Session zero guide copied.");
+	}
+
+	private readForCopy(file: TFile): Promise<string | null> {
+		return tryFileOp(() => this.app.vault.cachedRead(file), `Couldn't read "${file.basename}", so nothing was copied.`);
 	}
 
 	/** Rebuild `this.tables` from `CORE_TABLES` + whatever `tableStore` has
@@ -476,6 +486,20 @@ export default class LazyCampaignPlugin extends Plugin {
 			this.ui.runClocks = clocks;
 			void this.persist();
 		});
+	}
+
+	/** Obsidian calls this when a sync has replaced `data.json`. Without it the
+	 * next save here would put the other device's changes back. Which session is
+	 * open, the text size and the like stay this device's own. Nothing is saved
+	 * in reply, or two devices would go on answering each other. */
+	async onExternalSettingsChange(): Promise<void> {
+		// Unreadable while the sync is still writing it: there will be another call.
+		const data = (await this.loadData().catch(() => null)) as Partial<PersistedData> | null;
+		if (!data) return;
+		this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+		this.hints.dismissed = [...new Set([...this.hints.dismissed, ...(data.hints?.dismissed ?? [])])];
+		this.ui.runClocks = this.runClocks.adopt(readRunClocks(data.ui?.runClocks));
+		this.notifyFeaturesChanged();
 	}
 
 	async persist(): Promise<void> {

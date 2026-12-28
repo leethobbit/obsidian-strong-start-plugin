@@ -9,7 +9,7 @@ type Lazy = Record<string, unknown>;
  * frontmatter is JSON, which is also valid YAML. */
 export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>) {
 	const files = new Map<string, { file: TFile; text: string }>();
-	const state = { failWrites: false, failFor: null as string | null, writes: 0 };
+	const state = { failWrites: false, failFor: null as string | null, unreadable: null as string | null, writes: 0 };
 
 	const put = (path: string, lazy: Lazy | undefined, body = ""): TFile => {
 		const file = new TFile(path);
@@ -22,6 +22,10 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 		const found = files.get(file.path);
 		if (!found) throw new Error(`gone: ${file.path}`);
 		return found;
+	};
+	const read = async (file: TFile): Promise<string> => {
+		if (state.unreadable === file.path) throw new Error("not on this device");
+		return entry(file).text;
 	};
 	const frontmatter = (text: string): Record<string, unknown> => JSON.parse(NOTE_RE.exec(text)?.[1] ?? "{}");
 	const write = async (file: TFile, change: (text: string) => string): Promise<string> => {
@@ -95,8 +99,8 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 				state.writes++;
 				return put(path, undefined, body);
 			},
-			cachedRead: async (file: TFile) => entry(file).text,
-			read: async (file: TFile) => entry(file).text,
+			cachedRead: read,
+			read,
 			on: (event: string, callback: (file: TFile, from: string) => void) => {
 				if (event === "rename") onRename.push(callback);
 			},

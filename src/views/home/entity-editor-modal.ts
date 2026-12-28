@@ -106,7 +106,8 @@ export async function openEntityEditor(app: App, options: EntityEditorOptions): 
 			new Notice("That note couldn't be found — it may have been moved or deleted.");
 			return;
 		}
-		const raw = await app.vault.cachedRead(file);
+		const raw = await tryFileOp(() => app.vault.cachedRead(file), "Couldn't read that note — check the console for details.");
+		if (raw === null) return;
 		const lazy = asLazy(app.metadataCache.getFileCache(file)?.frontmatter) ?? {};
 		// A chip can link any note: edit it as what it is.
 		if (typeof lazy.type === "string" && !isEntityKind(lazy.type)) {

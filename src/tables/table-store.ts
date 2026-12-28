@@ -1,4 +1,4 @@
-import { Component, TFile, type App } from "obsidian";
+import { Component, Notice, TFile, type App } from "obsidian";
 import { CORE_TABLES } from "../content";
 import { stripFrontmatter } from "../lib/body-split";
 import { lazyFromText, patchLazyFrontmatter } from "../lib/frontmatter";
@@ -10,6 +10,8 @@ import { placeholders } from "./roll";
 import { readTableFm, TABLE_CODEC } from "./table-schema";
 import type { CampaignStore } from "../campaigns/campaign-store";
 import type { RollTable } from "./types";
+
+const RETRY_MS = 5000;
 
 interface CacheEntry {
 	mtime: number;
@@ -38,6 +40,9 @@ export class TableStore extends Component {
 	/** In-flight `refreshNow()` — see `ensureFresh` for the coalescing rule. */
 	private inflight: Promise<boolean> | null = null;
 	private rerunRequested = false;
+	/** Notes that can't be read right now: the GM has been told. */
+	private readonly unreadable = new Set<string>();
+	private retryTimer: number | null = null;
 
 	constructor(
 		private readonly app: App,
@@ -57,6 +62,7 @@ export class TableStore extends Component {
 				if (file instanceof TFile) void this.keepId(file, oldPath);
 			})
 		);
+		this.register(() => this.cancelRetry());
 	}
 
 	/**
@@ -137,7 +143,8 @@ export class TableStore extends Component {
 			const cached = this.cache.get(note.path);
 			if (cached && cached.mtime === mtime) continue;
 
-			const raw = await this.app.vault.cachedRead(note.file);
+			const raw = await this.read(note.file);
+			if (raw === null) continue; // what it said before stands
 			const rows = parseUserTableBody(stripFrontmatter(raw));
 			// Not `note.fm`: the metadata cache can be a moment behind the text,
 			// and this entry is kept until the note changes again.
@@ -162,7 +169,32 @@ export class TableStore extends Component {
 			}
 		}
 
+		for (const path of this.unreadable) if (!seenPaths.has(path)) this.unreadable.delete(path);
+		this.cancelRetry();
+		if (this.unreadable.size > 0) this.retryTimer = window.setTimeout(() => void this.ensureFresh(), RETRY_MS);
+
 		if (changed) this.onRefresh?.();
 		return changed;
+	}
+
+	/** Null if it can't be read: still in the cloud, or locked. The other tables
+	 * don't wait for it. */
+	private async read(file: TFile): Promise<string | null> {
+		try {
+			const text = await this.app.vault.cachedRead(file);
+			this.unreadable.delete(file.path);
+			return text;
+		} catch (error) {
+			if (this.unreadable.has(file.path)) return null;
+			this.unreadable.add(file.path);
+			console.error(`Strong Start: couldn't read ${file.path}`, error);
+			new Notice(`Couldn't read the table "${file.basename}". Trying again every few seconds.`);
+			return null;
+		}
+	}
+
+	private cancelRetry(): void {
+		if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
+		this.retryTimer = null;
 	}
 }

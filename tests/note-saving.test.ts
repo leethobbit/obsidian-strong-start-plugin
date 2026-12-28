@@ -207,5 +207,8 @@ describe("SectionSaver", () => {
 		expect(await saver.isCurrent("s.md")).toBe(false);
 		saver.draw("s.md", vault.body("s.md"));
 		expect(await saver.isCurrent("s.md")).toBe(true);
+
+		vault.state.unreadable = "s.md"; // can't tell: the redraw says so and tries again
+		expect(await saver.isCurrent("s.md")).toBe(false);
 	});
 });

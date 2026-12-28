@@ -5,9 +5,10 @@ import { updateNoteSection } from "../../lib/note-sections";
 import { SectionSaver } from "../../lib/section-saver";
 import { PendingWrites } from "../../lib/pending-writes";
 import { sectionContent } from "../../lib/sections";
-import { DeferredRebuildQueue, preserveFocus } from "../../lib/focus-preserve";
+import { DeferredRebuildQueue, focusRegion, isEditingWithin, preserveFocus } from "../../lib/focus-preserve";
 import { beginSelfWrite, isSelfWrite } from "../../lib/self-write";
 import { tryFileOp } from "../../lib/notify";
+import { UnreadableNote } from "../../lib/unreadable-note";
 import { lazyFromText, patchLazyFrontmatter } from "../../lib/frontmatter";
 import { CAMPAIGN_CODEC } from "../../campaigns/campaign-schema";
 import { readCampaignBody } from "../../campaigns/campaign-files";
@@ -67,7 +68,8 @@ export class FoundationPanel {
 	private editingPitch = false;
 	private editingHouseRules = false;
 	private fronts: Front[] = [];
-	private confirmingDeleteIndex: number | null = null;
+	/** The card (`data-key`) that asks "Remove this front?". */
+	private confirmingDelete: string | null = null;
 
 	private pitchMdComponent: Component | null = null;
 	private houseRulesMdComponent: Component | null = null;
@@ -81,6 +83,7 @@ export class FoundationPanel {
 	private system = "";
 	/** The campaign note the cards on screen were drawn from. */
 	private drawnPath: string | null = null;
+	private readonly unreadable = new UnreadableNote();
 	private rebuildQueue: DeferredRebuildQueue | null = null;
 
 	constructor(private readonly view: LazyCampaignView) {
@@ -95,7 +98,7 @@ export class FoundationPanel {
 		if (container !== this.containerEl) {
 			this.containerEl = container;
 			this.drawnPath = null;
-			this.rebuildQueue = new DeferredRebuildQueue(container, () => void this.doFullRebuildNow(), this.view.pointer);
+			this.rebuildQueue = new DeferredRebuildQueue(container, () => void this.refresh(true), this.view.pointer);
 			this.rebuildQueue.bind(
 				(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
 				(ms, run) => this.view.every(ms, run)
@@ -105,9 +108,8 @@ export class FoundationPanel {
 		this.campaign = campaign;
 
 		if (!campaign) {
-			this.disposeTransient();
-			this.drawnPath = null;
-			container.empty();
+			this.clearCards(container);
+			this.unreadable.clear();
 			renderEmptyStateAction(container, this.view, {
 				title: "No campaign yet",
 				body: "The lazy way: a pitch, six truths, a front or two — fifteen minutes and you're ready for session zero.",
@@ -118,7 +120,8 @@ export class FoundationPanel {
 		}
 
 		if (changedPaths === undefined || campaignChanged) {
-			void this.doFullRebuildNow();
+			this.confirmingDelete = null;
+			void this.refresh();
 			return;
 		}
 
@@ -143,26 +146,43 @@ export class FoundationPanel {
 		this.rebuildQueue?.request();
 	}
 
-	private async doFullRebuildNow(): Promise<void> {
-		this.confirmingDeleteIndex = null;
-		await this.refresh();
-	}
-
 	/** Redraw the sub-tab from the note, preserving whichever editor has
 	 * focus. The one way anything here gets redrawn: whatever has been typed is
 	 * saved before the note is read back, so an editor can't be reseeded with
-	 * older text (which its next keystroke would then save). */
-	private async refresh(): Promise<void> {
+	 * older text (which its next keystroke would then save).
+	 * `whenIdle`: for an edit from elsewhere, which can put another front where
+	 * the GM is typing. */
+	private async refresh(whenIdle = false): Promise<void> {
 		const campaign = this.campaign;
 		const container = this.containerEl;
 		if (!campaign || !container) return;
 
-		this.retryFailed(campaign);
+		// Only another try to read it: leave the saves that failed alone, or each
+		// try would fail with a notice of its own.
+		const isRetry = this.unreadable.is(campaign.path);
+		if (!isRetry) {
+			this.unreadable.clear();
+			this.retryFailed(campaign);
+			if (this.drawnPath !== campaign.path) this.clearCards(container);
+		}
 		let body: string;
-		do {
-			body = await this.pending.readSettled(() => readCampaignBody(this.view.app, campaign.path));
-		} while ((await this.view.pointer.settle()) || this.pending.busy);
+		try {
+			do {
+				body = await this.pending.readSettled(() => readCampaignBody(this.view.app, campaign.path));
+			} while ((await this.view.pointer.settle()) || this.pending.busy);
+		} catch (error) {
+			this.handleUnreadable(container, campaign, error);
+			return;
+		}
 		if (this.campaign?.path !== campaign.path) return; // switched again while awaiting
+		if (isRetry) {
+			this.unreadable.clear();
+			return this.refresh(whenIdle);
+		}
+		if (whenIdle && this.drawnPath === campaign.path && isEditingWithin(container)) {
+			this.rebuildQueue?.requestLater();
+			return;
+		}
 		// Text that couldn't be saved exists only in its field: keep the cards.
 		if (this.failedFieldSaves.size > 0 && this.drawnPath === campaign.path) return;
 
@@ -172,6 +192,26 @@ export class FoundationPanel {
 		this.system = systemIn(body);
 		this.fronts = parseFronts(sectionContent(body, FRONTS_HEADING));
 		preserveFocus(container, () => this.fullRebuild(container, campaign));
+	}
+
+	/** Another campaign was picked. The fields of the one before go at once, not
+	 * when the note has been read: what is typed in them is saved in that one. */
+	private clearCards(container: HTMLElement): void {
+		const focusWasInside = container.contains(container.doc.activeElement);
+		this.disposeTransient();
+		container.empty();
+		this.drawnPath = null;
+		if (focusWasInside) focusRegion(container);
+	}
+
+	private handleUnreadable(container: HTMLElement, campaign: CampaignModel, error: unknown): void {
+		if (this.campaign?.path !== campaign.path) return;
+		this.rebuildQueue?.requestLater();
+		if (this.unreadable.is(campaign.path)) return;
+		this.unreadable.report(campaign.path, "the campaign's note", error);
+		if (this.drawnPath === campaign.path) return;
+		container.empty();
+		renderEmptyState(container, "The campaign's note can't be read right now.");
 	}
 
 	private fullRebuild(container: HTMLElement, campaign: CampaignModel): void {
@@ -359,7 +399,9 @@ export class FoundationPanel {
 			storedAs: storedFrontName,
 			edit: (section, _from, to) => renameFront(section, ref, to),
 			onSaved: (name) => {
+				const isConfirming = this.confirmingDelete === cardKey();
 				ref.name = name;
+				if (isConfirming) this.confirmingDelete = cardKey();
 				frontCard.setAttribute("data-key", cardKey());
 			},
 		});
@@ -390,7 +432,7 @@ export class FoundationPanel {
 			edit: (section, from, to) => setFrontLine(section, ref, "doom", from, to),
 		});
 
-		this.renderDeleteControl(frontCard, campaign, ref);
+		this.renderDeleteControl(frontCard, campaign, ref, cardKey);
 	}
 
 	/** Every existing portent, plus one trailing empty slot to add another —
@@ -458,19 +500,19 @@ export class FoundationPanel {
 		updateKeys();
 	}
 
-	private renderDeleteControl(frontCard: HTMLElement, campaign: CampaignModel, ref: FrontRef): void {
+	private renderDeleteControl(frontCard: HTMLElement, campaign: CampaignModel, ref: FrontRef, cardKey: () => string): void {
 		const actions = frontCard.createDiv({ cls: "strong-start-front-actions" });
 
-		if (this.confirmingDeleteIndex === ref.index) {
+		if (this.confirmingDelete === cardKey()) {
 			actions.createSpan({ cls: "strong-start-hint", text: "Remove this front?" });
 			const confirmBtn = actions.createEl("button", { cls: "mod-warning", text: "Confirm remove" });
 			this.view.registerDomEvent(confirmBtn, "click", () => {
-				this.confirmingDeleteIndex = null;
+				this.confirmingDelete = null;
 				this.changeFronts(campaign, (section) => removeFront(section, ref));
 			});
 			const cancelBtn = actions.createEl("button", { text: "Cancel" });
 			this.view.registerDomEvent(cancelBtn, "click", () => {
-				this.confirmingDeleteIndex = null;
+				this.confirmingDelete = null;
 				void this.refresh();
 			});
 			return;
@@ -478,7 +520,7 @@ export class FoundationPanel {
 
 		const removeBtn = actions.createEl("button", { text: "Remove front" });
 		this.view.registerDomEvent(removeBtn, "click", () => {
-			this.confirmingDeleteIndex = ref.index;
+			this.confirmingDelete = cardKey();
 			void this.refresh();
 		});
 	}
@@ -537,6 +579,7 @@ export class FoundationPanel {
 			this.sections.redrawn(campaign.path, FRONTS_HEADING, saved);
 			if (!found) {
 				new Notice("That front was changed outside this tab, so your last edit to it wasn't saved.");
+				this.rebuildQueue?.requestLater(); // to show what the note says
 				return true;
 			}
 			onSaved?.();

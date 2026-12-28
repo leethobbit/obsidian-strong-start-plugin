@@ -71,11 +71,13 @@ export class SectionSaver {
 	/** False if the note says something the panel doesn't show. A panel skips
 	 * the redraw for its own saves, which it can only tell by their timing, so
 	 * an edit from elsewhere right after one would go unnoticed. `alsoShown`
-	 * checks what else the panel shows of the note. */
+	 * checks what else the panel shows of the note. False as well if the note
+	 * can't be read: the redraw tells the GM, and tries again. */
 	async isCurrent(path: string, alsoShown: (body: string) => boolean = () => true): Promise<boolean> {
 		const file = findNote(this.app, path);
 		if (!file) return true;
-		const body = await this.pending.readBetweenSaves(() => this.app.vault.cachedRead(file));
+		const body = await this.pending.readBetweenSaves(() => this.app.vault.cachedRead(file)).catch(() => null);
+		if (body === null) return false;
 		const note = this.noteAt(path);
 		if (!note) return true;
 		const headings = new Set([body, note.body].flatMap((text) => parseSections(text).map((section) => section.heading)));

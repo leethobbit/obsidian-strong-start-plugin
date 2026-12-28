@@ -14,8 +14,9 @@ import { revealSecret, unrevealSecret } from "../../sessions/secrets-ops";
 import { sameSession } from "../../sessions/session-schema";
 import { patchSecretFrom, patchSecretIn, patchSession } from "../../sessions/session-files";
 import { isSelfWrite } from "../../lib/self-write";
-import { DeferredRebuildQueue, preserveFocus } from "../../lib/focus-preserve";
+import { DeferredRebuildQueue, focusRegion, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
+import { UnreadableNote } from "../../lib/unreadable-note";
 import { renderHint } from "../../help/hint";
 import { rollDice } from "../../tables/dice";
 import { formatClockTime, formatElapsed } from "../../lib/format-elapsed";
@@ -82,6 +83,7 @@ export class RunPanel {
 
 	private bodyText = "";
 	private bodyPath: string | null = null;
+	private readonly unreadable = new UnreadableNote();
 	private sceneRows: TaskRow[] = [];
 	private scenesMalformed = false;
 	/** Scene ticks on their way: until they land, `sceneRows` is ahead of the note. */
@@ -212,10 +214,9 @@ export class RunPanel {
 		if (changedPaths === undefined) this.hidePeeked(); // Run was just opened
 
 		if (!campaign) {
-			this.disposeDom();
 			this.campaign = null;
 			this.session = null;
-			this.containerEl.empty();
+			this.clearBoard();
 			renderEmptyStateAction(this.containerEl, this.view, {
 				title: "No campaign yet",
 				body: "The lazy way: a pitch, six truths, a front or two — fifteen minutes and you're ready for session zero.",
@@ -232,9 +233,8 @@ export class RunPanel {
 		const sessions = store ? store.sessionsOf(campaign.path) : [];
 
 		if (sessions.length === 0) {
-			this.disposeDom();
 			this.session = null;
-			this.containerEl.empty();
+			this.clearBoard();
 			renderEmptyStateAction(this.containerEl, this.view, {
 				title: "Nothing to run yet.",
 				body: "A session starts with prep: eight steps, about thirty minutes.",
@@ -309,18 +309,68 @@ export class RunPanel {
 			this.expandedScenes.clear();
 		}
 
+		// Only another try to read it: leave the saves that failed alone, or each
+		// try would fail with a notice of its own.
+		const isRetry = this.unreadable.is(session.path);
+		if (!isRetry) {
+			// The clock, the scenes and "End session" are the new session's at
+			// once, so the one before can't stay on screen until this is read.
+			if (!this.isBodyOf(session.path)) this.clearBoard();
+			this.unreadable.clear();
+			this.sections.retry();
+		}
 		// Land pending pinned writes BEFORE the body re-read — otherwise the
 		// rebuilt Notes textarea re-seeds from a disk body older than what
 		// was just typed.
-		this.sections.retry();
 		let body: string;
-		do {
-			body = await this.pending.readSettled(() => this.readBody(session.path));
-		} while ((await this.view.pointer.settle()) || this.pending.busy);
+		try {
+			do {
+				body = await this.pending.readSettled(() => this.readBody(session.path));
+			} while ((await this.view.pointer.settle()) || this.pending.busy);
+		} catch (error) {
+			this.handleUnreadable(session, error);
+			return;
+		}
 		if (this.session?.path !== session.path) return; // switched again mid-await
+		if (isRetry) {
+			this.unreadable.clear();
+			return this.doFullRebuildNow(false);
+		}
 		this.bodyText = this.sections.draw(session.path, body);
 		this.bodyPath = session.path;
 		preserveFocus(this.containerEl, () => this.fullRebuild());
+	}
+
+	/** True if `bodyText` belongs to the note at `path`. */
+	private isBodyOf(path: string): boolean {
+		return this.bodyPath !== null && isSameNote(this.view.app, this.bodyPath, path);
+	}
+
+	private clearBoard(): void {
+		const focusWasInside = this.containerEl.contains(this.containerEl.doc.activeElement);
+		this.disposeDom();
+		this.containerEl.empty();
+		this.shellEl = null;
+		this.timerEl = null;
+		this.clockBtnEl = null;
+		this.scenesListEl = null;
+		this.secretsListEl = null;
+		this.dnd5eDrawerEl = null;
+		this.dnd5eButtonEl = null;
+		this.bodyText = "";
+		this.bodyPath = null;
+		this.unreadable.clear();
+		if (focusWasInside) focusRegion(this.containerEl);
+	}
+
+	private handleUnreadable(session: SessionModel, error: unknown): void {
+		if (this.session?.path !== session.path) return;
+		this.rebuildQueue.requestLater();
+		if (this.unreadable.is(session.path)) return;
+		this.unreadable.report(session.path, `the note of session ${session.session}`, error);
+		if (this.isBodyOf(session.path)) return;
+		this.containerEl.empty();
+		renderEmptyState(this.containerEl, "This session's note can't be read right now.");
 	}
 
 	/** Render-time listener registration — routes to the current full
@@ -1199,7 +1249,7 @@ export class RunPanel {
 	 * that worked also means notes that couldn't be saved before can go in now. */
 	private adoptBody(path: string, heading: string, body: string | null): void {
 		if (body === null) return;
-		if (this.bodyPath !== null && isSameNote(this.view.app, this.bodyPath, path)) this.bodyText = body;
+		if (this.isBodyOf(path)) this.bodyText = body;
 		this.sections.redrawn(path, heading, body);
 		this.sections.retry(path);
 	}
@@ -1221,7 +1271,6 @@ export class RunPanel {
 			autoCarryScenes(plugin.settings) && latestSession(all)?.path === session.path
 				? tallies.scenesTotal - tallies.scenesDone
 				: 0;
-		const isRead = this.bodyPath !== null && isSameNote(app, this.bodyPath, session.path);
 		const added = new Map<string, AddedText>();
 		new EndSessionModal(app, {
 			tallies,
@@ -1229,7 +1278,7 @@ export class RunPanel {
 			sceneCarryCount,
 			review: [
 				questGroup(app, plugin.store?.questsOf(campaign.path) ?? []),
-				rewardGroup(app, session, isRead ? this.bodyText : ""),
+				rewardGroup(app, session, this.isBodyOf(session.path) ? this.bodyText : ""),
 				npcGroup(app, session, plugin.store?.npcNotesOf(campaign.path) ?? []),
 			],
 			portents: portentGroup(app, campaign),

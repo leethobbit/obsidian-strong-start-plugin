@@ -203,6 +203,33 @@ describe("run clock", () => {
 	});
 });
 
+describe("data.json changed by a sync", () => {
+	const clock = (path: string, seen: number, more: Partial<RunClock> = {}): RunClock => ({ path, ms: seen, seen, ...more });
+	const merge = (ours: RunClock[], theirs: RunClock[]): readonly RunClock[] => new RunClocks(ours, () => undefined).adopt(theirs);
+
+	it("takes over the other device's clocks", () => {
+		expect(merge([clock(A, 10)], [clock(A, 20), clock(B, 15)])).toEqual([clock(A, 20), clock(B, 15)]);
+	});
+
+	it("keeps one that was used here since", () => {
+		const running = clock(A, 30, { since: 25 });
+		expect(merge([running], [clock(A, 20), clock(B, 15)])).toEqual([running, clock(B, 15)]);
+		expect(merge([running], [clock(B, 15)])).toEqual([running, clock(B, 15)]);
+	});
+
+	it("doesn't bring back one that was reset there", () => {
+		expect(merge([clock(A, 10)], [clock(B, 15)])).toEqual([clock(B, 15)]);
+	});
+
+	it("counts on from what it took over", () => {
+		const { clocks, pass } = table();
+		clocks.toggle(A);
+		pass(10 * MIN);
+		clocks.adopt(readRunClocks([]));
+		expect(clocks.time(A)).toBe(10 * MIN);
+	});
+});
+
 describe("readRunClocks", () => {
 	it("skips what isn't a clock", () => {
 		const good = { path: A, ms: 5, seen: 7 };

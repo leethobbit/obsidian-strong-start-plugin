@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CampaignStore } from "../src/campaigns/campaign-store";
 import { buildRegistry } from "../src/tables/registry";
 import { rollTable } from "../src/tables/roll";
 import { TableStore } from "../src/tables/table-store";
 import { fakeVault } from "./support/fake-vault";
+import { notices } from "./support/obsidian";
 
 const note = (body: string, more = {}) => ({ lazy: { type: "table", ...more }, body });
 
@@ -38,6 +39,35 @@ describe("user tables", () => {
 			"T/噂.md": note("- {{Слухи}}!"),
 		});
 		expect(roll("噂")).toBe("В дождь!");
+	});
+});
+
+describe("a table note that can't be read", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it("doesn't hide the others, keeps what it said before, and is tried again", async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal("window", globalThis);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		notices.length = 0;
+		const { vault, store, roll } = await setup({ "T/A.md": note("- one"), "T/B.md": note("- two") });
+		vault.state.unreadable = "T/A.md";
+		for (const path of ["T/A.md", "T/B.md"]) {
+			await vault.app.vault.process(vault.app.vault.getFileByPath(path)!, (text) => `${text}!`);
+		}
+		await store.ensureFresh();
+		expect([roll("a"), roll("b")]).toEqual(["one", "two!"]);
+		await vi.advanceTimersByTimeAsync(20_000);
+		expect(notices).toEqual(['Couldn\'t read the table "A". Trying again every few seconds.']);
+
+		vault.state.unreadable = null;
+		await vi.advanceTimersByTimeAsync(20_000);
+		expect(roll("a")).toBe("one!");
+		expect(vi.getTimerCount()).toBe(0);
 	});
 });
 

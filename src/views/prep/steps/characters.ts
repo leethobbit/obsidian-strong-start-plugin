@@ -75,16 +75,15 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
 	return renderSinceLastTime(container, ctx);
 }
 
-/** Writes straight to `pc`'s own note frontmatter (never the session's) — the
- * roster is a scan, so a successful write is picked up by the next store
- * notification, but the step also rerenders itself optimistically the same
- * way "Create character note" does. */
+/** Writes straight to `pc`'s own note frontmatter (never the session's). The
+ * stepper shows the new level already. A redraw here would take it back for a
+ * moment: the store hasn't read the note again yet, and tells when it has. */
 async function setPcLevel(ctx: StepContext, pc: PcModel, level: number): Promise<void> {
-	await tryFileOp(
+	const saved = await tryFileOp(
 		() => patchLazyFrontmatter(ctx.app, pc.path, PC_CODEC, (fm) => ({ ...fm, level })),
 		"Couldn't save that character's level — check the console for details."
 	);
-	ctx.requestRerender();
+	if (saved === null) ctx.requestRerender();
 }
 
 class CreatePcModal extends FormModal {

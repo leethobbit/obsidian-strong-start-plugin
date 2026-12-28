@@ -6,9 +6,10 @@ import { PendingWrites } from "../../lib/pending-writes";
 import { SectionSaver } from "../../lib/section-saver";
 import { sectionContent, withSection } from "../../lib/sections";
 import { readCampaignBody } from "../../campaigns/campaign-files";
-import { DeferredRebuildQueue, handBack, preserveFocus } from "../../lib/focus-preserve";
+import { DeferredRebuildQueue, Drafts, focusRegion, handBack, preserveFocus } from "../../lib/focus-preserve";
 import { isSelfWrite } from "../../lib/self-write";
 import { tryFileOp } from "../../lib/notify";
+import { UnreadableNote } from "../../lib/unreadable-note";
 import { FormModal } from "../../lib/form-modal";
 import { textField } from "../../lib/form-fields";
 import {
@@ -77,6 +78,10 @@ export class SessionZeroPanel {
 	private mdComponents: Component[] = [];
 	private readonly pending = new PendingWrites();
 	private readonly sections: SectionSaver;
+	private readonly drafts = new Drafts();
+	/** The campaign on screen. Not `campaign` until its notes have been read. */
+	private drawnPath: string | null = null;
+	private readonly unreadable = new UnreadableNote();
 	/** Checklist and chip saves on their way: until they land, `fm` is ahead of
 	 * the note. */
 	private zeroSaves = 0;
@@ -96,6 +101,7 @@ export class SessionZeroPanel {
 
 		if (container !== this.containerEl) {
 			this.containerEl = container;
+			this.drawnPath = null;
 			this.rebuildQueue = new DeferredRebuildQueue(container, () => void this.doFullRebuildNow(), this.view.pointer);
 			this.rebuildQueue.bind(
 				(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
@@ -113,17 +119,15 @@ export class SessionZeroPanel {
 		// entirely when the feature is off; this only matters if something
 		// (a persisted `ui.lastMode`, a stray command) still routes here.
 		if (!featureEnabled(plugin.settings, "session-zero")) {
-			this.disposeTransient();
-			container.empty();
+			this.clear(container);
+			this.unreadable.clear();
 			renderEmptyState(container, "Session zero is turned off in settings.");
 			return;
 		}
 
 		if (!campaign) {
-			this.disposeTransient();
-			this.zeroPath = null;
-			this.fm = null;
-			container.empty();
+			this.clear(container);
+			this.unreadable.clear();
 			renderEmptyStateAction(container, this.view, {
 				title: "No campaign yet",
 				body: "The lazy way: a pitch, six truths, a front or two — fifteen minutes and you're ready for session zero.",
@@ -168,28 +172,68 @@ export class SessionZeroPanel {
 	 * an editor reseeded with older text would save that over it. */
 	private async refreshBodies(campaign: CampaignModel): Promise<void> {
 		const store = this.view.plugin.store;
-		if (!store) return;
+		const container = this.containerEl;
+		if (!store || !container) return;
 		const zeroPath = sessionZeroPath(this.view.app, campaign, store);
-		this.sections.retry();
+		// Only another try to read them: leave the saves that failed alone, or
+		// each try would fail with a notice of its own.
+		const isRetry = this.unreadable.is(campaign.path);
+		if (!isRetry) {
+			this.unreadable.clear();
+			if (this.drawnPath !== campaign.path) this.clear(container);
+			this.sections.retry();
+		}
 		let zeroBody = "";
-		do {
-			await this.pending.readSettled(async () => {
-				const pitchBody = await readCampaignBody(this.view.app, campaign.path);
-				zeroBody = await readSessionZeroBody(this.view.app, zeroPath);
-				if (this.campaign?.path === campaign.path) this.pitchBody = pitchBody;
-			});
-		} while ((await this.view.pointer.settle()) || this.pending.busy);
+		try {
+			do {
+				await this.pending.readSettled(async () => {
+					const pitchBody = await readCampaignBody(this.view.app, campaign.path);
+					zeroBody = await readSessionZeroBody(this.view.app, zeroPath);
+					if (this.campaign?.path === campaign.path) this.pitchBody = pitchBody;
+				});
+			} while ((await this.view.pointer.settle()) || this.pending.busy);
+		} catch (error) {
+			this.handleUnreadable(container, campaign, error);
+			return;
+		}
 		if (this.campaign?.path !== campaign.path) return; // switched again mid-await
+		if (isRetry) {
+			this.unreadable.clear();
+			return this.refreshBodies(campaign);
+		}
+		this.drawnPath = campaign.path;
 		this.zeroBody = this.sections.draw(zeroPath, zeroBody);
 		this.zeroBodyPath = zeroPath;
 		this.fm = sessionZeroFrom(zeroBody, campaign);
 		this.rebuild();
 	}
 
+	/** Another campaign was picked, or there is none. The fields of the one before
+	 * go at once, not when the notes have been read. */
+	private clear(container: HTMLElement): void {
+		const focusWasInside = container.contains(container.doc.activeElement);
+		this.drafts.keep(container);
+		this.disposeTransient();
+		container.empty();
+		this.drawnPath = null;
+		if (focusWasInside) focusRegion(container);
+	}
+
+	private handleUnreadable(container: HTMLElement, campaign: CampaignModel, error: unknown): void {
+		if (this.campaign?.path !== campaign.path) return;
+		this.rebuildQueue?.requestLater();
+		if (this.unreadable.is(campaign.path)) return;
+		this.unreadable.report(campaign.path, "the campaign's notes", error);
+		if (this.drawnPath === campaign.path) return;
+		container.empty();
+		renderEmptyState(container, "The campaign's notes can't be read right now.");
+	}
+
 	private rebuild(): void {
 		const container = this.containerEl;
 		const campaign = this.campaign;
-		if (!container || !campaign) return;
+		// Without its notes there is nothing to show yet; a redraw is on its way.
+		if (!container || !campaign || this.drawnPath !== campaign.path) return;
 		preserveFocus(container, () => this.fullRebuild(container, campaign));
 	}
 
@@ -208,6 +252,7 @@ export class SessionZeroPanel {
 		this.renderSafetySection(shell, campaign, fm);
 		this.renderCharactersSection(shell, campaign, fm);
 		this.renderLogisticsSection(shell, campaign, fm);
+		this.drafts.putBack(container);
 	}
 
 	private disposeTransient(): void {

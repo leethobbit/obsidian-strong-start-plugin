@@ -6,7 +6,7 @@ import { createLazyNote } from "../../lib/frontmatter";
 import { replaceBody, stripFrontmatter } from "../../lib/body-split";
 import { toSafeFilename } from "../../lib/slug";
 import { buildRegistry } from "../../tables/registry";
-import { rollTable } from "../../tables/roll";
+import { rollTable, tableSize } from "../../tables/roll";
 import {
 	notesLost,
 	parseUserTableBody,
@@ -115,8 +115,7 @@ export class TableEditorModal extends FormModal {
 			this.footerEl.setText("No entries yet");
 			return;
 		}
-		const totalWeight = rows.reduce((sum, row) => sum + (row.weight ?? 1), 0);
-		this.footerEl.setText(`d${totalWeight} · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`);
+		this.footerEl.setText(tableSize(rows));
 	}
 
 	private previewRoll(): void {

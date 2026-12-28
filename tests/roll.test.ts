@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRng } from "../src/lib/rng";
 import { buildRegistry } from "../src/tables/registry";
-import { rollTable } from "../src/tables/roll";
+import { rollTable, tableSize } from "../src/tables/roll";
 import type { RollTable } from "../src/tables/types";
 
 function table(id: string, rows: RollTable["rows"]): RollTable {
@@ -113,5 +113,12 @@ describe("rollTable", () => {
 		// check, not an exact-value one.
 		expect(common / N).toBeGreaterThan(0.65);
 		expect(common / N).toBeLessThan(0.85);
+	});
+});
+
+describe("tableSize", () => {
+	it("is the die the weights add up to, and how many lines there are", () => {
+		expect(tableSize([{ text: "a", weight: 3 }, { text: "b" }])).toBe("d4 · 2 entries");
+		expect(tableSize([{ text: "a" }])).toBe("d1 · 1 entry");
 	});
 });

@@ -7,7 +7,7 @@
 
 import type { AbilityId, MonsterRoleId } from "../content/monster-builder";
 import { ABILITY_IDS, MONSTER_ROLES, MONSTER_STATS_BY_CR } from "../content/monster-builder";
-import { readTextList } from "../lib/lazy-list";
+import { readLink, readTextList } from "../lib/lazy-list";
 import type { LazyCodec } from "../lib/frontmatter";
 
 /** The lean build parameters — everything the stat-block derivation needs.
@@ -94,7 +94,7 @@ function baselineLine(cr: number) {
 export function readMonsterFm(fm: unknown): MonsterFm | null {
 	if (typeof fm !== "object" || fm === null) return null;
 	const source = fm as Record<string, unknown>;
-	const campaign = typeof source.campaign === "string" && source.campaign.length > 0 ? source.campaign : null;
+	const campaign = readLink(source.campaign);
 	if (!campaign) return null;
 	const cr = readCr(source.cr);
 	if (cr === null) return null;

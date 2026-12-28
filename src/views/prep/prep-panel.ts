@@ -16,8 +16,9 @@ import { SectionSaver } from "../../lib/section-saver";
 import { PendingWrites } from "../../lib/pending-writes";
 import { ActiveTime } from "../../lib/active-time";
 import { isSelfWrite } from "../../lib/self-write";
-import { DeferredRebuildQueue, focusKey, focusRegion, preserveFocus } from "../../lib/focus-preserve";
+import { DeferredRebuildQueue, Drafts, focusKey, focusRegion, isEditingWithin, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
+import { UnreadableNote } from "../../lib/unreadable-note";
 import { isMobile, isPhone } from "../../lib/platform";
 import { renderHint } from "../../help/hint";
 import { renderCharactersStep } from "./steps/characters";
@@ -61,8 +62,7 @@ export class PrepPanel {
 	private rebuilds = 0;
 	private drawnRebuild = 0;
 	private otherNotes: (OtherNotes & { rebuild: number; paths: string; isIncomplete: boolean }) | null = null;
-	/** The session whose note can't be read, once the GM has been told. */
-	private unreadable: string | null = null;
+	private readonly unreadable = new UnreadableNote();
 	/** Says so, above the steps. */
 	private statusEl: HTMLElement | null = null;
 
@@ -82,6 +82,7 @@ export class PrepPanel {
 	private suggesters: Array<{ close(): void }> = [];
 	private readonly pending = new PendingWrites();
 	private readonly sections: SectionSaver;
+	private readonly drafts = new Drafts();
 	/** Edits their note doesn't have yet, the oldest first: on their way, or the
 	 * save failed. Those stay on screen, and go in with the next edit or at the
 	 * next redraw. */
@@ -366,9 +367,9 @@ export class PrepPanel {
 		const rebuild = ++this.rebuilds;
 		// Only another try to read it: leave the message there, and the saves that
 		// failed alone, or each try would fail with a notice of its own.
-		const isRetry = this.unreadable === session.path;
+		const isRetry = this.unreadable.is(session.path);
 		if (!isRetry) {
-			this.unreadable = null;
+			this.unreadable.clear();
 			if (!this.isBodyOf(session.path)) this.clearBoard();
 			this.retryFailed();
 		}
@@ -388,8 +389,13 @@ export class PrepPanel {
 		if (this.session?.path !== session.path) return; // switched again while awaiting
 		if (rebuild < this.drawnRebuild) return;
 		if (isRetry) {
-			this.unreadable = null;
+			this.unreadable.clear();
 			return this.doFullRebuildNow();
+		}
+		// The GM began to type while the note was being read.
+		if (this.isBodyOf(session.path) && isEditingWithin(this.containerEl)) {
+			this.rebuildQueue.requestLater();
+			return;
 		}
 		this.drawnRebuild = rebuild;
 		this.bodyText = this.sections.draw(session.path, body);
@@ -434,21 +440,18 @@ export class PrepPanel {
 		this.workspaceEl = null;
 		this.bodyText = "";
 		this.bodyPath = null;
-		this.unreadable = null;
+		this.unreadable.clear();
 	}
 
-	/** Tried again until it works: a sync or a virus scanner can hold a note for
-	 * a moment. */
 	private handleUnreadable(session: SessionModel, error: unknown): void {
 		if (this.session?.path !== session.path) return;
 		this.rebuildQueue.requestLater();
-		if (this.unreadable === session.path) return;
-		this.unreadable = session.path;
-		if (!this.isBodyOf(session.path)) {
-			renderEmptyState(this.statusEl ?? this.containerEl, "This session's note can't be read right now.");
-		}
-		console.error(`Strong Start: couldn't read ${session.path}`, error);
-		new Notice(`Couldn't read the note of session ${session.session}. Trying again every few seconds.`);
+		if (this.unreadable.is(session.path)) return;
+		this.unreadable.report(session.path, `the note of session ${session.session}`, error);
+		if (this.isBodyOf(session.path)) return;
+		// Without a board there would be no way to another session.
+		if (!this.workspaceEl) void this.fullRebuild();
+		if (this.statusEl) renderEmptyState(this.statusEl, "This session's note can't be read right now.");
 	}
 
 	/** What "Since last time" shows. Read beside the board, never ahead of it:
@@ -559,6 +562,7 @@ export class PrepPanel {
 	}
 
 	private disposeTransient(): void {
+		this.drafts.keep(this.containerEl);
 		for (const suggest of this.suggesters) suggest.close();
 		this.suggesters = [];
 		this.pending.release();
@@ -800,6 +804,7 @@ export class PrepPanel {
 		// The editors about to go may hold keystrokes; saving them updates
 		// `bodyText` at once, so the new ones start from what was typed.
 		this.pending.flush();
+		this.drafts.keep(workspaceEl);
 		const session = this.session;
 		// Another session was just picked and its note is still being read: the
 		// redraw that follows shows this step.
@@ -845,6 +850,7 @@ export class PrepPanel {
 				renderRewardsStep(workspaceEl, ctx);
 				break;
 		}
+		this.drafts.putBack(workspaceEl);
 	}
 
 	/** Phone drill-down back header (docs/plan.md M12) — CSS hides it on a

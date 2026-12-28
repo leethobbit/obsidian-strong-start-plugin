@@ -91,6 +91,17 @@ export class RunClocks {
 		if (clock) this.replace(from, { ...clock, path: to });
 	}
 
+	/** `data.json` was changed by a sync: its clocks, and those used here since.
+	 * Returns what holds from now on, unsaved: two devices saving after each
+	 * other's saves would go on forever. */
+	adopt(synced: readonly RunClock[]): readonly RunClock[] {
+		const syncedAt = Math.max(0, ...synced.map((clock) => clock.seen));
+		const isNewer = (ours: RunClock): boolean => ours.seen > (synced.find((clock) => clock.path === ours.path)?.seen ?? syncedAt);
+		const ours = this.clocks.filter(isNewer);
+		this.clocks = [...ours, ...synced.filter(({ path }) => !ours.some((clock) => clock.path === path))].slice(0, KEEP);
+		return this.clocks;
+	}
+
 	/** One table, one clock: starting this one stops any other. */
 	private start(path: string): void {
 		const now = this.now();

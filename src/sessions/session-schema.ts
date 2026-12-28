@@ -1,6 +1,6 @@
 // Pure — no `obsidian` import.
 import { textId } from "../lib/id";
-import { asList, asText, isRecord, readTextList } from "../lib/lazy-list";
+import { asList, asText, isRecord, readLink, readTextList } from "../lib/lazy-list";
 import { buildScaffold } from "../lib/sections";
 import type { Secret, SessionModel, SessionStatus } from "./types";
 import type { LazyCodec } from "../lib/frontmatter";
@@ -17,14 +17,15 @@ export type SessionFm = Omit<SessionModel, "path">;
 export function readSessionFm(fm: unknown): SessionFm | null {
 	if (typeof fm !== "object" || fm === null) return null;
 	const source = fm as Record<string, unknown>;
-	if (typeof source.campaign !== "string" || source.campaign.length === 0) return null;
+	const campaign = readLink(source.campaign);
+	if (campaign === null) return null;
 
 	const session = coerceNumber(source.session) ?? 0;
 	const date = typeof source.date === "string" && source.date.length > 0 ? source.date : undefined;
 	const status: SessionStatus = source.status === "played" ? "played" : "prep";
 
 	return {
-		campaign: source.campaign,
+		campaign,
 		session,
 		date,
 		status,

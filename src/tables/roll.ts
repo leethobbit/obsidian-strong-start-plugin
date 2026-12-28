@@ -7,7 +7,7 @@
 
 import { rollDice } from "./dice";
 import type { TableRegistry } from "./registry";
-import type { RollResult, RollTable } from "./types";
+import type { RollResult, RollTable, TableRow } from "./types";
 
 const MAX_DEPTH = 8;
 const PLACEHOLDER_RE = /\{\{([^{}]*)\}\}/g;
@@ -24,16 +24,24 @@ export function rollTable(id: string, registry: TableRegistry, rng: () => number
 	return { text, trace };
 }
 
+/** "d6 · 3 entries": the die that a table stands for, weights included. */
+export function tableSize(rows: readonly TableRow[]): string {
+	return `d${totalWeight(rows)} · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`;
+}
+
+function totalWeight(rows: readonly TableRow[]): number {
+	return rows.reduce((sum, row) => sum + (row.weight ?? 1), 0);
+}
+
 function pickWeighted(table: RollTable, rng: () => number): string | null {
 	if (table.rows.length === 0) return null;
 
-	const weights = table.rows.map((row) => row.weight ?? 1);
-	const total = weights.reduce((sum, w) => sum + w, 0);
+	const total = totalWeight(table.rows);
 	if (total <= 0) return null;
 
 	let roll = rng() * total;
 	for (let i = 0; i < table.rows.length; i++) {
-		roll -= weights[i];
+		roll -= table.rows[i].weight ?? 1;
 		if (roll < 0) return table.rows[i].text;
 	}
 	// Floating-point edge case: roll landed exactly on the running total.

@@ -5,7 +5,7 @@
 // rerolling the same pool is the common case at the table; outside-click
 // still closes it through the panel's existing handler.
 
-import { markChosen, renderStepper, type DomEventOwner, type StepperOptions } from "../panel-kit";
+import { markChosen, renderStepper, type DomEventOwner } from "../panel-kit";
 import { rollDice, type DiceRollResult } from "../../tables/dice";
 
 /** The composed pool, owned by the run panel so it survives popover
@@ -45,22 +45,16 @@ export function mountDicePopover(el: HTMLElement, host: DicePopoverHost, config:
 
 	const countRow = el.createDiv({ cls: "strong-start-run-dice-config-row" });
 	countRow.createSpan({ cls: "strong-start-run-dice-config-label", text: "Dice" });
-	// `renderStepper` reads `options.value` at click time and hands back the
-	// value span — mutate the shared options object and repaint the span
-	// ourselves (the documented local-redraw pattern).
-	const countOptions: StepperOptions = {
+	renderStepper(countRow, host, {
 		value: config.count,
 		min: 1,
 		max: COUNT_MAX,
 		label: "dice count",
 		onChange: (next) => {
 			config.count = next;
-			countOptions.value = next;
-			countValueEl.setText(String(next));
 			updateRollLabel();
 		},
-	};
-	const countValueEl = renderStepper(countRow, host, countOptions);
+	});
 
 	const dieGrid = el.createDiv({ cls: "strong-start-run-dice-die-grid" });
 	const dieButtons = new Map<number, HTMLButtonElement>();
@@ -81,19 +75,17 @@ export function mountDicePopover(el: HTMLElement, host: DicePopoverHost, config:
 
 	const modRow = el.createDiv({ cls: "strong-start-run-dice-config-row" });
 	modRow.createSpan({ cls: "strong-start-run-dice-config-label", text: "Modifier" });
-	const modOptions: StepperOptions = {
+	const modValueEl = renderStepper(modRow, host, {
 		value: config.modifier,
 		min: -MODIFIER_RANGE,
 		max: MODIFIER_RANGE,
 		label: "roll modifier",
 		onChange: (next) => {
 			config.modifier = next;
-			modOptions.value = next;
 			modValueEl.setText(signed(next));
 			updateRollLabel();
 		},
-	};
-	const modValueEl = renderStepper(modRow, host, modOptions);
+	});
 	modValueEl.setText(signed(config.modifier));
 
 	rollBtn = el.createEl("button", { cls: "mod-cta strong-start-run-dice-roll", attr: { type: "button" } });

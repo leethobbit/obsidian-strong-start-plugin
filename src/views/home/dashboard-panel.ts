@@ -22,6 +22,7 @@ const STALE_THRESHOLD = 3;
 
 const RECENT_SESSIONS_LIMIT = 5;
 const FRONTS_HEADING = "Fronts";
+const REREAD_MS = 4000;
 
 /**
  * The Home / Dashboard sub-tab (mounted by `home-panel.ts` into a container it
@@ -39,11 +40,23 @@ export class DashboardPanel {
 	private frontsBody = "";
 	private frontsBodyPath: string | null = null;
 	private frontsBodyLoading = false;
+	/** The campaign note that couldn't be read. Tried again while its message
+	 * is on screen. */
+	private unreadablePath: string | null = null;
+	/** Draws the dashboard again, if the fronts are to be read again. */
+	private readAgain: (() => void) | null = null;
+	private containerEl: HTMLElement | null = null;
 	private frontsWriteQueue: Promise<void> = Promise.resolve();
 
-	constructor(private readonly view: LazyCampaignView) {}
+	constructor(private readonly view: LazyCampaignView) {
+		view.every(REREAD_MS, () => {
+			if (this.containerEl?.isShown()) this.readAgain?.();
+		});
+	}
 
 	render(container: HTMLElement, onOpenWizard: () => void): void {
+		this.containerEl = container;
+		this.readAgain = null;
 		container.empty();
 		const plugin = this.view.plugin;
 		const campaign = plugin.activeCampaign();
@@ -117,19 +130,26 @@ export class DashboardPanel {
 			readCampaignBody(this.view.app, campaign.path)
 				.then((body) => {
 					this.frontsBodyLoading = false;
+					this.unreadablePath = null;
 					const changed = this.frontsBodyPath !== campaign.path || this.frontsBody !== body;
 					this.frontsBody = body;
 					this.frontsBodyPath = campaign.path;
 					if (changed) requestRerender();
 				})
-				.catch(() => {
-					// A failed read must not wedge the card in "Loading…"
-					// forever; the next render retries.
+				.catch((error) => {
 					this.frontsBodyLoading = false;
+					if (this.unreadablePath === campaign.path) {
+						this.readAgain = requestRerender;
+						return;
+					}
+					console.error(`Strong Start: couldn't read ${campaign.path}`, error);
+					this.unreadablePath = campaign.path;
+					requestRerender(); // to say so, and to try once more
 				});
 		}
 		if (!cacheValid) {
-			renderEmptyState(card, "Loading…");
+			const isUnreadable = this.unreadablePath === campaign.path;
+			renderEmptyState(card, isUnreadable ? "The campaign's note can't be read right now." : "Loading…");
 			return;
 		}
 

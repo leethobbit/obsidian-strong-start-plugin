@@ -122,14 +122,14 @@ function findFrontIndex(blocks: readonly FrontBlock[], ref: FrontRef): number {
 }
 
 /** Shared shape of the line edits below: find the front, change its lines.
- * Returns null when the front is no longer there. */
-function editFront(section: string, ref: FrontRef, edit: (lines: string[], block: FrontBlock) => void): string | null {
+ * Returns null when the front is no longer there, or if `edit` says that what
+ * it was to change isn't. */
+function editFront(section: string, ref: FrontRef, edit: (lines: string[], block: FrontBlock) => boolean | void): string | null {
 	const lines = section.split("\n");
 	const blocks = scanFronts(lines);
 	const index = findFrontIndex(blocks, ref);
 	if (index === -1) return null;
-	edit(lines, blocks[index]);
-	return lines.join("\n");
+	return edit(lines, blocks[index]) === false ? null : lines.join("\n");
 }
 
 function lastOf(...candidates: Array<number | null>): number {
@@ -161,7 +161,8 @@ export function renameFront(section: string, ref: FrontRef, name: string): strin
 /** Change the goal or doom line that reads `from`; an empty `from` adds one,
  * an empty `to` removes it. The line is found by its text, never by being
  * first: once a goal is cleared, the next line of prose is first. A `from`
- * that is gone was changed elsewhere, and both versions stay. */
+ * that is gone was changed elsewhere, and both versions stay. Null if that one
+ * was to be removed. */
 export function setFrontLine(section: string, ref: FrontRef, field: "goal" | "doom", from: string, to: string): string | null {
 	return editFront(section, ref, (lines, block) => {
 		const textAt = (i: number): string | null =>
@@ -176,13 +177,13 @@ export function setFrontLine(section: string, ref: FrontRef, field: "goal" | "do
 			// Ahead of any other candidate, so the parser reads this one back.
 			const before = field === "goal" ? block.heading + 1 : (slot ?? lastOf(block.heading, block.goal, ...block.portents) + 1);
 			lines.splice(before, 0, line);
-		}
+		} else return from.length === 0 || slot === null;
 	});
 }
 
 /** Change the portent that reads `from`, the front's `index`th; an empty
  * `from` adds one there (`done` says whether it is ticked), an empty `to`
- * removes it. */
+ * removes it. Null if the one to remove was changed elsewhere. */
 export function setFrontPortent(
 	section: string,
 	ref: FrontRef,
@@ -195,7 +196,7 @@ export function setFrontPortent(
 		const text = to.trim();
 		const at = from.length === 0 ? undefined : findPortent(lines, block, index, from);
 		if (at === undefined) {
-			if (text.length === 0) return;
+			if (text.length === 0) return from.length === 0 || block.portents.length === 0;
 			const before = block.portents[index] ?? lastOf(block.heading, block.goal, ...block.portents) + 1;
 			lines.splice(before, 0, `- [${done ? "x" : " "}] ${text}`);
 		} else if (text.length === 0) lines.splice(at, 1);

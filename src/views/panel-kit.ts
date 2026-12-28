@@ -148,10 +148,9 @@ export interface StepperOptions {
  * A minus/value/plus stepper (roster-row level edits, M10's manual
  * party-size/level override) — deliberately buttons, not a raw number
  * `<input>`, so every change is a single, unambiguous click rather than a
- * partially-typed intermediate value. Callers own re-rendering the value
- * (this returns the value span so a caller that owns the surrounding row can
- * update its text directly without a full rebuild, matching `chip-editor.ts`'s
- * local-redraw pattern).
+ * partially-typed intermediate value. It shows the new value at once, so that a
+ * second click goes on from there even if the first is still being saved.
+ * Returns the value's element, for a caller that writes it differently.
  */
 export function renderStepper(container: HTMLElement, owner: DomEventOwner, options: StepperOptions): HTMLElement {
 	const wrap = container.createDiv({ cls: "strong-start-stepper" });
@@ -168,14 +167,16 @@ export function renderStepper(container: HTMLElement, owner: DomEventOwner, opti
 		attr: { type: "button", "aria-label": `Increase ${options.label}` },
 	});
 
-	owner.registerDomEvent(minusBtn, "click", () => {
-		const next = Math.max(options.min, options.value - 1);
-		if (next !== options.value) options.onChange(next);
-	});
-	owner.registerDomEvent(plusBtn, "click", () => {
-		const next = Math.min(options.max, options.value + 1);
-		if (next !== options.value) options.onChange(next);
-	});
+	let { value } = options;
+	const step = (by: number): void => {
+		const next = Math.min(options.max, Math.max(options.min, value + by));
+		if (next === value) return;
+		value = next;
+		valueEl.setText(String(next));
+		options.onChange(next);
+	};
+	owner.registerDomEvent(minusBtn, "click", () => step(-1));
+	owner.registerDomEvent(plusBtn, "click", () => step(1));
 
 	return valueEl;
 }

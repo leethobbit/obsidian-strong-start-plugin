@@ -158,9 +158,13 @@ function restoreScroll(container: HTMLElement, tops: ReadonlyMap<string, number>
 	}
 }
 
+function draftFields(container: HTMLElement): NodeListOf<HTMLInputElement | HTMLTextAreaElement> {
+	return container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(`[${DRAFT_ATTR}]`);
+}
+
 function captureDrafts(container: HTMLElement): Map<string, string> {
 	const drafts = new Map<string, string>();
-	for (const field of container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(`[${DRAFT_ATTR}]`)) {
+	for (const field of draftFields(container)) {
 		if (field.value.length > 0) drafts.set(draftKey(field), field.value);
 	}
 	return drafts;
@@ -168,13 +172,32 @@ function captureDrafts(container: HTMLElement): Map<string, string> {
 
 function restoreDrafts(container: HTMLElement, drafts: ReadonlyMap<string, string>): void {
 	if (drafts.size === 0) return;
-	for (const field of container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(`[${DRAFT_ATTR}]`)) {
-		setFieldText(field, drafts.get(draftKey(field)) ?? field.value);
-	}
+	for (const field of draftFields(container)) setFieldText(field, drafts.get(draftKey(field)) ?? field.value);
 }
 
 function draftKey(field: HTMLElement): string {
 	return `${field.getAttribute(DATA_KEY_ATTR)}\n${field.getAttribute(DRAFT_ATTR)}`;
+}
+
+/** Half-typed text whose add field isn't on screen: another step, session or
+ * campaign was opened. It is there again when the field is. */
+export class Drafts {
+	private readonly kept = new Map<string, string>();
+
+	/** Call before the fields in `container` go. */
+	keep(container: HTMLElement): void {
+		for (const [key, text] of captureDrafts(container)) this.kept.set(key, text);
+	}
+
+	/** Call when the fields in `container` have been drawn. */
+	putBack(container: HTMLElement): void {
+		for (const field of draftFields(container)) {
+			const text = this.kept.get(draftKey(field));
+			if (text === undefined) continue;
+			this.kept.delete(draftKey(field));
+			if (field.value.length === 0) setFieldText(field, text);
+		}
+	}
 }
 
 /** Put text that couldn't be saved back in its field, ahead of whatever has

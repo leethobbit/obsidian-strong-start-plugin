@@ -290,7 +290,15 @@ describe("editing a hand-written Fronts section", () => {
 	it("keeps both versions of a goal that was also changed elsewhere", () => {
 		const synced = "### Cult\nFrom the phone";
 		expect(setFrontLine(synced, cult, "goal", "Wake the god", "From the desk")).toBe("### Cult\nFrom the desk\nFrom the phone");
-		expect(setFrontLine(synced, cult, "goal", "Wake the god", "")).toBe(synced);
+	});
+
+	it("says so when a line to clear was changed elsewhere, but not when it is gone already", () => {
+		const synced = "### Cult\nFrom the phone\n- [ ] Bells, from the phone";
+		expect(setFrontLine(synced, cult, "goal", "Wake the god", "")).toBeNull();
+		expect(setFrontPortent(synced, cult, 0, "Bells", "")).toBeNull();
+		expect(setFrontLine("### Cult", cult, "goal", "Wake the god", "")).toBe("### Cult");
+		expect(setFrontLine("### Cult", cult, "doom", "Flood", "")).toBe("### Cult");
+		expect(setFrontPortent("### Cult", cult, 0, "Bells", "")).toBe("### Cult");
 	});
 
 	it("puts a cleared portent back where it was, still ticked", () => {

@@ -349,6 +349,8 @@ export class LazyCampaignView extends ItemView {
 		dropdown.setValue(active?.path ?? "__new__");
 		dropdown.onChange((value) => {
 			if (value === "__new__") {
+				// Not one of them, and the wizard can be cancelled.
+				if (active) dropdown.setValue(active.path);
 				this.openCampaignCreation();
 				return;
 			}

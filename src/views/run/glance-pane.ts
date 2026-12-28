@@ -272,8 +272,15 @@ export class GlancePane {
 			if (npc?.status === "dead") fields.push({ label: "Status", value: "dead" });
 		}
 
-		const raw = await app.vault.cachedRead(file);
+		const raw = await app.vault.cachedRead(file).catch((error: unknown) => {
+			console.error(`Strong Start: couldn't read ${path}`, error);
+			return null;
+		});
 		if (seq !== this.detailSeq || this.containerEl !== container) return; // superseded mid-await
+		if (raw === null) {
+			renderEmptyState(container, "This note can't be read right now.");
+			return;
+		}
 		let noteBody = stripFrontmatter(raw);
 
 		if (type === "location") {
