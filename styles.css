@@ -2452,6 +2452,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 
 /* ---- Foundation sub-tab (M8) ------------------------------------------------ */
 
+.strong-start-dashboard-shell,
 .strong-start-foundation-shell {
 	display: flex;
 	flex-direction: column;

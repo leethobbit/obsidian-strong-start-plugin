@@ -64,13 +64,14 @@ export class DashboardPanel {
 		const sessions = store ? store.sessionsOf(campaign.path) : [];
 		const latest: SessionModel | undefined = sessions[0];
 
-		this.renderNextSessionCard(container, campaign, latest);
-		this.renderSessionZeroNudge(container, campaign);
-		this.renderSecretsCard(container, sessions);
-		this.renderFrontsCard(container, campaign, () =>
+		const shell = container.createDiv({ cls: "strong-start-dashboard-shell" });
+		this.renderNextSessionCard(shell, campaign, latest);
+		this.renderSessionZeroNudge(shell, campaign);
+		this.renderSecretsCard(shell, sessions);
+		this.renderFrontsCard(shell, campaign, () =>
 			preserveFocus(container, () => this.render(container, onOpenWizard))
 		);
-		this.renderRecentSessions(container, sessions);
+		this.renderRecentSessions(shell, sessions);
 	}
 
 	private renderSecretsCard(container: HTMLElement, sessions: SessionModel[]): void {

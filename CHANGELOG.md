@@ -39,6 +39,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Prep: when a change to a session couldn't be saved, going to another session and back could show the text from before it, and your next edit then replaced it. A scene that couldn't be saved is now always tried again when its note changes.
 - Prep, on an iPhone or iPad: what you are typing in a secret is kept when the session's note changes meanwhile, by a sync for example.
 - Prep: the field for a new secret stays in sight as the list grows. A rolled truth no longer sticks out of the page.
+- Dashboard: the cards no longer touch each other.
 - Links to notes work wherever Strong Start shows a note's text: the strong start, scene details and opened notes in Run, and the pitch, house rules and session zero on Home. Clicking one did nothing.
 
 ## [0.8.0] - 2026-12-26
