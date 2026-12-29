@@ -1,7 +1,8 @@
 // Pure — no `obsidian` import. Shared shapes for the rolling engine
 // (`dice.ts`/`roll.ts`/`registry.ts`) and vendored content (`src/content/`).
 
-export type TableCategory = "characters" | "places" | "plots" | "items" | "monsters";
+export const TABLE_CATEGORIES = ["characters", "places", "plots", "items", "monsters"] as const;
+export type TableCategory = (typeof TABLE_CATEGORIES)[number];
 
 export interface TableRow {
 	text: string;
@@ -18,10 +19,8 @@ export interface RollTable {
 	 * source lines. For a user table this is always the note's basename —
 	 * the display name lives on the filesystem, not in frontmatter. */
 	name: string;
-	/** Absent for user tables: the fixed five categories are a core-content
-	 * organizing device, not something a GM picks when pasting in a list. The
-	 * tables panel groups user tables into their own "My tables" section by
-	 * `source`, not `category`. */
+	/** A user table has one only if its note names it, and only a pack's tables
+	 * are grouped by it: the GM's own are one list, "My tables". */
 	category?: TableCategory;
 	source: "core" | "user";
 	/** The feature a built-in belongs to (`src/features.ts`): where that doesn't
@@ -32,6 +31,9 @@ export interface RollTable {
 	 * (core tables are vendored TS, not notes). Powers the tables panel's
 	 * Edit/Open note affordances. */
 	path?: string;
+	/** Vault path of the note of the pack it belongs to (`packs.ts`). Absent for
+	 * built-ins and the GM's own tables. */
+	pack?: string;
 }
 
 /** One step of a roll's derivation — a table pick or a `{{dice}}` sub-roll —

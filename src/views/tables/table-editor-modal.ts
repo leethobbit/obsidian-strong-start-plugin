@@ -5,7 +5,6 @@ import { tryFileOp } from "../../lib/notify";
 import { createLazyNote } from "../../lib/frontmatter";
 import { replaceBody, stripFrontmatter } from "../../lib/body-split";
 import { toSafeFilename } from "../../lib/slug";
-import type { TableRegistry } from "../../tables/registry";
 import { rollTable, tableSize } from "../../tables/roll";
 import {
 	notesLost,
@@ -21,7 +20,6 @@ import type { RollTable, TableRow } from "../../tables/types";
 import type LazyCampaignPlugin from "../../../main";
 
 const HELPER_TEXT = "One entry per line. Start a line with 3x to weight it. Use {{table-id}} or {{1d6}} to compose.";
-const DRAFT_TABLE_ID = "__table-editor-draft__";
 
 /** Identifies the note being edited — absent when the modal is creating a
  * brand-new table. The name field is locked during edit: it mirrors the
@@ -32,14 +30,16 @@ export interface TableEditorTarget {
 	path: string;
 	name: string;
 	rows: TableRow[];
+	/** Its entries mean this pack's tables first. */
+	pack?: string;
 }
 
 /**
  * Paste-a-list-and-go custom table editor (docs/plan.md "Tables" screen):
  * name + one big textarea, a live "dN · N entries" footer, and an in-memory
- * preview roll. Creates `<campaignRoot>/Tables/<Name>.md` (tables are
- * vault-global, not per-campaign — AGENTS.md) with a `lazyCampaign: {type:
- * table}` note; editing an existing one changes only the lines its entries
+ * preview roll. Creates `<campaignRoot>/Tables/<Name>.md`, one of the GM's own
+ * tables, which every campaign shows (one of a pack is put in the pack's folder
+ * by hand), with a `lazyCampaign: {type: table}` note; editing an existing one changes only the lines its entries
  * live on (`replaceTableRows`) — the rest of the note is the GM's.
  */
 export class TableEditorModal extends FormModal {
@@ -125,15 +125,10 @@ export class TableEditorModal extends FormModal {
 			this.previewMount.setText("Nothing to roll there yet.");
 			return;
 		}
-		const draftTable: RollTable = { id: DRAFT_TABLE_ID, name: "Draft", source: "user", rows };
-		// Layer the draft over the live registry (not just the raw rows) so a
-		// `{{table-id}}` placeholder referencing a real table previews too.
-		const live = this.plugin.tables;
-		const registry: TableRegistry = {
-			get: (id) => (id === DRAFT_TABLE_ID ? draftTable : live?.get(id)),
-			all: () => live?.all() ?? [],
-		};
-		const result = rollTable(DRAFT_TABLE_ID, registry, this.plugin.rng);
+		// With its pack, so that a name in braces means here what it will mean.
+		const draft: RollTable = { id: "draft", name: "Draft", source: "user", rows, pack: this.existing?.pack };
+		const registry = this.plugin.tables;
+		const result = registry && rollTable(draft, registry, this.plugin.rng);
 		this.previewMount.setText(result?.text ?? "Nothing to roll there yet.");
 	}
 

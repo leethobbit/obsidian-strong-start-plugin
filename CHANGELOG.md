@@ -10,6 +10,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 ### Added
 
 - Each campaign shows the 5e tools only if it plays 5e. The System field decides: if it names another game ("Shadowdark", "Pathfinder 2e"), the encounter benchmark, monster builder, 5e reference in Run, solo rules, and the tables of 5e monsters, spells, magic items and stress effects are gone from that campaign. "Roll treasure" and the treasure generator leave out their line of 5e magic items there. Without a system, with any wording of 5e, or with D&D, unless it names an older edition ("D&D 3.5", "AD&D"), everything stays. If it guesses wrong, there's a "5e tools" box below the system on the Foundation tab. What you switched off in the settings stays off everywhere.
+- Packs: keep the tables for a game in one folder, with a note in it that has `type: pack` under `lazyCampaign`. A pack's tables show only in the campaigns that use it, each pack under its own name in Tables. Pick a campaign's packs on the Foundation tab, or when you create it. Two packs can have tables of the same name, and a pack's table can replace a built-in one just for its campaigns. Your other tables show everywhere, as before. A table can say which heading it goes under in its pack with `category` (characters, places, plots, items or monsters).
 - The guided way to create a campaign asks for the system too.
 - Characters can have any level from 0 to 99. In campaigns that don't play 5e, a level is optional: Prep shows it only for characters who have one.
 
@@ -30,6 +31,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - A campaign link written by hand without quotes (`campaign: [[Mill]]`) works. Such notes weren't listed.
 - One table note that can't be read no longer hides the tables after it. You're told which one, or how many.
 - Tables: the die next to the number of entries counts their weights, so it's the die you would roll.
+- Tables: a built-in table that you had open no longer says "replaced by your table" after your table is gone.
 - Quick clicks on + or − of a character's level all count.
 - A dialog that can't finish saving can be left after ten seconds, and says so. If the save comes through later, you're told and stay where you are.
 - Dialogs: Enter on "Cancel" cancels. In most small dialogs it created or renamed the thing instead.

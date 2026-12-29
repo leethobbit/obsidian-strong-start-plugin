@@ -15,6 +15,7 @@ describe("readCampaignFm", () => {
 		expect(readCampaignFm({ type: "campaign", id: "c-4k2j9x", system: "5e", status: "active" })).toEqual({
 			id: "c-4k2j9x",
 			system: "5e",
+			packs: [],
 			status: "active",
 		});
 	});
@@ -44,6 +45,13 @@ describe("readCampaignFm", () => {
 		expect([undefined, null, "", "maybe", 1].map(read)).toEqual([undefined, undefined, undefined, undefined, undefined]);
 	});
 
+	it("reads the packs, also as written by hand", () => {
+		const read = (packs: unknown): unknown => readCampaignFm({ id: "c-1", packs })?.packs;
+		expect(read(["[[Dark]]", "[[Packs/Sea/Sea|Sea]]"])).toEqual(["[[Dark]]", "[[Packs/Sea/Sea|Sea]]"]);
+		expect(["[[Dark]]", [["Dark"]], [[["Dark"]]], "Dark", undefined, "", [null]].map(read)).toEqual([["[[Dark]]"], ["[[Dark]]"], ["[[Dark]]"], ["[[Dark]]"], [], [], []]);
+		expect(read([["Packs/Sea/Sea|Sea"]])).toEqual(["[[Packs/Sea/Sea|Sea]]"]); // [[Packs/Sea/Sea|Sea]] without quotes
+	});
+
 	it("returns null without a stable id", () => {
 		expect(readCampaignFm({ status: "active" })).toBeNull();
 		expect(readCampaignFm(null)).toBeNull();
@@ -58,6 +66,7 @@ describe("writeCampaignFm", () => {
 			id: "c-1",
 			system: "5e",
 			dnd5e: "",
+			packs: [],
 			status: "",
 		});
 		expect(writeCampaignFm({ id: "c-1", status: "archived" })).toEqual({
@@ -65,6 +74,7 @@ describe("writeCampaignFm", () => {
 			id: "c-1",
 			system: "",
 			dnd5e: "",
+			packs: [],
 			status: "archived",
 		});
 		expect(writeCampaignFm({ id: "c-1", dnd5e: "hide", status: "active" }).dnd5e).toBe("hide");

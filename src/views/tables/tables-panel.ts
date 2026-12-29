@@ -1,7 +1,8 @@
 import { Notice, SearchComponent, setIcon, type Component } from "obsidian";
 import { rollTable, tableSize } from "../../tables/roll";
+import { packName, tableKey } from "../../tables/packs";
 import type { TableRegistry } from "../../tables/registry";
-import type { RollResult, RollTable, TableCategory } from "../../tables/types";
+import { TABLE_CATEGORIES, type RollResult, type RollTable, type TableCategory } from "../../tables/types";
 import {
 	ATTRIBUTION_TEXT,
 	ATTRIBUTION_URL,
@@ -21,7 +22,6 @@ import type { LazyCampaignView } from "../lazy-view";
 
 type TablesSubtab = "roll" | "generators";
 
-const CATEGORY_ORDER: readonly TableCategory[] = ["characters", "places", "plots", "items", "monsters"];
 const CATEGORY_LABELS: Record<TableCategory, string> = {
 	characters: "Characters",
 	places: "Places",
@@ -39,7 +39,8 @@ function byName(a: RollTable, b: RollTable): number {
 }
 
 interface StackEntry {
-	tableId: string;
+	/** `tableKey` of the table. */
+	key: string;
 	result: RollResult;
 }
 
@@ -47,12 +48,12 @@ interface StackEntry {
  * The Tables panel: a Roll/Generators sub-tab strip up top. Roll shows a
  * left list with a search field, a "My tables" group (M5's user-authored
  * tables, with New/Edit/Open-note affordances and a shadowing indicator for
- * ones that replace a core table by id) and every core table by category;
- * right pane
+ * ones that replace a core table by id), a group for each pack the open
+ * campaign uses, and every core table by category; right pane
  * with the selected table's roll button and a result stack. Generators
  * delegates to `GeneratorsPanel` (docs/plan.md M7). In a narrow pane the list
  * and the selected table take turns, and the page scrolls instead of the two
- * panes. Rebuilds its whole DOM on every `render()` but keeps `selectedTableId`/`stack`/`generatorsPanel` as instance
+ * panes. Rebuilds its whole DOM on every `render()` but keeps `selectedKey`/`stack`/`generatorsPanel` as instance
  * fields so their state survives that rebuild — session-only, never
  * persisted. Scroll positions survive the rebuild the same way: the list's
  * scrollTop always, the detail pane's only while the selected table is
@@ -60,8 +61,9 @@ interface StackEntry {
  */
 export class TablesPanel {
 	private subtab: TablesSubtab = "roll";
-	private selectedTableId: string | null = null;
-	/** True when `selectedTableId` is a core id whose table is currently
+	/** `tableKey` of the selected table. */
+	private selectedKey: string | null = null;
+	/** True when `selectedKey` is a core id whose table is currently
 	 * shadowed by a user table of the same id, and the GM clicked the muted
 	 * "hidden" row to peek at the built-in's own rows (docs/plan.md's
 	 * shadowing indicator). Reset by any other row's click handler. */
@@ -87,6 +89,8 @@ export class TablesPanel {
 	/** The rows of the list have their own: they are drawn again at each letter
 	 * in the search field. */
 	private rowScope: Component | null = null;
+	/** The built-ins that show in this campaign, replaced or not. */
+	private coreIds: ReadonlySet<string> = new Set();
 
 	private reg = <K extends keyof HTMLElementEventMap>(
 		el: HTMLElement,
@@ -132,12 +136,15 @@ export class TablesPanel {
 			return;
 		}
 
-		const registry = this.view.plugin.tables;
+		const registry = this.view.plugin.tables?.snapshot();
+		// Nothing replaces it any more: its note or pack is gone, or another
+		// campaign was opened.
+		if (this.peekingShadowedCore && registry?.get(this.selectedKey ?? "")?.source === "core") this.peekingShadowedCore = false;
 		// Renamed, deleted or switched off: back to the list.
 		if (registry && !this.selectedTable(registry)) this.showDetail = false;
 		const board = shell.createDiv({ cls: `strong-start-tables-board${this.showDetail ? " is-detail" : ""}` });
 		const side = board.createDiv({ cls: "strong-start-tables-side" });
-		if (registry) this.renderSearch(side, registry);
+		if (registry) this.renderSearch(side);
 		const listEl = side.createDiv({ cls: "strong-start-tables-list" });
 		const detailEl = board.createDiv({ cls: "strong-start-tables-detail" });
 
@@ -157,16 +164,12 @@ export class TablesPanel {
 	}
 
 	private selectedTable(registry: TableRegistry): RollTable | undefined {
-		const id = this.selectedTableId;
-		if (id === null) return undefined;
-		if (this.peekingShadowedCore) return this.view.plugin.coreTables().find((t) => t.id === id);
-		// `get` also finds the built-ins that don't show in this campaign.
-		const table = registry.get(id);
-		return table && registry.all().includes(table) ? table : undefined;
+		const tables = this.peekingShadowedCore ? this.view.plugin.coreTables() : registry.all();
+		return tables.find((table) => tableKey(table) === this.selectedKey);
 	}
 
 	private detailKey(): string {
-		return `${this.selectedTableId ?? ""}|${this.peekingShadowedCore}`;
+		return `${this.selectedKey ?? ""}|${this.peekingShadowedCore}`;
 	}
 
 	/** Read the outgoing DOM's scroll positions before `render()` tears it
@@ -198,7 +201,7 @@ export class TablesPanel {
 		}
 	}
 
-	private renderSearch(side: HTMLElement, registry: TableRegistry): void {
+	private renderSearch(side: HTMLElement): void {
 		const label = "Search tables…";
 		const search = new SearchComponent(side.createDiv({ cls: "strong-start-tables-search" }));
 		search.setPlaceholder(label).setValue(this.search);
@@ -207,7 +210,8 @@ export class TablesPanel {
 		search.onChange((value) => {
 			this.search = value;
 			const listEl = this.containerEl.querySelector<HTMLElement>(".strong-start-tables-list");
-			if (!listEl) return;
+			const registry = this.view.plugin.tables?.snapshot();
+			if (!listEl || !registry) return;
 			listEl.empty();
 			const count = this.renderList(listEl, registry);
 			listEl.scrollTop = 0;
@@ -237,10 +241,13 @@ export class TablesPanel {
 	/** How many tables it lists. */
 	private renderList(listEl: HTMLElement, registry: TableRegistry): number {
 		this.rowScope = this.renderScopes.next("rows");
-		this.renderMyTables(listEl, registry);
-
 		const coreTables = this.view.plugin.coreTables();
-		for (const category of CATEGORY_ORDER) {
+		this.coreIds = new Set(coreTables.map(({ id }) => id));
+		this.renderMyTables(listEl, registry);
+		for (const pack of this.view.plugin.packsInUse()) this.renderPack(listEl, registry, pack);
+		this.renderUnusedPacks(listEl);
+
+		for (const category of TABLE_CATEGORIES) {
 			const inCategory = coreTables
 				.filter((t) => t.category === category && matchesSearch(this.search, `${t.name} ${CATEGORY_LABELS[category]}`))
 				.sort(byName);
@@ -261,10 +268,10 @@ export class TablesPanel {
 		(this.rowScope ?? this.view).registerDomEvent(el, "click", cb);
 	}
 
-	private select(id: string, peekingShadowedCore = false): void {
+	private select(key: string, peekingShadowedCore = false): void {
 		const page = this.containerEl.closest(".strong-start-body");
 		if (page && !this.showDetail) this.listPageTop = page.scrollTop;
-		this.selectedTableId = id;
+		this.selectedKey = key;
 		this.peekingShadowedCore = peekingShadowedCore;
 		this.showDetail = true;
 		this.render();
@@ -288,19 +295,20 @@ export class TablesPanel {
 		const shadowed = resolved?.source === "user";
 
 		if (shadowed) {
-			const isActive = this.selectedTableId === core.id && this.peekingShadowedCore;
+			const isActive = this.selectedKey === core.id && this.peekingShadowedCore;
 			const row = listEl.createEl("button", {
 				cls: "strong-start-tables-row strong-start-tables-row-shadowed",
 				attr: { type: "button" },
 			});
 			this.markRow(row, row, isActive);
 			row.createSpan({ text: core.name });
-			row.createSpan({ cls: "strong-start-tables-shadowed-label", text: " hidden — replaced by your table" });
+			const by = resolved.pack === undefined ? "your table" : packName(resolved.pack);
+			row.createSpan({ cls: "strong-start-tables-shadowed-label", text: ` hidden — replaced by ${by}` });
 			this.onRowClick(row, () => this.select(core.id, true));
 			return;
 		}
 
-		const isActive = this.selectedTableId === core.id && !this.peekingShadowedCore;
+		const isActive = this.selectedKey === core.id && !this.peekingShadowedCore;
 		const row = listEl.createEl("button", { cls: "strong-start-tables-row", text: core.name, attr: { type: "button" } });
 		this.markRow(row, row, isActive);
 		this.onRowClick(row, () => this.select(core.id));
@@ -315,7 +323,7 @@ export class TablesPanel {
 	private renderMyTables(listEl: HTMLElement, registry: TableRegistry): void {
 		const userTables = registry
 			.all()
-			.filter((t) => t.source === "user" && matchesSearch(this.search, t.name))
+			.filter((t) => t.source === "user" && t.pack === undefined && matchesSearch(this.search, t.name))
 			.sort(byName);
 		if (userTables.length === 0 && this.search.trim().length > 0) return;
 
@@ -333,13 +341,46 @@ export class TablesPanel {
 			return;
 		}
 		for (const table of userTables) {
-			this.renderUserRow(listEl, table);
+			this.renderUserRow(listEl, registry, table);
 		}
 	}
 
-	private renderUserRow(listEl: HTMLElement, table: RollTable): void {
-		const isActive = this.selectedTableId === table.id && !this.peekingShadowedCore;
-		const row = listEl.createDiv({ cls: "strong-start-tables-user-row", attr: { "data-key": `table-${table.id}` } });
+	/** Its tables without a category first, then by category. The pack's name
+	 * finds all of them. */
+	private renderPack(listEl: HTMLElement, registry: TableRegistry, pack: string): void {
+		const inPack = registry.all().filter((table) => table.pack === pack);
+		const found = inPack
+			.filter((t) => matchesSearch(this.search, `${t.name} ${packName(pack)} ${t.category ? CATEGORY_LABELS[t.category] : ""}`))
+			.sort(byName);
+		if (found.length === 0 && this.search.trim().length > 0) return;
+
+		listEl.createEl("h4", { cls: "strong-start-tables-category", text: packName(pack) });
+		if (inPack.length === 0) renderEmptyState(listEl, "No tables in this pack's folder yet.");
+		for (const category of [undefined, ...TABLE_CATEGORIES]) {
+			const tables = found.filter((table) => table.category === category);
+			if (tables.length === 0) continue;
+			if (category) listEl.createEl("h5", { cls: "strong-start-tables-pack-category", text: CATEGORY_LABELS[category] });
+			for (const table of tables) this.renderUserRow(listEl, registry, table);
+		}
+	}
+
+	/** A table that is in a pack goes from every campaign that doesn't use it:
+	 * say where it went. */
+	private renderUnusedPacks(listEl: HTMLElement): void {
+		if (this.search.trim().length > 0) return;
+		const inUse = new Set(this.view.plugin.packsInUse());
+		const unused = (this.view.plugin.store?.packs() ?? []).filter((pack) => !inUse.has(pack));
+		if (unused.length === 0) return;
+		const line = listEl.createDiv({ cls: "strong-start-hint strong-start-tables-unused-packs" });
+		line.createSpan({ text: unused.length === 1 ? `${packName(unused[0])} isn't used in this campaign.` : `${unused.length} packs aren't used in this campaign.` });
+		const choose = line.createEl("button", { text: "Choose packs", attr: { type: "button", "data-key": "tables-choose-packs" } });
+		this.onRowClick(choose, () => this.view.setMode("home", "foundation"));
+	}
+
+	private renderUserRow(listEl: HTMLElement, registry: TableRegistry, table: RollTable): void {
+		const key = tableKey(table);
+		const isActive = this.selectedKey === key && !this.peekingShadowedCore;
+		const row = listEl.createDiv({ cls: "strong-start-tables-user-row", attr: { "data-key": `table-${key}` } });
 
 		const nameBtn = row.createEl("button", {
 			cls: "strong-start-tables-row-name",
@@ -347,9 +388,9 @@ export class TablesPanel {
 			attr: { type: "button" },
 		});
 		this.markRow(row, nameBtn, isActive);
-		this.onRowClick(nameBtn, () => this.select(table.id));
+		this.onRowClick(nameBtn, () => this.select(key));
 
-		if (this.view.plugin.coreTables().some((c) => c.id === table.id)) {
+		if (this.coreIds.has(table.id) && registry.get(table.id) === table) {
 			row.createSpan({ cls: "strong-start-tables-badge", text: "replaces built-in" });
 		}
 
@@ -362,7 +403,7 @@ export class TablesPanel {
 		setIcon(editBtn, "pencil");
 		this.onRowClick(editBtn, () => {
 			if (!table.path) return;
-			new TableEditorModal(this.view.app, this.view.plugin, { path: table.path, name: table.name, rows: table.rows }).open();
+			new TableEditorModal(this.view.app, this.view.plugin, { path: table.path, name: table.name, rows: table.rows, pack: table.pack }).open();
 		});
 
 		const openBtn = actions.createEl("button", {
@@ -389,14 +430,14 @@ export class TablesPanel {
 		this.reg(backBtn, "click", () => this.backToList());
 
 		if (this.peekingShadowedCore) {
-			this.renderShadowedCorePeek(detailEl, table);
+			this.renderShadowedCorePeek(detailEl, table, registry.get(table.id)?.pack);
 			return;
 		}
 
 		detailEl.createEl("h3", { text: table.name });
 		detailEl.createEl("p", {
 			cls: "strong-start-hint",
-			text: tableSize(table.rows),
+			text: `${table.pack === undefined ? "" : `${packName(table.pack)} · `}${tableSize(table.rows)}`,
 		});
 
 		const rollBtn = detailEl.createEl("button", {
@@ -404,10 +445,10 @@ export class TablesPanel {
 			text: "Roll",
 			attr: { "data-key": "tables-do-roll" },
 		});
-		this.reg(rollBtn, "click", () => this.rollAndPush(table.id));
+		this.reg(rollBtn, "click", () => this.rollAndPush(tableKey(table)));
 
 		const stackEl = detailEl.createDiv({ cls: "strong-start-tables-result-stack" });
-		const entries = this.stack.filter((e) => e.tableId === table.id);
+		const entries = this.stack.filter((e) => e.key === tableKey(table));
 		if (entries.length === 0) {
 			renderEmptyState(stackEl, "No rolls yet this session.");
 		}
@@ -420,12 +461,16 @@ export class TablesPanel {
 	 * it from the muted "hidden" row (docs/plan.md's shadowing indicator). No
 	 * roll button here: rolling `table.id` would hit the registry's live
 	 * (shadowing) entry, not this one, which would silently roll the wrong
-	 * table while displaying the other one's rows. */
-	private renderShadowedCorePeek(detailEl: HTMLElement, core: RollTable): void {
+	 * table while displaying the other one's rows. `pack`: whose table it is
+	 * that took its place, if not the GM's own. */
+	private renderShadowedCorePeek(detailEl: HTMLElement, core: RollTable, pack: string | undefined): void {
 		detailEl.createEl("h3", { text: core.name });
 		detailEl.createDiv({
 			cls: "strong-start-tables-shadow-banner",
-			text: "Hidden — replaced by your table. Delete or rename your table to restore the built-in.",
+			text:
+				pack === undefined
+					? "Hidden — replaced by your table. Delete or rename your table to restore the built-in."
+					: `Hidden — replaced by a table of ${packName(pack)}, in the campaigns that use this pack.`,
 		});
 		detailEl.createEl("p", {
 			cls: "strong-start-hint",
@@ -489,23 +534,26 @@ export class TablesPanel {
 		});
 	}
 
-	private rollAndPush(tableId: string): void {
+	/** The table as it is by now: its note can have changed since it was drawn. */
+	private roll(key: string): RollResult | null {
 		const registry = this.view.plugin.tables;
-		if (!registry) return;
-		const result = rollTable(tableId, registry, this.view.plugin.rng);
+		const table = registry?.all().find((listed) => tableKey(listed) === key);
+		return registry && table ? rollTable(table, registry, this.view.plugin.rng) : null;
+	}
+
+	private rollAndPush(key: string): void {
+		const result = this.roll(key);
 		if (!result) {
 			new Notice("That table has no rows to roll.");
 			return;
 		}
-		this.stack.unshift({ tableId, result });
+		this.stack.unshift({ key, result });
 		this.render();
 		announce(this.containerEl, result.text);
 	}
 
 	private rerollEntry(entry: StackEntry): void {
-		const registry = this.view.plugin.tables;
-		if (!registry) return;
-		const result = rollTable(entry.tableId, registry, this.view.plugin.rng);
+		const result = this.roll(entry.key);
 		if (!result) return;
 		entry.result = result;
 		this.render();

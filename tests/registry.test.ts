@@ -95,6 +95,12 @@ describe("user tables by name", () => {
 		expect(given.all()).toHaveLength(3);
 	});
 
+	it("means, of two tables of one name, the one in a built-in's place, as in 0.9.0", () => {
+		const first: RollTable = { ...user("a-weather", "Weather"), path: "A/Weather.md" };
+		const inPlace: RollTable = { ...user("skies", "Weather"), path: "B/Weather.md" };
+		expect(buildRegistry([table("skies", "Skies")], [first, inPlace]).get("Weather")?.path).toBe("B/Weather.md");
+	});
+
 	it("shows every table, even if two claim one id", () => {
 		const tables = [user("rumors", "Rumors copy"), user("rumors", "Rumors"), user("untitled", "!!!"), user("untitled", "???")];
 		for (const order of [tables, [...tables].reverse()]) {
@@ -118,6 +124,7 @@ describe("tables of a hidden feature", () => {
 
 		hidden.add("dnd5e"); // another campaign was opened: no rebuild needed
 		expect(registry.all().map((t) => t.id)).toEqual(["names", "loot"]);
+		expect(registry.snapshot().all().map((t) => t.id)).toEqual(["names", "loot"]);
 		expect(rollTable("loot", registry, () => 0)?.text).toBe(`Scroll: ${spells.rows[0].text}`);
 	});
 

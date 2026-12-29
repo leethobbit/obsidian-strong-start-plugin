@@ -5,7 +5,9 @@ import { lazyFromText, patchLazyFrontmatter } from "../lib/frontmatter";
 import { tryFileOp } from "../lib/notify";
 import { asciiSlug, slugify } from "../lib/slug";
 import { linkTargets } from "../sessions/link-list";
+import { packOf } from "./packs";
 import { parseUserTableBody } from "./parse-user-table";
+import { buildRegistry } from "./registry";
 import { placeholders } from "./roll";
 import { readTableFm, TABLE_CODEC } from "./table-schema";
 import type { CampaignStore } from "../campaigns/campaign-store";
@@ -25,7 +27,9 @@ interface CacheEntry {
  * `vault.cachedRead` (async) and parsed with `parse-user-table.ts`; parses
  * are cached by path + mtime so a `metadataCache` notification that didn't
  * touch a table note's body (or touched an unrelated note) never re-reads
- * anything. `ensureFresh()` is the only place that actually reparses.
+ * anything. `ensureFresh()` is the only place that actually reparses. Which
+ * pack a table is in is worked out each time instead: a pack note that comes,
+ * goes or moves changes that for notes that stay as they are.
  *
  * Constructed and `addChild`-ed by the plugin alongside `CampaignStore`
  * inside `onLayoutReady`. The plugin calls `ensureFresh()` once up front (the
@@ -73,16 +77,19 @@ export class TableStore extends Component {
 	 */
 	private async keepId(file: TFile, oldPath: string): Promise<void> {
 		const oldName = oldPath.slice(oldPath.lastIndexOf("/") + 1).replace(/\.md$/, "");
-		const id = this.cache.get(oldPath)?.table.id;
+		const renamed = this.cache.get(oldPath)?.table;
+		const id = renamed?.id;
 		if (id === undefined || id !== slugify(oldName) || id === slugify(file.basename)) return;
 		const names = new Set([id, asciiSlug(oldName)]);
 		if (CORE_TABLES.some((table) => names.has(table.id))) return;
+		// As in a campaign that uses its pack: two packs can both have that name.
+		const registry = buildRegistry(CORE_TABLES, this.userTables(), undefined, () => (renamed?.pack === undefined ? [] : [renamed.pack]));
 		const isUsed = this.userTables().some((table) =>
-			table.rows.some((row) => placeholders(row.text).some((name) => names.has(name) || slugify(name) === id))
+			table.rows.some((row) => placeholders(row.text).some((name) => registry.get(name, table)?.path === oldPath))
 		);
 		if (!isUsed || this.linksTo(file, [oldName, file.basename])) return;
 		await tryFileOp(
-			() => patchLazyFrontmatter(this.app, file.path, TABLE_CODEC, (fm) => ({ tableId: fm.tableId ?? id })),
+			() => patchLazyFrontmatter(this.app, file.path, TABLE_CODEC, (fm) => ({ ...fm, tableId: fm.tableId ?? id })),
 			`Couldn't save the old id of "${file.basename}": other tables that use {{${id}}} won't find it.`
 		);
 	}
@@ -134,6 +141,7 @@ export class TableStore extends Component {
 
 	private async refreshNow(): Promise<boolean> {
 		const notes = this.campaignStore.tableNotes();
+		const packsBefore = this.campaignStore.packs();
 		const seenPaths = new Set<string>();
 		const toldOf = new Set(this.unreadable);
 		let changed = false;
@@ -156,8 +164,10 @@ export class TableStore extends Component {
 				id,
 				name: note.file.basename,
 				source: "user",
+				category: fm?.category,
 				rows,
 				path: note.path,
+				pack: packOf(packsBefore, note.path),
 			};
 			this.cache.set(note.path, { mtime, table });
 			changed = true;
@@ -168,6 +178,15 @@ export class TableStore extends Component {
 				this.cache.delete(path);
 				changed = true;
 			}
+		}
+
+		// Also the tables that weren't read again, and packs that came meanwhile.
+		const packs = this.campaignStore.packs();
+		for (const [path, { mtime, table }] of [...this.cache]) {
+			const pack = packOf(packs, path);
+			if (pack === table.pack) continue;
+			this.cache.set(path, { mtime, table: { ...table, pack } });
+			changed = true;
 		}
 
 		for (const path of this.unreadable) if (!seenPaths.has(path)) this.unreadable.delete(path);

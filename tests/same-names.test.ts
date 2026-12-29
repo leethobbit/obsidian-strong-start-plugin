@@ -191,6 +191,17 @@ describe("two campaigns of the same name", () => {
 		expect(names(store().pcsOf("Old/Mill.md"))).toEqual(["Bob"]);
 	});
 
+	it("don't swap a note whose link has an old path: the first one has it, as in 0.9.0", async () => {
+		const { vault, model, store } = setup({
+			"A/Long/Mill/Mill.md": campaign("c-1"),
+			"B/Mill.md": campaign("c-2"),
+			"People/Ann.md": child("pc", "[[Old/Mill/Mill|Mill]]"),
+		});
+		expect(names(store().pcsOf("A/Long/Mill/Mill.md"))).toEqual(["Ann"]);
+		await renameCampaign(vault.app, model("B/Mill.md"), "Dell");
+		expect(vault.lazy("People/Ann.md").campaign).toBe("[[Old/Mill/Mill|Mill]]");
+	});
+
 	it("keep their own notes when one of them is renamed", async () => {
 		const { vault, model, members } = setup(notes);
 		await renameCampaign(vault.app, model("A/Mill/Mill.md"), "Dale");

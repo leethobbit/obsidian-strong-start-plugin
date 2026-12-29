@@ -105,12 +105,12 @@ describe("codec write -> prune -> read round trips", () => {
 		const roundTrip = (model: CampaignFm) => readCampaignFm(pruneEmpty(writeCampaignFm(model)));
 
 		it("representative model", () => {
-			const model: CampaignFm = { id: "c-1", system: "5e", status: "archived" };
+			const model: CampaignFm = { id: "c-1", system: "5e", dnd5e: "hide", packs: ["[[Dark]]", "[[Packs/Sea/Sea|Sea]]"], status: "archived" };
 			expect(roundTrip(model)).toEqual(model);
 		});
 
 		it("edge model: no system, default (active) status", () => {
-			const model: CampaignFm = { id: "c-1", system: undefined, status: "active" };
+			const model: CampaignFm = { id: "c-1", system: undefined, packs: [], status: "active" };
 			expect(roundTrip(model)).toEqual(model);
 		});
 	});
@@ -214,7 +214,8 @@ describe("codec write -> prune -> read round trips", () => {
 		const roundTrip = (model: TableFm) => readTableFm(pruneEmpty(writeTableFm(model)));
 
 		it("explicit tableId", () => {
-			expect(roundTrip({ tableId: "rumors-at-the-inn" })).toEqual({ tableId: "rumors-at-the-inn" });
+			const model: TableFm = { tableId: "rumors-at-the-inn", category: "plots" };
+			expect(roundTrip(model)).toEqual(model);
 		});
 
 		it("edge model: no tableId", () => {

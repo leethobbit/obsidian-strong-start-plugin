@@ -16,7 +16,7 @@ import { currentPath, noteRenamed } from "./src/lib/find-note";
 import { tryFileOp } from "./src/lib/notify";
 import { readRunClocks, RunClocks, type RunClock } from "./src/lib/run-clock";
 import { createRng } from "./src/lib/rng";
-import { buildRegistry, listed, type TableRegistry } from "./src/tables/registry";
+import { buildRegistry, listed, type LiveRegistry } from "./src/tables/registry";
 import { TableStore } from "./src/tables/table-store";
 import type { RollTable } from "./src/tables/types";
 import { CORE_TABLES } from "./src/content";
@@ -78,7 +78,7 @@ export default class LazyCampaignPlugin extends Plugin {
 	 * `refreshRegistry()`, never mutated in place, so consumers that read it
 	 * fresh on each roll (never captured at construction) pick up rebuilds
 	 * automatically. */
-	tables: TableRegistry | null = null;
+	tables: LiveRegistry | null = null;
 	/** One long-lived, unseeded generator reused for every UI roll (tests
 	 * build their own seeded one via `createRng(seed)` for determinism). */
 	rng: () => number = createRng();
@@ -428,9 +428,21 @@ export default class LazyCampaignPlugin extends Plugin {
 	/** Rebuild `this.tables` from `CORE_TABLES` + whatever `tableStore` has
 	 * currently parsed — the single seam every registry rebuild goes through
 	 * (initial build and every later table-store invalidation alike). Which
-	 * built-ins it lists follows the settings and the open campaign by itself. */
+	 * tables it lists follows the settings and the open campaign by itself. */
 	refreshRegistry(): void {
-		this.tables = buildRegistry(CORE_TABLES, this.tableStore?.userTables() ?? [], () => this.hiddenFeatures());
+		this.tables = this.registryFor(() => this.packsInUse());
+	}
+
+	/** The registry of a campaign that uses these packs (paths). */
+	registryFor(packs: () => readonly string[]): LiveRegistry {
+		return buildRegistry(CORE_TABLES, this.tableStore?.userTables() ?? [], () => this.hiddenFeatures(), packs);
+	}
+
+	/** Paths of the open campaign's packs. Without a campaign there is nothing
+	 * to go by, so all of them. */
+	packsInUse(): string[] {
+		const campaign = this.activeCampaign();
+		return (campaign ? this.store?.packsOf(campaign) : this.store?.packs()) ?? [];
 	}
 
 	private hiddenFeatures(): Set<string> {

@@ -9,6 +9,11 @@ const ROOT_PATH_LINK = /^\[\[([^\]|]+)\|\1\]\]$/;
 /** Can't be part of a link, but folders may have them in their names. */
 const BREAKS_LINKS = /[#^|[\]]/;
 
+/** If not, a link to this note has only its name to go by. */
+export function canLinkByPath(path: string): boolean {
+	return !BREAKS_LINKS.test(path);
+}
+
 /**
  * A wikilink to `note` that leads there from anywhere: by name, or by path if
  * another note is called the same. `alsoNamed` is the name of a note that is
@@ -21,7 +26,13 @@ export function noteLink(app: App, note: TFile, alsoNamed = ""): string {
 		alsoNamed.toLowerCase() === name ||
 		app.vault.getMarkdownFiles().some((other) => other.path !== note.path && other.basename.toLowerCase() === name);
 	const target = note.path.replace(/\.md$/, "");
-	return isShared && !BREAKS_LINKS.test(target) ? `[[${target}|${note.basename}]]` : `[[${note.basename}]]`;
+	return isShared && canLinkByPath(note.path) ? `[[${target}|${note.basename}]]` : `[[${note.basename}]]`;
+}
+
+/** Always by path: with the name alone, a second pack of that name, put into the
+ * vault later, could take this one's place without a word. */
+export function packLink(app: App, pack: TFile): string {
+	return noteLink(app, pack, pack.basename);
 }
 
 /**

@@ -1168,6 +1168,22 @@ body.is-tablet .strong-start-last-recap-toggle {
 	margin-top: 0;
 }
 
+.strong-start-tables-pack-category {
+	margin: var(--size-4-2) 0 0;
+	padding: 0 var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal);
+}
+
+.strong-start-tables-unused-packs {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-1) var(--size-4-2);
+	margin-top: var(--size-4-2);
+}
+
 .strong-start-tables-row {
 	flex: 0 0 auto;
 	padding: var(--size-4-1) var(--size-4-2);
@@ -3300,6 +3316,10 @@ body.is-tablet .strong-start-last-recap-toggle {
 	margin-top: var(--size-4-3);
 }
 
+.strong-start-foundation-packs-title {
+	margin: var(--size-4-4) 0 0;
+}
+
 .strong-start-session-zero-section {
 	position: relative;
 	margin-bottom: var(--size-4-2);
@@ -3358,6 +3378,15 @@ body.is-tablet .strong-start-last-recap-toggle {
 	margin: 0;
 	/* The box has no text to line up by. */
 	transform: translateY(var(--size-2-1));
+}
+
+/* Obsidian draws a box that is off like any other. */
+.strong-start-foundation-tools-row input:disabled {
+	opacity: 0.4;
+}
+
+.strong-start-foundation-tools-row input:disabled + div {
+	color: var(--text-muted);
 }
 
 .strong-start-loose-end {

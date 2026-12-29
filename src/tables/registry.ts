@@ -1,8 +1,7 @@
-// Pure — no `obsidian` import. Merges core + user tables; user tables shadow
-// core tables by id — that IS the customization mechanism (AGENTS.md "Built-in
-// content"). M5 wires real user-authored tables (parsed from `type: table`
-// notes) through this same `buildRegistry(core, user)` seam; M3 only ever
-// calls it with `user` omitted.
+// Pure — no `obsidian` import. Merges built-in and user tables. A user table
+// replaces a built-in with its id: that IS the customization mechanism
+// (AGENTS.md "Built-in content"). Each pack is a shelf of its own beside the
+// GM's own tables, so that two packs can both have an "Encounters".
 
 import { asciiSlug, slugify } from "../lib/slug";
 import type { RollTable } from "./types";
@@ -11,48 +10,71 @@ import type { RollTable } from "./types";
 const NAME_RE = /[\p{L}\p{N}]/u;
 
 export interface TableRegistry {
-	/** By id, or by the name of a user table: that is what a GM sees. Also a
-	 * built-in that isn't listed: a GM's own table can name it in braces, and
+	/** By id, or by the name of a user table: that is what a GM sees. `from` is
+	 * the table that asks: in a pack's table, a name means that pack's first.
+	 * Then come the GM's own tables, the open campaign's packs and the
+	 * built-ins. Also finds what isn't listed (a hidden built-in, a pack that
+	 * this campaign doesn't use): a GM's own table can name it in braces, and
 	 * their tables are shared by all campaigns. */
-	get(id: string): RollTable | undefined;
-	/** The tables to offer. */
+	get(id: string, from?: RollTable): RollTable | undefined;
+	/** The tables to offer. Two can have one id (`tableKey` in `packs.ts`). */
 	all(): RollTable[];
 }
 
-/** `hidden`: the features whose tables aren't listed. Asked each time, because
- * another campaign can be open by then. */
+export interface LiveRegistry extends TableRegistry {
+	/** For asking a lot at once, as a list of all tables does: works out only
+	 * once which packs the open campaign has. Don't keep it. */
+	snapshot(): TableRegistry;
+}
+
+/** `hidden`: the features whose tables aren't listed. `packsInUse`: the open
+ * campaign's packs (paths), the first one ahead. Both are asked each time,
+ * because another campaign can be open by then. */
 export function buildRegistry(
 	core: readonly RollTable[],
 	user: readonly RollTable[] = [],
-	hidden: () => ReadonlySet<string> = () => new Set()
-): TableRegistry {
-	const byId = new Map<string, RollTable>();
-	for (const table of core) byId.set(table.id, table);
-	const builtIn = new Set(byId.keys());
-	// Inserted after core, so a same-id user table overwrites (shadows) it —
-	// `Map` preserves the later `set()`'s value.
-	for (const table of withOwnIds(user.map((table) => asBefore(table, builtIn)))) byId.set(table.id, table);
+	hidden: () => ReadonlySet<string> = () => new Set(),
+	packsInUse: () => readonly string[] = () => []
+): LiveRegistry {
+	const builtIn = new Map(core.map((table) => [table.id, table]));
+	const shelfOf = (pack: string | undefined): Shelf => new Shelf(user.filter((table) => table.pack === pack), builtIn);
+	const own = shelfOf(undefined);
+	const packs = new Map([...new Set(user.flatMap(({ pack }) => pack ?? []))].sort().map((pack) => [pack, shelfOf(pack)]));
+	const inUse = (): Shelf[] => (packs.size === 0 ? [] : packsInUse().flatMap((pack) => packs.get(pack) ?? []));
 
-	const byName = new Map<string, RollTable>();
-	const users = [...byId.values()].filter((table) => table.source === "user");
-	// The id last: it can be the name a table had before it was renamed.
-	for (const nameOf of [(table: RollTable) => slugify(table.name), (table: RollTable) => asciiSlug(table.name), (table: RollTable) => asciiSlug(table.id)]) {
-		for (const table of users) {
-			const name = nameOf(table);
-			if (name.length > 0 && !byName.has(name)) byName.set(name, table);
-		}
-	}
-	/** A name in braces; also one a table had before, which is its id now. */
-	const named = (name: string): RollTable | undefined => {
-		const slug = slugify(name);
-		const byOldName = byId.get(slug);
-		return byName.get(slug) ?? (byOldName?.source === "user" ? byOldName : undefined);
-	};
+	const registry = (used: () => readonly Shelf[], hiddenNow: () => ReadonlySet<string>): TableRegistry => ({
+		get: (id, from) => {
+			const asking = from?.pack === undefined ? undefined : packs.get(from.pack);
+			return asking?.find(id) ?? own.find(id) ?? firstFound(used(), id) ?? builtIn.get(id) ?? firstFound([...packs.values()], id);
+		},
+		all: () => {
+			const shelves = used();
+			const isReplaced = (table: RollTable): boolean => table.source === "core" && shelves.some(({ byId }) => byId.has(table.id));
+			return [
+				...listed(own.withBuiltIn, hiddenNow()).filter((table) => !isReplaced(table)),
+				...shelves.flatMap(({ byId }) => [...byId.values()]),
+			];
+		},
+	});
 
 	return {
-		get: (id) => byId.get(id) ?? byName.get(id) ?? (NAME_RE.test(id) ? named(id) : undefined),
-		all: () => listed([...byId.values()], hidden()),
+		...registry(inUse, hidden),
+		snapshot: () => {
+			const [used, hiddenNow] = [inUse(), hidden()];
+			return registry(
+				() => used,
+				() => hiddenNow
+			);
+		},
 	};
+}
+
+function firstFound(shelves: readonly Shelf[], id: string): RollTable | undefined {
+	for (const shelf of shelves) {
+		const table = shelf.find(id);
+		if (table) return table;
+	}
+	return undefined;
 }
 
 /** Without the tables of hidden features. */
@@ -60,9 +82,48 @@ export function listed(tables: readonly RollTable[], hidden: ReadonlySet<string>
 	return tables.filter(({ feature }) => feature === undefined || !hidden.has(feature));
 }
 
+/** User tables that share their ids and names: the GM's own, or one pack's. */
+class Shelf {
+	readonly byId: ReadonlyMap<string, RollTable>;
+	/** The built-ins, each with this shelf's table in its place if there is one,
+	 * then the others. */
+	readonly withBuiltIn: readonly RollTable[];
+	private readonly byName = new Map<string, RollTable>();
+
+	constructor(
+		tables: readonly RollTable[],
+		private readonly builtIn: ReadonlyMap<string, RollTable>
+	) {
+		this.byId = new Map(withOwnIds(tables.map((table) => asBefore(table, builtIn))).map((table) => [table.id, table]));
+		this.withBuiltIn = [...new Map([...builtIn, ...this.byId]).values()];
+		// In this order: of two tables with one name, the one in a built-in's
+		// place has it.
+		const users = this.withBuiltIn.filter((table) => table.source === "user");
+		// The id last: it can be the name a table had before it was renamed.
+		for (const nameOf of [(table: RollTable) => slugify(table.name), (table: RollTable) => asciiSlug(table.name), (table: RollTable) => asciiSlug(table.id)]) {
+			for (const table of users) {
+				const name = nameOf(table);
+				if (name.length > 0 && !this.byName.has(name)) this.byName.set(name, table);
+			}
+		}
+	}
+
+	/** A name alone doesn't take a built-in's id. */
+	find(id: string): RollTable | undefined {
+		return this.byId.get(id) ?? (this.builtIn.has(id) ? undefined : (this.byName.get(id) ?? this.named(id)));
+	}
+
+	/** A name in braces; also one a table had before, which is its id now. */
+	private named(name: string): RollTable | undefined {
+		if (!NAME_RE.test(name)) return undefined;
+		const slug = slugify(name);
+		return this.byName.get(slug) ?? this.byId.get(slug);
+	}
+}
+
 /** Up to 0.7.0 only a-z and digits counted in a name, so "NPC names (имена)"
  * replaced the built-in `npc-names`. It still does. */
-function asBefore(table: RollTable, builtIn: ReadonlySet<string>): RollTable {
+function asBefore(table: RollTable, builtIn: ReadonlyMap<string, RollTable>): RollTable {
 	const id = asciiSlug(table.name);
 	return table.id === slugify(table.name) && builtIn.has(id) ? { ...table, id } : table;
 }

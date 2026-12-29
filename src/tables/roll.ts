@@ -17,11 +17,13 @@ export function placeholders(text: string): string[] {
 	return [...text.matchAll(PLACEHOLDER_RE)].map((match) => match[1].trim());
 }
 
-export function rollTable(id: string, registry: TableRegistry, rng: () => number): RollResult | null {
+/** Roll on a table: one of the registry's, or whatever has that id there. */
+export function rollTable(what: string | RollTable, registry: TableRegistry, rng: () => number): RollResult | null {
+	const table = typeof what === "string" ? registry.get(what) : what;
+	if (!table) return null;
 	const trace: RollResult["trace"] = [];
-	const text = expandTableRef(id, registry, rng, 0, new Set(), trace);
-	if (text === null) return null;
-	return { text, trace };
+	const text = expandTable(table, typeof what === "string" ? what : table.id, registry, rng, 0, new Set(), trace);
+	return text === null ? null : { text, trace };
 }
 
 /** "d6 · 3 entries": the die that a table stands for, weights included. */
@@ -48,35 +50,24 @@ function pickWeighted(table: RollTable, rng: () => number): string | null {
 	return table.rows[table.rows.length - 1].text;
 }
 
-function expandTableRef(
-	id: string,
+/** `calledAs`: for the trace, what the GM wrote. The stack holds tables, not
+ * ids: two packs can have a table with the same one. */
+function expandTable(
+	table: RollTable,
+	calledAs: string,
 	registry: TableRegistry,
 	rng: () => number,
 	depth: number,
-	stack: ReadonlySet<string>,
+	stack: ReadonlySet<RollTable>,
 	trace: RollResult["trace"]
 ): string | null {
-	const table = registry.get(id);
-	if (!table || depth > MAX_DEPTH || stack.has(table.id)) return null;
+	if (depth > MAX_DEPTH || stack.has(table)) return null;
 
 	const picked = pickWeighted(table, rng);
 	if (picked === null) return null;
 
-	trace.push({ tableId: id, result: picked });
-	const nextStack = new Set(stack);
-	nextStack.add(table.id);
-	return expandPlaceholders(picked, registry, rng, depth + 1, nextStack, trace);
-}
-
-function expandPlaceholders(
-	text: string,
-	registry: TableRegistry,
-	rng: () => number,
-	depth: number,
-	stack: ReadonlySet<string>,
-	trace: RollResult["trace"]
-): string {
-	return text.replace(PLACEHOLDER_RE, (match, rawToken: string) => {
+	trace.push({ tableId: calledAs, result: picked });
+	return picked.replace(PLACEHOLDER_RE, (match, rawToken: string) => {
 		const token = rawToken.trim();
 		if (token.length === 0) return match;
 
@@ -88,16 +79,8 @@ function expandPlaceholders(
 			return String(dice.total);
 		}
 
-		const table = registry.get(token);
-		if (!table) return match; // unresolvable table id: leave literal
-		if (depth > MAX_DEPTH || stack.has(table.id)) return match; // depth cap / cycle: leave literal
-
-		const picked = pickWeighted(table, rng);
-		if (picked === null) return match;
-
-		trace.push({ tableId: token, result: picked });
-		const nextStack = new Set(stack);
-		nextStack.add(table.id);
-		return expandPlaceholders(picked, registry, rng, depth + 1, nextStack, trace);
+		// No such table, no rows, a circle, or too deep: leave it as written.
+		const next = registry.get(token, table);
+		return (next && expandTable(next, token, registry, rng, depth + 1, new Set([...stack, table]), trace)) ?? match;
 	});
 }

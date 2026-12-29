@@ -2,7 +2,7 @@
 
 **Status: FROZEN — contract 1.0 (2026-07-12, M14).** From here the schema is **additive-only** until a 2.0: new note types and new optional fields may be added, but no existing field may change meaning, type, or default. Two exceptions, both in plugin 1.0, and neither changes what is in a note: a campaign's `system` now decides whether the 5e tools show, and a character's `level` may be 0-99 instead of 1-20. Every addition still lands in the same commit as its codec change.
 
-All plugin state on a note lives under **one top-level frontmatter key: `lazyCampaign`** (a nested object). The key predates the plugin's rename to Strong Start (2026-07-14) and is deliberately KEPT — it is part of the frozen 1.0 contract, every existing vault carries it, and renaming it would be a 2.0 break for zero user-visible gain. Do not "modernize" it. Notes are discovered by scanning `app.metadataCache` for `frontmatter.lazyCampaign?.type` — never by folder location. Folders are tidy defaults; a note moved anywhere in the vault keeps working.
+All plugin state on a note lives under **one top-level frontmatter key: `lazyCampaign`** (a nested object). The key predates the plugin's rename to Strong Start (2026-07-14) and is deliberately KEPT — it is part of the frozen 1.0 contract, every existing vault carries it, and renaming it would be a 2.0 break for zero user-visible gain. Do not "modernize" it. Notes are discovered by scanning `app.metadataCache` for `frontmatter.lazyCampaign?.type` — never by folder location. Folders are tidy defaults; a note moved anywhere in the vault keeps working. The one exception is a pack: which tables belong to it goes by its folder (see "Pack").
 
 General rules:
 
@@ -27,10 +27,14 @@ lazyCampaign:
   id: c-4k2j9x          # stable; survives rename/move
   system: "5e"          # free string; decides whether the 5e tools show (since plugin 1.0)
   dnd5e: show           # optional: show | hide; absent = the system decides (added in plugin 1.0)
+  packs: ["[[Packs/Shadowdark/Shadowdark|Shadowdark]]"]
+                              # optional: links to the pack notes it uses (added in plugin 1.0)
   status: active        # active | archived; absent = active
 ```
 
 `system` is a free string, kept as typed; a number below 1000 without quotes (`system: 3.5`) counts as text. Up to plugin 0.9.0 nothing read it. Since plugin 1.0 it decides whether the campaign shows the 5e tools (features with `is5e` in `src/features.ts`): empty, any wording of 5e, or D&D without an older edition shows them, any other name hides them (`is5e` in `src/campaigns/game-system.ts`). `dnd5e` is the GM's own choice and wins over that. The "5e tools" box writes it when the choice differs from what the system says at that moment, and removes it when they agree; a later change of `system` leaves it alone. The feature toggles in the settings come first: what is off there shows in no campaign. All of this is about what is shown. No note data depends on it, so what counts as 5e may be refined later. By hand, `on`/`off`, `yes`/`no` and `true`/`false` work as well.
+
+`packs` names the packs whose tables the campaign shows (see "Pack"). The order counts: if two of them have a table with the same id, the first one's is used. Only pack notes count, so a link that also fits the campaign itself, or a location, means the pack. The plugin always writes the path (`[[Packs/Shadowdark/Shadowdark|Shadowdark]]`), unless there is one of `# ^ | [ ]` in it, which no link can have. A name alone, written by hand, works too; if it fits several packs, the one whose folder the campaign note is in counts, then the one that Obsidian leads to, then the first by path. A link that leads to no pack is kept and does nothing: unlike a campaign link, a path is never taken for a pack somewhere else that only has the same name (it is enough if the end of the pack's path is the same). The one exception is a path to a campaign, or to a note that belongs to one, such as a location: Obsidian itself writes it when it takes the name for that note, so the name at its end counts. Nothing is matched by `system`.
 
 Managed body sections (scaffolded once, then user-owned; parsed leniently, never rewritten wholesale):
 `## Campaign pitch` · `## Six truths` (bullet list) · `## Fronts` (one `### <Front>` each: goal line, `- [ ]` grim portents, doom line) · `## House rules`.
@@ -178,6 +182,8 @@ lazyCampaign:
   type: table
   tableId: rumors-at-the-inn   # optional; defaults to filename slug. Same id as a
                                # built-in table SHADOWS (replaces) that built-in.
+  category: places             # optional: characters | places | plots | items | monsters. The heading
+                               # it goes under in its pack's list (added in plugin 1.0)
 ```
 
 Rows are parsed from the body, first match wins:
@@ -185,9 +191,20 @@ Rows are parsed from the body, first match wins:
 1. **Die-range markdown table** — the first table whose first column parses as die ranges (`1`, `2-5`, `6-10`, `96-00`); range width = row weight.
 2. **Bullet list** — each top-level `-` bullet is a uniform-weight row.
 
-The filename slug is lowercase with dashes, and keeps the letters of every alphabet (`Слухи.md` → `слухи`). The slugs of 0.7.0 and older, which kept only a-z and digits, still work in `{{...}}`. When a note without a `tableId` is renamed while other tables refer to it, the plugin writes the old id into it, unless it is a built-in's. If two notes have the same id, the one named like the id keeps it, else the first by path, and the other goes by its name. A table whose old slug is a built-in's id (`NPC names (имена).md`) replaces that built-in, as it always did.
+The filename slug is lowercase with dashes, and keeps the letters of every alphabet (`Слухи.md` → `слухи`). The slugs of 0.7.0 and older, which kept only a-z and digits, still work in `{{...}}`. When a note without a `tableId` is renamed while other tables refer to it, the plugin writes the old id into it, unless it is a built-in's. If two notes have the same id, the one named like the id keeps it, else the first by path, and the other goes by its name. That is among the GM's own tables, and within each pack: tables of two packs, or of a pack and the GM, can have the same id. A table whose old slug is a built-in's id (`NPC names (имена).md`) replaces that built-in, as it always did.
 
-Row text may contain `{{...}}` placeholders: a dice expression (`{{1d4}}`), another table's id (`{{npc-names}}`), or the name of a custom table (`{{Rumors at the inn}}`). Expansion is recursive (depth cap 8, cycle-safe); unresolvable placeholders render literally. A built-in that the open campaign doesn't list (5e monsters, in a campaign of another game) still works in placeholders, because custom tables are shared by all campaigns.
+Row text may contain `{{...}}` placeholders: a dice expression (`{{1d4}}`), another table's id (`{{npc-names}}`), or the name of a custom table (`{{Rumors at the inn}}`). Expansion is recursive (depth cap 8, cycle-safe); unresolvable placeholders render literally. An id or name is looked up in this order: the pack of the table that asks, the GM's own tables, the open campaign's packs, the built-ins, and last the packs that the campaign doesn't use. A name alone doesn't take a built-in's id. So a built-in that the open campaign doesn't list (5e monsters, in a campaign of another game) still works in placeholders, because the GM's own tables are shared by all campaigns, and so does a table of a pack that isn't used there.
+
+### Pack — `type: pack` (added in plugin 1.0)
+
+```yaml
+lazyCampaign:
+  type: pack
+```
+
+A pack is a folder with a pack note in it. It is called what the note is called, and the body is the author's. Every `type: table` note in that folder or below belongs to the pack, by its place alone, so that a folder copied into the vault works at once; if pack notes are nested, the nearest one counts, and the inner pack stands on its own: the outer one's tables aren't its own, and a campaign picks each by itself. Of two pack notes in one folder the one with the shorter name has the tables, so that a copy ("Dark 1", "Copy of Dark") doesn't take them from the original; if both are as long, the first by path. A table moved out of the folder is one of the GM's own again. A pack note in the vault's root has no folder of its own, and no tables.
+
+A pack's tables show, and replace built-ins, only in campaigns that name the pack in `packs`. All other custom tables are the GM's own and show in every campaign.
 
 ## Secret carry-over semantics
 

@@ -4,12 +4,14 @@ import { renderBulletRows } from "../sessions/bullet-list";
 import { frontFromWizardInput, renderFronts, type WizardFrontInput } from "./fronts";
 import type { CampaignModel, CampaignStatus, Dnd5eChoice } from "./types";
 import type { LazyCodec } from "../lib/frontmatter";
-import { asText } from "../lib/lazy-list";
+import { asText, readTextList } from "../lib/lazy-list";
 
 export interface CampaignFm {
 	id: string;
 	system?: string;
 	dnd5e?: Dnd5eChoice;
+	/** Links to pack notes, the first one ahead. */
+	packs: string[];
 	status: CampaignStatus;
 }
 
@@ -27,7 +29,13 @@ export function readCampaignFm(fm: unknown): CampaignFm | null {
 			? (source.status as CampaignStatus)
 			: "active";
 
-	return { id: source.id, status, system: readSystem(source.system), dnd5e: readChoice(source.dnd5e) };
+	return {
+		id: source.id,
+		status,
+		system: readSystem(source.system),
+		dnd5e: readChoice(source.dnd5e),
+		packs: readTextList(source.packs).map(asLink),
+	};
 }
 
 /** Without quotes, YAML makes numbers of `3.5` and of `5e14`. The first is still
@@ -35,6 +43,11 @@ export function readCampaignFm(fm: unknown): CampaignFm | null {
 function readSystem(value: unknown): string | undefined {
 	if (typeof value === "number" && !(value < 1000)) return undefined;
 	return asText(value) ?? undefined;
+}
+
+/** `[[Packs/Dark/Dark|Dark]]` without quotes is a list to YAML, brackets gone. */
+function asLink(text: string): string {
+	return text.includes("[[") ? text : `[[${text}]]`;
 }
 
 /** Also as someone would write it by hand. */
@@ -48,12 +61,13 @@ function readChoice(value: unknown): Dnd5eChoice | undefined {
 /** Strict writer: canonical shape. Absent-state markers (`""`, and `status`
  * left as `""` for the default "active") are pruned by `lib/frontmatter.ts`
  * on write, not here. */
-export function writeCampaignFm(model: Pick<CampaignModel, "id" | "system" | "dnd5e" | "status">): Record<string, unknown> {
+export function writeCampaignFm(model: Pick<CampaignModel, "id" | "system" | "dnd5e" | "packs" | "status">): Record<string, unknown> {
 	return {
 		type: "campaign",
 		id: model.id,
 		system: model.system ?? "",
 		dnd5e: model.dnd5e ?? "",
+		packs: model.packs ?? [],
 		status: model.status === "archived" ? "archived" : "",
 	};
 }

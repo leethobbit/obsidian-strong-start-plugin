@@ -11,7 +11,7 @@ import { tryFileOp } from "../../lib/notify";
 import { UnreadableNote } from "../../lib/unreadable-note";
 import { lazyFromText, patchLazyFrontmatter } from "../../lib/frontmatter";
 import { CAMPAIGN_CODEC, type CampaignFm } from "../../campaigns/campaign-schema";
-import { readCampaignBody } from "../../campaigns/campaign-files";
+import { dropPackLink, readCampaignBody, setPackUsed } from "../../campaigns/campaign-files";
 import {
 	addFront,
 	indexOfFront,
@@ -35,6 +35,8 @@ import { renderListSectionEditor, type SectionEditorCtx } from "../prep/steps/li
 import { rollTable } from "../../tables/roll";
 import type { RollResult } from "../../tables/types";
 import { campaignHas5e, is5e, systemHas5e } from "../../campaigns/game-system";
+import { displayText } from "../../sessions/link-list";
+import { packChoices, renderPackIntro, renderPackRow } from "./pack-rows";
 import { FEATURES, featureEnabled } from "../../features";
 import type { CampaignModel } from "../../campaigns/types";
 import type { LazyCampaignView } from "../lazy-view";
@@ -116,14 +118,17 @@ export class FoundationPanel {
 	/** The fields on screen. */
 	private fields: CardField[] = [];
 	private readonly failedFieldSaves = new Map<HTMLInputElement, FailedSave>();
-	/** The campaign's system, and its own choice about the 5e tools, as the note
-	 * has them. */
-	private details: CampaignDetails = { system: "" };
+	/** The campaign's system, its own choice about the 5e tools, and the links to
+	 * its packs, as the note has them. */
+	private details: CampaignDetails = { system: "", packs: [] };
 	private updateToolsRow: (() => void) | null = null;
-	/** Saves of the "5e tools" box on their way. */
-	private toolsSaves = 0;
+	private updatePackRows: (() => void) | null = null;
+	/** Saves of the boxes on their way. */
+	private boxSaves = 0;
 	/** The row was drawn while the settings have the 5e tools off. */
 	private toolsRowOff = false;
+	/** The packs there were when their boxes were drawn. */
+	private drawnPacks = "";
 	/** The campaign note the cards on screen were drawn from. */
 	private drawnPath: string | null = null;
 	private readonly unreadable = new UnreadableNote();
@@ -172,8 +177,8 @@ export class FoundationPanel {
 		}
 
 		const path = campaign.path;
-		// No note: the settings were changed.
-		if (changedPaths.size === 0 && this.drawnPath === path && this.toolsRowOff !== this.toolsAreOff()) this.rebuildQueue?.request();
+		// The settings were changed, or a pack.
+		if (this.drawnPath === path && (this.toolsRowOff !== this.toolsAreOff() || this.drawnPacks !== this.packsNow())) this.rebuildQueue?.request();
 		if (!changedPaths.has(path)) return; // an unrelated note changed — nothing here reads it.
 
 		if (isSelfWrite(path)) {
@@ -836,7 +841,7 @@ export class FoundationPanel {
 		void renderMarkdown(this.view.app, rules, proseEl, campaign.path, component);
 	}
 
-	// ---- Campaign details card (the `system` and `dnd5e` fm fields) ------------
+	// ---- Campaign details card (the `system`, `dnd5e` and `packs` fm fields) ----
 
 	private renderDetailsCard(shell: HTMLElement, campaign: CampaignModel): void {
 		const card = shell.createDiv({ cls: "strong-start-card" });
@@ -849,6 +854,7 @@ export class FoundationPanel {
 		});
 		input.value = this.details.system;
 		this.renderToolsRow(card, campaign);
+		this.renderPacks(card, campaign);
 
 		/** What the note holds, as of the last save that worked. */
 		let stored = this.details.system;
@@ -905,7 +911,7 @@ export class FoundationPanel {
 			}
 			if (this.drawnPath === campaign.path) {
 				this.details.system = system;
-				this.followTools();
+				this.followBoxes();
 			}
 			return system;
 		} finally {
@@ -942,7 +948,17 @@ export class FoundationPanel {
 			);
 		};
 		this.updateToolsRow();
-		this.view.registerDomEvent(box, "change", () => void this.pending.track(this.writeTools(campaign, box.checked)));
+		this.view.registerDomEvent(box, "change", () => {
+			const show = box.checked;
+			// Only a choice that differs from what the system says is kept, so that
+			// the system can decide again.
+			this.saveBox(campaign, () =>
+				patchLazyFrontmatter(this.view.app, campaign.path, CAMPAIGN_CODEC, (fm): CampaignFm => ({
+					...fm,
+					dnd5e: show === systemHas5e(fm.system) ? undefined : show ? "show" : "hide",
+				}))
+			);
+		});
 	}
 
 	private toolsAreOff(): boolean {
@@ -950,36 +966,87 @@ export class FoundationPanel {
 		return !FEATURES.some((feature) => feature.is5e && featureEnabled(settings, feature.id));
 	}
 
+	/** A box for each pack in the vault, and for each link to one that isn't
+	 * there: deleted, or not synced to this device yet. */
+	private renderPacks(card: HTMLElement, campaign: CampaignModel): void {
+		this.updatePackRows = null;
+		this.drawnPacks = this.packsNow();
+		const store = this.view.plugin.store;
+		if (!store) return;
+		const choices = packChoices(this.view.plugin);
+		const gone = this.goneLinks(campaign);
+		if (choices.length + gone.length === 0) return;
+
+		renderPackIntro(card);
+		const boxes = choices.map((choice) => {
+			const box = renderPackRow(card, { key: `foundation-pack-${choice.path}`, name: choice.name, hint: choice.hint });
+			this.view.registerDomEvent(box, "change", () => {
+				const use = box.checked;
+				this.saveBox(campaign, () => setPackUsed(this.view.app, store, campaign, choice.path, use));
+			});
+			return { box, path: choice.path, cannotLink: choice.cannotLink };
+		});
+		const goneBoxes = gone.map((link) => {
+			const hint = "Not in this vault. Untick it if it's gone for good.";
+			const box = renderPackRow(card, { key: `foundation-pack-${link}`, name: displayText(link), hint });
+			this.view.registerDomEvent(box, "change", () => {
+				if (!box.checked) this.saveBox(campaign, () => dropPackLink(this.view.app, campaign, link));
+			});
+			return box;
+		});
+
+		this.updatePackRows = () => {
+			const used = store.packsOf({ path: campaign.path, packs: this.details.packs });
+			for (const { box, path, cannotLink } of boxes) {
+				box.checked = used.includes(path);
+				box.disabled = cannotLink && !box.checked;
+			}
+			for (const box of goneBoxes) box.checked = true;
+			if (JSON.stringify(this.goneLinks(campaign)) !== JSON.stringify(gone)) this.rebuildQueue?.request();
+		};
+		this.updatePackRows();
+	}
+
+	private goneLinks(campaign: CampaignModel): string[] {
+		const store = this.view.plugin.store;
+		return this.details.packs.filter((link) => store?.linkedPack(link, campaign.path) === null);
+	}
+
+	/** What the boxes show about the packs, whichever campaign it is. */
+	private packsNow(): string {
+		return JSON.stringify(packChoices(this.view.plugin));
+	}
+
 	/** Show what the note says by now. Not during a press, and not with a newer
-	 * choice on its way: the box would change under the mouse, and the click would
+	 * choice on its way: a box would change under the mouse, and the click would
 	 * turn it back. */
-	private followTools(): void {
+	private followBoxes(): void {
 		this.view.pointer.whenFree(() => {
-			if (this.toolsSaves === 0) this.updateToolsRow?.();
+			if (this.boxSaves > 0) return;
+			this.updateToolsRow?.();
+			this.updatePackRows?.();
 		});
 	}
 
-	/** Only a choice that differs from what the system says is kept, so that the
-	 * system can decide again. */
-	private async writeTools(campaign: CampaignModel, show: boolean): Promise<void> {
-		this.toolsSaves++;
+	private saveBox(campaign: CampaignModel, save: () => Promise<CampaignFm>): void {
+		void this.pending.track(this.writeBox(campaign, save));
+	}
+
+	private async writeBox(campaign: CampaignModel, save: () => Promise<CampaignFm>): Promise<void> {
+		this.boxSaves++;
 		const done = beginSelfWrite(currentPath(this.view.app, campaign.path));
 		try {
-			const saved = await tryFileOp(
-				() =>
-					patchLazyFrontmatter(this.view.app, campaign.path, CAMPAIGN_CODEC, (fm): CampaignFm => ({
-						...fm,
-						dnd5e: show === systemHas5e(fm.system) ? undefined : show ? "show" : "hide",
-					})),
-				"Couldn't save that change — check the console for details."
-			);
+			const saved = await tryFileOp(save, "Couldn't save that change — check the console for details.");
 			if (!saved) return;
-			if (this.drawnPath === campaign.path) this.details.dnd5e = saved.dnd5e;
+			if (this.drawnPath === campaign.path) {
+				this.details.dnd5e = saved.dnd5e;
+				this.details.packs = saved.packs;
+			}
 			this.retryFailed(campaign);
 		} finally {
 			done();
-			this.toolsSaves--;
-			this.followTools(); // if it failed, back to what the note says
+			this.boxSaves--;
+			this.followBoxes(); // if it failed, back to what the note says
 		}
 	}
 
@@ -1010,9 +1077,9 @@ export class FoundationPanel {
 	}
 }
 
-type CampaignDetails = { system: string } & Pick<CampaignModel, "dnd5e">;
+type CampaignDetails = { system: string } & Pick<CampaignFm, "dnd5e" | "packs">;
 
 function detailsIn(text: string): CampaignDetails {
 	const fm = CAMPAIGN_CODEC.read(lazyFromText(text));
-	return { system: fm?.system ?? "", dnd5e: fm?.dnd5e };
+	return { system: fm?.system ?? "", dnd5e: fm?.dnd5e, packs: fm?.packs ?? [] };
 }

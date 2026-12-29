@@ -1,4 +1,5 @@
 import { FuzzySuggestModal, Notice, type App } from "obsidian";
+import { packName } from "../../tables/packs";
 import { rollTable } from "../../tables/roll";
 import type { RollTable } from "../../tables/types";
 import type LazyCampaignPlugin from "../../../main";
@@ -23,13 +24,13 @@ export class RollTableSuggestModal extends FuzzySuggestModal<RollTable> {
 	}
 
 	getItemText(item: RollTable): string {
-		return item.name;
+		return item.pack === undefined ? item.name : `${item.name} (${packName(item.pack)})`;
 	}
 
 	onChooseItem(item: RollTable): void {
 		const registry = this.plugin.tables;
 		if (!registry) return;
-		const result = rollTable(item.id, registry, this.plugin.rng);
+		const result = rollTable(item, registry, this.plugin.rng);
 		if (!result) {
 			new Notice("That table has no rows to roll.");
 			return;

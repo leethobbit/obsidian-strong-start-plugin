@@ -1,13 +1,17 @@
 import { Notice, setIcon } from "obsidian";
 import { textField } from "../../lib/form-fields";
 import { confirmDiscard } from "../../lib/confirm-discard";
+import { currentPath } from "../../lib/find-note";
 import { tryFileOp } from "../../lib/notify";
 import { mountRollChip, renderInspireControl, type RegisterDomEvent } from "../roll-chip";
+import { packName } from "../../tables/packs";
 import { rollTable } from "../../tables/roll";
 import { campaignFolderExists, createCampaignNote, CreateCampaignModal, SYSTEM_FIELD } from "../../campaigns/create-campaign";
 import { createPcNote } from "../../roster/entity-files";
 import { renderFrontsHint } from "./fronts-hint";
+import { packChoices, renderPackIntro, renderPackRow } from "./pack-rows";
 import type { WizardFrontInput } from "../../campaigns/fronts";
+import type { TableRegistry } from "../../tables/registry";
 import type { RollResult } from "../../tables/types";
 import type { CampaignModel } from "../../campaigns/types";
 import type { LazyCampaignView } from "../lazy-view";
@@ -64,6 +68,8 @@ export class CampaignWizardPanel {
 	private name = "";
 	private nameError: string | null = null;
 	private system = "";
+	/** Paths of the packs it is going to use, in the order they were ticked. */
+	private packs: string[] = [];
 	private pitch = "";
 	private truths: string[] = Array.from({ length: TRUTHS_COUNT }, () => "");
 	private fronts: WizardFrontDraft[] = [];
@@ -76,6 +82,7 @@ export class CampaignWizardPanel {
 
 	render(container: HTMLElement): void {
 		this.containerEl = container;
+		this.packs = this.packs.map((path) => currentPath(this.view.app, path)); // one can have been renamed
 		container.empty();
 
 		const shell = container.createDiv({ cls: "strong-start-wizard-shell" });
@@ -119,8 +126,12 @@ export class CampaignWizardPanel {
 	};
 
 	private rollTable(id: string): RollResult | null {
-		const registry = this.view.plugin.tables;
-		return registry ? rollTable(id, registry, this.view.plugin.rng) : null;
+		return rollTable(id, this.tables(), this.view.plugin.rng);
+	}
+
+	/** As the new campaign will have them, not the one that is open. */
+	private tables(): TableRegistry {
+		return this.view.plugin.registryFor(() => this.packs);
 	}
 
 	// ---- Progress dots + nav ------------------------------------------------
@@ -215,6 +226,7 @@ export class CampaignWizardPanel {
 			},
 		});
 		systemInput.setAttribute("data-key", "wizard-system");
+		this.renderPacks(container);
 
 		container.createEl("p", {
 			cls: "strong-start-hint",
@@ -232,7 +244,7 @@ export class CampaignWizardPanel {
 		renderInspireControl({
 			container: container.createDiv(),
 			tableIds: [PITCH_TABLE_ID],
-			getTable: (id) => this.view.plugin.tables?.get(id),
+			getTable: (id) => this.tables().get(id),
 			rollTable: (id) => this.rollTable(id),
 			registerDomEvent: this.registerDomEvent,
 			buttonText: "Need a spark?",
@@ -262,6 +274,20 @@ export class CampaignWizardPanel {
 				if (await this.view.plugin.createStarterCampaignAndOpen()) this.options.onCreated();
 			})();
 		});
+	}
+
+	private renderPacks(container: HTMLElement): void {
+		const choices = packChoices(this.view.plugin);
+		if (choices.length === 0) return;
+		renderPackIntro(container);
+		for (const { path, name, hint, cannotLink } of choices) {
+			const box = renderPackRow(container, { key: `wizard-pack-${path}`, name, hint });
+			box.checked = this.packs.includes(path);
+			box.disabled = cannotLink && !box.checked;
+			this.view.registerDomEvent(box, "change", () => {
+				this.packs = this.packs.filter((other) => other !== path).concat(box.checked ? path : []);
+			});
+		}
 	}
 
 	// ---- Step 2: six truths --------------------------------------------------
@@ -483,6 +509,8 @@ export class CampaignWizardPanel {
 
 		const system = this.system.trim();
 		if (system.length > 0) summary.createEl("p", { text: `System: ${system}` });
+		const packs = this.packs.filter((path) => this.view.app.vault.getFileByPath(path) !== null); // one can be deleted by now
+		if (packs.length > 0) summary.createEl("p", { text: `Packs: ${packs.map(packName).join(", ")}` });
 
 		const pitch = this.pitch.trim();
 		if (pitch.length > 0) summary.createEl("p", { text: pitch });
@@ -535,7 +563,7 @@ export class CampaignWizardPanel {
 
 		const system = this.system.trim();
 		const created = await tryFileOp(
-			() => createCampaignNote(this.view.app, plugin.settings.campaignRoot, name, system, { pitch: this.pitch, truths, fronts }),
+			() => createCampaignNote(this.view.app, plugin.settings.campaignRoot, name, system, { pitch: this.pitch, truths, fronts, packs: this.packs }),
 			"Couldn't create the campaign — check the console for details."
 		);
 		if (!created) return;

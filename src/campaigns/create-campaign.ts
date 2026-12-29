@@ -3,7 +3,9 @@ import { FormModal } from "../lib/form-modal";
 import { textField } from "../lib/form-fields";
 import { tryFileOp } from "../lib/notify";
 import { createLazyNote } from "../lib/frontmatter";
+import { findNote } from "../lib/find-note";
 import { newId } from "../lib/id";
+import { packLink } from "../lib/note-link";
 import { toSafeFilename } from "../lib/slug";
 import { buildCampaignBody, campaignBodyScaffold, writeCampaignFm } from "./campaign-schema";
 import type { WizardFrontInput } from "./fronts";
@@ -21,6 +23,8 @@ export interface CampaignCreateExtras {
 	pitch?: string;
 	truths?: readonly string[];
 	fronts?: readonly WizardFrontInput[];
+	/** Paths of the pack notes it uses. */
+	packs?: readonly string[];
 }
 
 /** Shared create-note flow for both the quick-create modal below and the
@@ -51,7 +55,11 @@ export async function createCampaignNote(
 	const body = extras
 		? buildCampaignBody(extras.pitch ?? "", extras.truths ?? [], extras.fronts ?? [])
 		: campaignBodyScaffold();
-	const file = await createLazyNote(app, filePath, writeCampaignFm({ id, system, status: "active" }), body);
+	const packs = (extras?.packs ?? []).flatMap((path) => {
+		const note = findNote(app, path);
+		return note ? [packLink(app, note)] : [];
+	});
+	const file = await createLazyNote(app, filePath, writeCampaignFm({ id, system, packs, status: "active" }), body);
 
 	return { file, id };
 }

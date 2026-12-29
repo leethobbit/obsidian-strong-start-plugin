@@ -66,25 +66,27 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 			.sort((a, b) => rank(a) - rank(b) || a.path.length - b.path.length);
 	};
 
-	/** Rename as Obsidian 1.15 does, and update the campaign links: one that now
-	 * leads elsewhere gets the new name of the note it led to before. */
+	/** Rename as Obsidian 1.15 does, and update the links to campaigns and packs:
+	 * one that now leads elsewhere gets the new name of the note it led to before. */
 	const renameFile = async (what: TFile | FakeFolder, to: string): Promise<void> => {
 		const links = [...files.values()].flatMap(({ file, text }) => {
-			const link = (frontmatter(text).lazyCampaign as Lazy | undefined)?.campaign;
-			const linkpath = typeof link === "string" ? /^\[\[([^\]|#]+)/.exec(link)?.[1] : undefined;
-			const dests = linkpath === undefined ? [] : linkDests(linkpath, file.path);
-			return linkpath !== undefined && dests.length > 0 ? [{ file, linkpath, dest: dests[0], paths: dests.map((d) => d.path).join() }] : [];
+			const lazy = frontmatter(text).lazyCampaign as Lazy | undefined;
+			return [lazy?.campaign, ...(Array.isArray(lazy?.packs) ? lazy.packs : [])].flatMap((link) => {
+				const linkpath = typeof link === "string" ? /^\[\[([^\]|#]+)/.exec(link)?.[1] : undefined;
+				const dests = linkpath === undefined ? [] : linkDests(linkpath, file.path);
+				return linkpath !== undefined && dests.length > 0 ? [{ file, link, linkpath, dest: dests[0], paths: dests.map((d) => d.path).join() }] : [];
+			});
 		});
 		const inside = what instanceof TFile ? [what.path] : [...files.keys()].filter((path) => path.startsWith(`${what.path}/`));
 		const oldPath = what.path;
 		for (const path of inside) rename(path, to + path.slice(oldPath.length));
-		for (const { file, linkpath, dest, paths } of links) {
+		for (const { file, link, linkpath, dest, paths } of links) {
 			const now = linkDests(linkpath, file.path);
 			if (now.length > 0 && now.map((d) => d.path).join() === paths) continue;
 			const named = linkDests(dest.basename, file.path);
 			const text = named.length === 1 && named[0] === dest ? dest.basename : `${dest.path.slice(0, -3)}|${dest.basename}`;
 			if (text.split("|")[0] === linkpath) continue;
-			await write(file, (raw) => raw.replace(/"\[\[.*?\]\]"/, () => JSON.stringify(`[[${text}]]`)));
+			await write(file, (raw) => raw.replace(JSON.stringify(link), () => JSON.stringify(`[[${text}]]`)));
 		}
 	};
 	const stale = new Map<string, Lazy>();

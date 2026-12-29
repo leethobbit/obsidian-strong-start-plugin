@@ -1,17 +1,18 @@
 import { Component, TFile, type App } from "obsidian";
 import { asLazy } from "../lib/frontmatter";
-import { campaignAround, campaignNamed } from "./campaign-link";
+import { campaignAround, campaignNamed, packNamed } from "./campaign-link";
 import { readCampaignFm } from "./campaign-schema";
 import { readSessionFm } from "../sessions/session-schema";
 import { readLocationFm, readNpcFm, readPcFm, readQuestFm } from "../roster/entity-schema";
 import { readSessionZeroFm } from "../checklist/session-zero-schema";
 import { readMonsterFm, type MonsterNoteModel } from "../dnd5e/monster-schema";
+import { sortPacks } from "../tables/packs";
 import type { CampaignModel } from "./types";
 import type { SessionModel } from "../sessions/types";
 import type { SessionZeroModel } from "../checklist/types";
 import type { LocationNoteModel, NpcNoteModel, PcModel, QuestNoteModel } from "../roster/types";
 
-type ManagedType = "campaign" | "session" | "session-zero" | "pc" | "npc" | "location" | "quest" | "monster" | "table";
+type ManagedType = "campaign" | "session" | "session-zero" | "pc" | "npc" | "location" | "quest" | "monster" | "table" | "pack";
 
 interface IndexedNote {
 	path: string;
@@ -178,6 +179,7 @@ export class CampaignStore extends Component {
 				path: note.path,
 				system: fm.system,
 				dnd5e: fm.dnd5e,
+				packs: fm.packs,
 				status: fm.status,
 			});
 		}
@@ -314,8 +316,24 @@ export class CampaignStore extends Component {
 		return null;
 	}
 
-	/** Table notes (`type: table`) anywhere in the vault — tables are
-	 * vault-global, not scoped to a campaign (AGENTS.md, SCHEMA.md). Consumed
+	/** Paths of the pack notes (`type: pack`), by name. */
+	packs(): string[] {
+		return sortPacks([...this.index.values()].filter((note) => note.type === "pack").map((note) => note.path));
+	}
+
+	/** Path of the pack that `link`, in the campaign note at `campaignPath`,
+	 * names. Null if there is no such pack (any more). */
+	linkedPack(link: string, campaignPath: string): string | null {
+		return packNamed(this.app, this.packs(), link, campaignPath);
+	}
+
+	/** Paths of the packs that a campaign uses, in its own order. */
+	packsOf(campaign: Pick<CampaignModel, "path" | "packs">): string[] {
+		return [...new Set((campaign.packs ?? []).flatMap((link) => this.linkedPack(link, campaign.path) ?? []))];
+	}
+
+	/** Table notes (`type: table`) anywhere in the vault: which campaigns show
+	 * them depends on the pack they are in (`tables/packs.ts`). Consumed
 	 * by `tables/table-store.ts` to build the user-table half of the rolling
 	 * registry. */
 	tableNotes(): { path: string; file: TFile; fm: Record<string, unknown> }[] {

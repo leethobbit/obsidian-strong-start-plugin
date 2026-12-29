@@ -89,6 +89,83 @@ describe("a table note that can't be read", () => {
 	});
 });
 
+describe("tables in a pack", () => {
+	const pack = { lazy: { type: "pack" } };
+	const packsOf = (store: TableStore) => Object.fromEntries(store.userTables().map(({ path, pack }) => [path, pack]));
+
+	it("belong to it by their folder, also when only the pack note changes", async () => {
+		const { vault, store, rename } = await setup({
+			"P/Dark/Dark.md": pack,
+			"P/Dark/Wilds/Encounters.md": note("- ghoul", { category: "Monsters" }),
+			"T/Encounters.md": note("- goblin"),
+		});
+		expect(packsOf(store)).toEqual({ "P/Dark/Wilds/Encounters.md": "P/Dark/Dark.md", "T/Encounters.md": undefined });
+		expect(store.userTables().find((table) => table.pack)?.category).toBe("monsters");
+
+		let refreshed = 0;
+		store.setOnRefresh(() => void refreshed++);
+		await rename("P/Dark/Dark.md", "P/Dark/Darker.md");
+		expect(packsOf(store)["P/Dark/Wilds/Encounters.md"]).toBe("P/Dark/Darker.md");
+		await rename("P/Dark/Darker.md", "Elsewhere/Darker.md");
+		expect(packsOf(store)["P/Dark/Wilds/Encounters.md"]).toBeUndefined();
+		await rename("Elsewhere/Darker.md", "P/Darker.md");
+		expect(packsOf(store)["P/Dark/Wilds/Encounters.md"]).toBe("P/Darker.md");
+		expect(refreshed).toBe(3);
+		await store.ensureFresh();
+		expect(refreshed).toBe(3);
+		expect(vault.state.writes).toBe(0);
+	});
+
+	it("keep their category when an old id is written into them", async () => {
+		const { vault, rename } = await setup({
+			"P/Dark/Dark.md": pack,
+			"P/Dark/Foes.md": note("- ghoul", { category: "monsters" }),
+			"P/Dark/Road.md": note("- {{foes}}"),
+		});
+		await rename("P/Dark/Foes.md", "P/Dark/Enemies.md");
+		expect(vault.lazy("P/Dark/Enemies.md")).toEqual({ type: "table", category: "monsters", tableId: "foes" });
+	});
+
+	it("aren't the GM's own while another note is still being read", async () => {
+		const { vault, store } = await setup({ "P/Dark/Dark.md": pack, "P/Dark/A.md": note("- a"), "T/Slow.md": note("- s") });
+		const read = vault.app.vault.cachedRead;
+		let release = (): void => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		vault.app.vault.cachedRead = async (file) => (file.path === "T/Slow.md" ? held.then(() => read(file)) : read(file));
+		for (const path of ["P/Dark/A.md", "T/Slow.md"]) vault.app.vault.getFileByPath(path)!.stat.mtime++;
+		const done = store.ensureFresh();
+		for (let i = 0; i < 20; i++) await Promise.resolve();
+		expect(packsOf(store)["P/Dark/A.md"]).toBe("P/Dark/Dark.md");
+		release();
+		await done;
+	});
+
+	it("become the GM's own when they are moved out", async () => {
+		const { store, rename } = await setup({ "P/Dark/Dark.md": pack, "P/Dark/Encounters.md": note("- ghoul") });
+		await rename("P/Dark/Encounters.md", "T/Encounters.md");
+		expect(packsOf(store)).toEqual({ "T/Encounters.md": undefined });
+	});
+
+	it("keep an old id only for the tables that meant them", async () => {
+		const notes = {
+			"P/Dark/Dark.md": pack,
+			"P/Dark/Encounters.md": note("- ghoul"),
+			"P/Sea/Sea.md": pack,
+			"P/Sea/Encounters.md": note("- shark"),
+			"P/Sea/Voyage.md": note("- A {{encounters}}"),
+		};
+		const first = await setup(notes);
+		await first.rename("P/Dark/Encounters.md", "P/Dark/Foes.md");
+		expect(first.vault.state.writes).toBe(0); // Sea has its own
+		await first.rename("P/Sea/Encounters.md", "P/Sea/Fish.md");
+		expect(first.vault.lazy("P/Sea/Fish.md").tableId).toBe("encounters");
+
+		const second = await setup({ ...notes, "T/Road.md": note("- {{Encounters}}") });
+		await second.rename("P/Dark/Encounters.md", "P/Dark/Foes.md");
+		expect(second.vault.lazy("P/Dark/Foes.md").tableId).toBe("encounters");
+	});
+});
+
 describe("renaming a table", () => {
 	const notes = {
 		"T/Weather.md": note("- Rain"),
