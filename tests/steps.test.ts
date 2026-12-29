@@ -34,6 +34,10 @@ describe("STEPS", () => {
 		expect(linkSteps.map((s) => s.fmKey)).toEqual(["locations", "npcs", "monsters"]);
 	});
 
+	it("has titles that fit any game", () => {
+		for (const { label } of STEPS) expect(label).not.toMatch(/magic|5e|\bCR\b/i);
+	});
+
 	it("stores nothing frontmatter-side for the roster step", () => {
 		const characters = stepById("characters");
 		expect(characters?.storage).toBe("roster");

@@ -12,6 +12,7 @@ export const TREASURE_CONSUMABLE: RollTable = {
 	name: "Treasure generator — consumable treasure",
 	category: "items",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"*Potion of healing*", "*Potion of greater healing*", "*Oil of slipperiness*", "*Potion of animal friendship*",
 		"*Potion of climbing*", "*Potion of growth*", "*Potion of mind reading*", "*Potion of poison*",
@@ -24,6 +25,7 @@ export const TREASURE_MAGICAL: RollTable = {
 	name: "Treasure generator — magical treasure",
 	category: "items",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"*Weapon +1*", "*Armor +1*", "*Ammunition +1*", "*Amulet of proof against detection and location*",
 		"*Bag of holding*", "*Bag of tricks*", "*Boots of elvenkind*", "*Boots of striding and springing*",

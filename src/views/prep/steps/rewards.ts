@@ -7,7 +7,7 @@ import { sectionEditorCtxFrom } from "./section-editor-ctx";
 import type { StepContext } from "../step-context";
 
 export function renderRewardsStep(container: HTMLElement, ctx: StepContext): void {
-	container.createEl("h3", { text: "Select magic item rewards" });
+	container.createEl("h3", { text: "Select rewards" });
 	const handle = renderListSectionEditor(container, sectionEditorCtxFrom(ctx), ctx.body, {
 		stepId: "rewards",
 		heading: "Rewards",

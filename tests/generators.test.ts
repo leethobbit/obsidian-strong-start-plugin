@@ -3,6 +3,8 @@ import { createRng } from "../src/lib/rng";
 import { buildRegistry } from "../src/tables/registry";
 import { CORE_TABLES } from "../src/content";
 import { GENERATORS } from "../src/generators";
+import { generateTreasure } from "../src/generators/treasure";
+import type { RollTable } from "../src/tables/types";
 import { renderMarkdown, renderBullets, oneLiner } from "../src/generators/types";
 
 const registry = buildRegistry(CORE_TABLES);
@@ -59,4 +61,27 @@ describe("GENERATORS", () => {
 			});
 		});
 	}
+});
+
+describe("treasure outside 5e", () => {
+	const labels = (user: readonly RollTable[], ...hidden: string[]) =>
+		generateTreasure(buildRegistry(CORE_TABLES, user, () => new Set(hidden)), createRng(5)).lines.map((line) => line.label);
+
+	it("has a line of 5e magic items only where the 5e tools show", () => {
+		expect(labels([])).toEqual(["Treasure", "Magical item", "Condition", "Description", "Origin"]);
+		expect(labels([], "dnd5e", "solo5e")).toEqual(["Treasure", "Condition", "Description", "Origin"]);
+	});
+
+	it("keeps that line for a GM who has a table of their own there", () => {
+		const mine: RollTable = { id: "treasure-magical", name: "My relics", source: "user", rows: [{ text: "A cursed crown" }] };
+		expect(labels([mine], "dnd5e")).toContain("Magical item");
+	});
+
+	it("leaves no built-in generator with a line from a table that isn't listed", () => {
+		const registry = buildRegistry(CORE_TABLES, [], () => new Set(["dnd5e", "solo5e"]));
+		const listed = new Set(registry.all().map((table) => table.id));
+		for (const generator of GENERATORS) {
+			for (const { tableId } of generator.run(registry, createRng(3)).lines) expect(listed, generator.id).toContain(tableId);
+		}
+	});
 });

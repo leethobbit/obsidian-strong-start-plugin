@@ -62,7 +62,7 @@ export const STEPS: readonly StepDef[] = [
 	{
 		id: "rewards",
 		number: 8,
-		label: "Select magic item rewards",
+		label: "Select rewards",
 		shortLabel: "Rewards",
 		storage: "list-section",
 		sectionHeading: "Rewards",

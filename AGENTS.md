@@ -90,7 +90,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Button or command that starts a session | `view.startSession(campaign)`, or `plugin.createSessionAndOpen(campaign)` without a view: no second session from a double click, and it ends in Prep |
 | Surface an async vault-write failure | Wrap at the UI entry point with `tryFileOp` from `src/lib/notify.ts` |
 | 5e-specific anything | Gate on `featureShown(settings, "dnd5e", campaign)` (`src/features.ts`); zero 5e UI when it is false. `featureEnabled` reads only the settings: for features that aren't about 5e |
-| A built-in table with one game's rules in it (CR, spells, DCs) | Give it a `feature`: it is listed only where that shows. `registry.get` still finds it, for a GM's own table that names it |
+| A built-in table with one game's rules in it (CR, spells, DCs) | Give it a `feature`: it is listed only where that shows. `registry.get` still finds it, for a GM's own table that names it. A built-in generator that uses it leaves that line out (`generateTreasure`) |
 
 ## Adding or changing a frontmatter field (in order)
 

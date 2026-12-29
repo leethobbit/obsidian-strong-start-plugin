@@ -20,10 +20,15 @@ function rollLine(registry: TableRegistry, rng: () => number, label: string, tab
 	return { label, text: result?.text ?? "—", tableId };
 }
 
+/** Without the line of 5e magic items where the 5e tools don't show, unless the
+ * GM has a table of their own in its place. */
 export function generateTreasure(registry: TableRegistry, rng: () => number): GeneratedResult {
+	const offered = new Set(registry.all().map((table) => table.id));
 	return {
 		kind: "treasure",
 		title: "Generated treasure",
-		lines: LINE_TABLES.map(({ label, tableId }) => rollLine(registry, rng, label, tableId)),
+		lines: LINE_TABLES.filter(({ tableId }) => offered.has(tableId)).map(({ label, tableId }) =>
+			rollLine(registry, rng, label, tableId)
+		),
 	};
 }

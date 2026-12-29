@@ -119,6 +119,12 @@ describe("tables that only 5e campaigns list", () => {
 		}
 	});
 
+	it("leaves no names in italics, which is how the source writes 5e spells and items", () => {
+		for (const { id, rows } of listed(CORE_TABLES, new Set(["dnd5e", "solo5e"]))) {
+			for (const { text } of rows) expect(text, id).not.toMatch(/\*[^*]+\*/);
+		}
+	});
+
 	it("hides those by feature and keeps the rest", () => {
 		const hidden = CORE_TABLES.filter(({ id }) => !isListed(id)).map(({ id }) => id.replace(/\d+$/, "n"));
 		expect([...new Set(hidden)].sort()).toEqual([
@@ -131,6 +137,8 @@ describe("tables that only 5e campaigns list", () => {
 			"solo-treasures",
 			"stress-results",
 			"stress-triggers",
+			"treasure-consumable",
+			"treasure-magical",
 		]);
 	});
 
