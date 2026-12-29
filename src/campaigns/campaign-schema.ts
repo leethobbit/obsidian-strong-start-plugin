@@ -2,12 +2,14 @@
 import { buildScaffold, replaceSection } from "../lib/sections";
 import { renderBulletRows } from "../sessions/bullet-list";
 import { frontFromWizardInput, renderFronts, type WizardFrontInput } from "./fronts";
-import type { CampaignModel, CampaignStatus } from "./types";
+import type { CampaignModel, CampaignStatus, Dnd5eChoice } from "./types";
 import type { LazyCodec } from "../lib/frontmatter";
+import { asText } from "../lib/lazy-list";
 
 export interface CampaignFm {
 	id: string;
 	system?: string;
+	dnd5e?: Dnd5eChoice;
 	status: CampaignStatus;
 }
 
@@ -24,19 +26,34 @@ export function readCampaignFm(fm: unknown): CampaignFm | null {
 		typeof source.status === "string" && VALID_STATUS.has(source.status as CampaignStatus)
 			? (source.status as CampaignStatus)
 			: "active";
-	const system = typeof source.system === "string" && source.system.length > 0 ? source.system : undefined;
 
-	return { id: source.id, status, system };
+	return { id: source.id, status, system: readSystem(source.system), dnd5e: readChoice(source.dnd5e) };
+}
+
+/** Without quotes, YAML makes numbers of `3.5` and of `5e14`. The first is still
+ * what was written, the second is 500000000000000: that says nothing. */
+function readSystem(value: unknown): string | undefined {
+	if (typeof value === "number" && !(value < 1000)) return undefined;
+	return asText(value) ?? undefined;
+}
+
+/** Also as someone would write it by hand. */
+function readChoice(value: unknown): Dnd5eChoice | undefined {
+	const text = typeof value === "string" ? value.trim().toLowerCase() : value;
+	if (text === true || text === "show" || text === "on" || text === "yes") return "show";
+	if (text === false || text === "hide" || text === "off" || text === "no") return "hide";
+	return undefined;
 }
 
 /** Strict writer: canonical shape. Absent-state markers (`""`, and `status`
  * left as `""` for the default "active") are pruned by `lib/frontmatter.ts`
  * on write, not here. */
-export function writeCampaignFm(model: Pick<CampaignModel, "id" | "system" | "status">): Record<string, unknown> {
+export function writeCampaignFm(model: Pick<CampaignModel, "id" | "system" | "dnd5e" | "status">): Record<string, unknown> {
 	return {
 		type: "campaign",
 		id: model.id,
 		system: model.system ?? "",
+		dnd5e: model.dnd5e ?? "",
 		status: model.status === "archived" ? "archived" : "",
 	};
 }

@@ -74,6 +74,7 @@ export const ITEM_SPELL_EFFECT: RollTable = {
 	name: "Random items — spell effect",
 	category: "items",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"*Acid arrow*", "*Acid splash*", "*Bane*", "*Banishment*", "*Bestow curse*", "*Black tentacles*", "*Bless*",
 		"*Blight*", "*Blindness/deafness*", "*Burning hands*", "*Charm person*", "*Cloudkill*", "*Color spray*",
@@ -91,6 +92,7 @@ export const ITEM_POTION_HEALING: RollTable = {
 	name: "Random items — potions of healing",
 	category: "items",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		{ text: "*Potion of healing* — common, restores 2d4 + 2 HP", weight: 12 },
 		{ text: "*Potion of greater healing* — uncommon, restores 4d4 + 4 HP", weight: 4 },

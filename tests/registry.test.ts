@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { slugify } from "../src/lib/slug";
 import { buildRegistry } from "../src/tables/registry";
+import { rollTable } from "../src/tables/roll";
 import type { RollTable } from "../src/tables/types";
 
 function table(id: string, name: string, source: "core" | "user" = "core"): RollTable {
@@ -103,5 +104,25 @@ describe("user tables by name", () => {
 			expect(registry.get("rumors-copy")?.name).toBe("Rumors copy");
 			for (const found of registry.all()) expect(registry.get(found.id)).toBe(found);
 		}
+	});
+});
+
+describe("tables of a hidden feature", () => {
+	const spells: RollTable = { ...table("spells", "Spells"), feature: "dnd5e" };
+
+	it("aren't listed, but a GM's own table can still use them", () => {
+		const hidden = new Set<string>();
+		const mine: RollTable = { ...table("loot", "Loot", "user"), rows: [{ text: "Scroll: {{spells}}" }] };
+		const registry = buildRegistry([spells, table("names", "Names")], [mine], () => hidden);
+		expect(registry.all().map((t) => t.id)).toEqual(["spells", "names", "loot"]);
+
+		hidden.add("dnd5e"); // another campaign was opened: no rebuild needed
+		expect(registry.all().map((t) => t.id)).toEqual(["names", "loot"]);
+		expect(rollTable("loot", registry, () => 0)?.text).toBe(`Scroll: ${spells.rows[0].text}`);
+	});
+
+	it("are listed if the GM has replaced them", () => {
+		const registry = buildRegistry([spells], [table("spells", "Spells", "user")], () => new Set(["dnd5e"]));
+		expect(registry.all().map((t) => t.source)).toEqual(["user"]);
 	});
 });

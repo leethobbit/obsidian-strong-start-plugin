@@ -1,6 +1,7 @@
 // Pure — no `obsidian` import.
 
 export type CampaignStatus = "active" | "archived";
+export type Dnd5eChoice = "show" | "hide";
 
 export interface CampaignModel {
 	id: string;
@@ -8,6 +9,9 @@ export interface CampaignModel {
 	/** Vault path of the campaign note (folder-note style). */
 	path: string;
 	system?: string;
+	/** The GM's own choice about the 5e tools. Absent: the system decides
+	 * (`campaignHas5e` in `game-system.ts`). */
+	dnd5e?: Dnd5eChoice;
 	status: CampaignStatus;
 }
 

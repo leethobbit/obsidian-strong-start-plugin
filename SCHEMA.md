@@ -1,6 +1,6 @@
 # Strong Start — data schema
 
-**Status: FROZEN — contract 1.0 (2026-07-12, M14).** From here the schema is **additive-only** until a 2.0: new note types and new optional fields may be added, but no existing field may change meaning, type, or default. Every addition still lands in the same commit as its codec change.
+**Status: FROZEN — contract 1.0 (2026-07-12, M14).** From here the schema is **additive-only** until a 2.0: new note types and new optional fields may be added, but no existing field may change meaning, type, or default. Two exceptions, both in plugin 1.0, and neither changes what is in a note: a campaign's `system` now decides whether the 5e tools show, and a character's `level` may be 0-99 instead of 1-20. Every addition still lands in the same commit as its codec change.
 
 All plugin state on a note lives under **one top-level frontmatter key: `lazyCampaign`** (a nested object). The key predates the plugin's rename to Strong Start (2026-07-14) and is deliberately KEPT — it is part of the frozen 1.0 contract, every existing vault carries it, and renaming it would be a 2.0 break for zero user-visible gain. Do not "modernize" it. Notes are discovered by scanning `app.metadataCache` for `frontmatter.lazyCampaign?.type` — never by folder location. Folders are tidy defaults; a note moved anywhere in the vault keeps working.
 
@@ -25,11 +25,12 @@ Path default: `<campaignRoot>/<Name>/<Name>.md` (folder note).
 lazyCampaign:
   type: campaign
   id: c-4k2j9x          # stable; survives rename/move
-  system: "5e"          # free string, advisory only (M10)
+  system: "5e"          # free string; decides whether the 5e tools show (since plugin 1.0)
+  dnd5e: show           # optional: show | hide; absent = the system decides (added in plugin 1.0)
   status: active        # active | archived; absent = active
 ```
 
-`system` is a free string with no parsing/validation and does **not** gate anything — the `dnd5e` feature toggle alone (`src/features.ts`) decides whether 5e UI shows, everywhere it appears, regardless of this field's value. Keeping `system` advisory avoids a second on/off signal to keep in sync with the feature toggle; a future major version could revisit auto-suggesting the toggle based on this field, but M10 does not.
+`system` is a free string, kept as typed; a number below 1000 without quotes (`system: 3.5`) counts as text. Up to plugin 0.9.0 nothing read it. Since plugin 1.0 it decides whether the campaign shows the 5e tools (features with `is5e` in `src/features.ts`): empty, any wording of 5e, or D&D without an older edition shows them, any other name hides them (`is5e` in `src/campaigns/game-system.ts`). `dnd5e` is the GM's own choice and wins over that. The "5e tools" box writes it when the choice differs from what the system says at that moment, and removes it when they agree; a later change of `system` leaves it alone. The feature toggles in the settings come first: what is off there shows in no campaign. All of this is about what is shown. No note data depends on it, so what counts as 5e may be refined later. By hand, `on`/`off`, `yes`/`no` and `true`/`false` work as well.
 
 Managed body sections (scaffolded once, then user-owned; parsed leniently, never rewritten wholesale):
 `## Campaign pitch` · `## Six truths` (bullet list) · `## Fronts` (one `### <Front>` each: goal line, `- [ ]` grim portents, doom line) · `## House rules`.
@@ -91,12 +92,12 @@ lazyCampaign:
   campaign: "[[Greenhollow]]"
   player: Sarah
   role: wizard          # optional free string
-  level: 4              # optional, 1-20; absent = unset (M10: sizes the 5e encounter benchmark)
+  level: 4              # optional, 0-99; absent = unset (M10: sizes the 5e encounter benchmark)
 ```
 
 Membership lives on the child: the party roster is a scan for `type: pc` + campaign link. There is no roster array on the campaign.
 
-`level` is edited inline on the Characters step's roster rows (a stepper, not a text field) and read leniently (tolerates a numeric string, drops anything outside 1-20). It's advisory-only outside the 5e module: the benchmark card falls back to a manual party-size/level override in-memory when it's unset on some or all PCs.
+`level` is edited inline on the Characters step's roster rows (a stepper, not a text field; outside 5e only for a character who has a level) and read leniently (tolerates a numeric string, drops anything outside 0-99). Up to plugin 0.9.0 the range was 1-20, and other levels were ignored; the 5e tools still ignore them. It's advisory-only outside the 5e module: the benchmark card falls back to a manual party-size/level override in-memory when it's unset on some or all PCs.
 
 ### NPC — `type: npc`
 
@@ -138,8 +139,8 @@ Body freeform; the generator seeds it with the quest outline.
 
 Path default: `<campaign folder>/Monsters/<Name>.md`. Created by the 5e Monster Builder
 (Lazy GM's 5e Monster Builder Resource Document, CC-BY 4.0); every surface that shows or
-edits these notes gates on the `dnd5e` feature toggle, but the notes themselves are plain
-vault notes and survive the toggle being off.
+edits these notes gates on the `dnd5e` feature (`featureShown`), but the notes themselves are
+plain vault notes and survive it being hidden.
 
 ```yaml
 lazyCampaign:
@@ -186,7 +187,7 @@ Rows are parsed from the body, first match wins:
 
 The filename slug is lowercase with dashes, and keeps the letters of every alphabet (`Слухи.md` → `слухи`). The slugs of 0.7.0 and older, which kept only a-z and digits, still work in `{{...}}`. When a note without a `tableId` is renamed while other tables refer to it, the plugin writes the old id into it, unless it is a built-in's. If two notes have the same id, the one named like the id keeps it, else the first by path, and the other goes by its name. A table whose old slug is a built-in's id (`NPC names (имена).md`) replaces that built-in, as it always did.
 
-Row text may contain `{{...}}` placeholders: a dice expression (`{{1d4}}`), another table's id (`{{npc-names}}`), or the name of a custom table (`{{Rumors at the inn}}`). Expansion is recursive (depth cap 8, cycle-safe); unresolvable placeholders render literally.
+Row text may contain `{{...}}` placeholders: a dice expression (`{{1d4}}`), another table's id (`{{npc-names}}`), or the name of a custom table (`{{Rumors at the inn}}`). Expansion is recursive (depth cap 8, cycle-safe); unresolvable placeholders render literally. A built-in that the open campaign doesn't list (5e monsters, in a campaign of another game) still works in placeholders, because custom tables are shared by all campaigns.
 
 ## Secret carry-over semantics
 

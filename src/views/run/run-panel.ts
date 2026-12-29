@@ -20,7 +20,7 @@ import { UnreadableNote } from "../../lib/unreadable-note";
 import { renderHint } from "../../help/hint";
 import { rollDice } from "../../tables/dice";
 import { formatClockTime, formatElapsed } from "../../lib/format-elapsed";
-import { featureEnabled } from "../../features";
+import { featureShown } from "../../features";
 import {
 	renderBenchmarkCard,
 	renderBossMinionTable,
@@ -267,7 +267,9 @@ export class RunPanel {
 		// Only our own saves (a reveal can write several sessions), and what
 		// they changed is on screen already.
 		const onlyOwnSaves = changedPaths.size > 0 && [...changedPaths].every((path) => isSelfWrite(path));
-		if (onlyOwnSaves && sameSession(shown, this.session)) {
+		// Another tab can have changed the campaign's system.
+		const is5eDrawn = this.dnd5eButtonEl !== null;
+		if (onlyOwnSaves && sameSession(shown, this.session) && this.shows5e(campaign) === is5eDrawn) {
 			this.updateTimerText();
 			void this.sections.isCurrent(nextSession.path).then((current) => {
 				if (!current) this.rebuildQueue.request();
@@ -531,7 +533,7 @@ export class RunPanel {
 		this.reg(safetyBtn, "click", () => this.openSafetyCard(campaign));
 
 		// 5e module (docs/plan.md M10) — zero UI when the feature is off.
-		if (featureEnabled(this.view.plugin.settings, "dnd5e")) {
+		if (this.shows5e(campaign)) {
 			const dnd5eBtn = container.createEl("button", {
 				cls: "strong-start-run-icon-button",
 				attr: { "aria-label": "5e reference", "aria-expanded": String(this.dnd5eOpen), type: "button" },
@@ -1130,12 +1132,16 @@ export class RunPanel {
 
 	// ---- 5e drawer (docs/plan.md M10) --------------------------------------
 
+	private shows5e(campaign: CampaignModel): boolean {
+		return featureShown(this.view.plugin.settings, "dnd5e", campaign);
+	}
+
 	/** Built once per `fullRebuild` (feature-gated, so absent entirely when
-	 * `dnd5e` is off) and toggled open/closed via a CSS class rather than
+	 * `dnd5e` is off or the campaign plays another game) and toggled open/closed via a CSS class rather than
 	 * rebuilt — the benchmark card's manual-override steppers live inside it,
 	 * and rebuilding on every toggle would reset them for no reason. */
 	private renderDnd5eDrawer(shell: HTMLElement, campaign: CampaignModel): void {
-		if (!featureEnabled(this.view.plugin.settings, "dnd5e")) {
+		if (!this.shows5e(campaign)) {
 			this.dnd5eDrawerEl = null;
 			return;
 		}

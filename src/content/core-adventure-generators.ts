@@ -195,6 +195,7 @@ export const CORE_SPELL: RollTable = {
 	name: "Core generators — spell",
 	category: "items",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"*Magic missile*", "*Burning hands*", "*Shield*", "*Cure wounds*", "*Guiding bolt*", "*Invisibility*",
 		"*Scorching ray*", "*Shatter*", "*Aid*", "*Misty step*", "*Spiritual weapon*", "*Lesser restoration*",

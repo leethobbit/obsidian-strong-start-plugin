@@ -1,7 +1,7 @@
 // The Help destination (docs/plan.md M11): replaces the placeholder — a
-// compact guide, not a full manual. Nothing here reads campaign/session
-// state, so a plain rebuild on every `render()` is fine (no store
-// subscription, no focus-preserve machinery needed).
+// compact guide, not a full manual. Of the campaign it only reads whether it
+// plays 5e, so a plain rebuild on every `render()` is fine (no focus-preserve
+// machinery needed).
 
 import { Notice } from "obsidian";
 import { STEPS } from "../sessions/steps";
@@ -11,7 +11,7 @@ import {
 	MONSTER_BUILDER_ATTRIBUTION_TEXT,
 	MONSTER_BUILDER_ATTRIBUTION_URL,
 } from "../content/attribution";
-import { featureEnabled } from "../features";
+import { featureShown } from "../features";
 import { WelcomeModal } from "../help/welcome-modal";
 import type { LazyCampaignView } from "./lazy-view";
 
@@ -56,7 +56,8 @@ export class HelpPanel {
 		this.renderLoopCard(shell);
 		this.renderStepsCard(shell);
 		this.renderShortcutsCard(shell);
-		if (featureEnabled(this.view.plugin.settings, "solo5e")) this.renderSoloCard(shell);
+		const { plugin } = this.view;
+		if (featureShown(plugin.settings, "solo5e", plugin.activeCampaign())) this.renderSoloCard(shell);
 		this.renderLinksCard(shell);
 	}
 

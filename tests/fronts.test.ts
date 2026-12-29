@@ -279,6 +279,15 @@ describe("editing a hand-written Fronts section", () => {
 		expect(parseFronts(removed).map((f) => f.name)).toEqual(["Cult"]);
 	});
 
+	it("gives each new front a name of its own", () => {
+		const names = (section: string): string[] => parseFronts(section).map((front) => front.name);
+		expect(names(addFront(addFront(addFront(""))))).toEqual(["New front", "New front 2", "New front 3"]);
+		// The first free one, by what is in the note, also if they were alike before.
+		expect(names(addFront("### New front 2\n\n### New front")).at(-1)).toBe("New front 3");
+		expect(names(addFront("### New front\n\n### New front")).at(-1)).toBe("New front 2");
+		expect(names(addFront("### New front 2")).at(-1)).toBe("New front");
+	});
+
 	it("never takes another line for a goal or doom that was cleared", () => {
 		const note = "### Cult\nWake the god\nMirna is their patron\n- [ ] Bells\n**Doom:** Flood\n**Doom:** The moon cracks";
 		const ref = { index: 0, name: "Cult" };

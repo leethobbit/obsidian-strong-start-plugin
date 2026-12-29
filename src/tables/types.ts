@@ -24,6 +24,9 @@ export interface RollTable {
 	 * `source`, not `category`. */
 	category?: TableCategory;
 	source: "core" | "user";
+	/** The feature a built-in belongs to (`src/features.ts`): where that doesn't
+	 * show, the table isn't listed. */
+	feature?: string;
 	rows: TableRow[];
 	/** Vault path of the backing note — only set for `source: "user"` tables
 	 * (core tables are vendored TS, not notes). Powers the tables panel's

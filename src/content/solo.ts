@@ -16,6 +16,7 @@ export const SOLO_CHAMBER_EVENTS: RollTable = {
 	name: "Solo — chamber events",
 	category: "plots",
 	source: "core",
+	feature: "solo5e",
 	rows: [
 		{ text: "Trap or hazard", weight: 2 },
 		{ text: "Monster and harmful monument" },
@@ -33,6 +34,7 @@ export const SOLO_MONUMENT_EFFECTS: RollTable = {
 	name: "Solo — monument effects",
 	category: "plots",
 	source: "core",
+	feature: "solo5e",
 	rows: [
 		{ text: "+1 to AC" },
 		{ text: "+1 to attacks and save DCs" },
@@ -48,6 +50,7 @@ export const SOLO_TREASURES: RollTable = {
 	name: "Solo — treasures",
 	category: "items",
 	source: "core",
+	feature: "solo5e",
 	rows: [
 		{ text: "No treasure", weight: 2 },
 		{ text: "3d12 gp", weight: 2 },

@@ -10,7 +10,7 @@ import { beginSelfWrite, isSelfWrite } from "../../lib/self-write";
 import { tryFileOp } from "../../lib/notify";
 import { UnreadableNote } from "../../lib/unreadable-note";
 import { lazyFromText, patchLazyFrontmatter } from "../../lib/frontmatter";
-import { CAMPAIGN_CODEC } from "../../campaigns/campaign-schema";
+import { CAMPAIGN_CODEC, type CampaignFm } from "../../campaigns/campaign-schema";
 import { readCampaignBody } from "../../campaigns/campaign-files";
 import {
 	addFront,
@@ -34,6 +34,8 @@ import { renderInspireControl, type RegisterDomEvent } from "../roll-chip";
 import { renderListSectionEditor, type SectionEditorCtx } from "../prep/steps/list-section-editor";
 import { rollTable } from "../../tables/roll";
 import type { RollResult } from "../../tables/types";
+import { campaignHas5e, is5e, systemHas5e } from "../../campaigns/game-system";
+import { FEATURES, featureEnabled } from "../../features";
 import type { CampaignModel } from "../../campaigns/types";
 import type { LazyCampaignView } from "../lazy-view";
 
@@ -114,8 +116,14 @@ export class FoundationPanel {
 	/** The fields on screen. */
 	private fields: CardField[] = [];
 	private readonly failedFieldSaves = new Map<HTMLInputElement, FailedSave>();
-	/** The campaign's system as the note has it. */
-	private system = "";
+	/** The campaign's system, and its own choice about the 5e tools, as the note
+	 * has them. */
+	private details: CampaignDetails = { system: "" };
+	private updateToolsRow: (() => void) | null = null;
+	/** Saves of the "5e tools" box on their way. */
+	private toolsSaves = 0;
+	/** The row was drawn while the settings have the 5e tools off. */
+	private toolsRowOff = false;
 	/** The campaign note the cards on screen were drawn from. */
 	private drawnPath: string | null = null;
 	private readonly unreadable = new UnreadableNote();
@@ -164,6 +172,8 @@ export class FoundationPanel {
 		}
 
 		const path = campaign.path;
+		// No note: the settings were changed.
+		if (changedPaths.size === 0 && this.drawnPath === path && this.toolsRowOff !== this.toolsAreOff()) this.rebuildQueue?.request();
 		if (!changedPaths.has(path)) return; // an unrelated note changed — nothing here reads it.
 
 		if (isSelfWrite(path)) {
@@ -171,7 +181,7 @@ export class FoundationPanel {
 			// (preserveFocus-wrapped) right after the write settles — this
 			// notification is just a late echo of that same change.
 			void this.sections
-				.isCurrent(path, (text) => systemIn(text) === this.system)
+				.isCurrent(path, (text) => JSON.stringify(detailsIn(text)) === JSON.stringify(this.details))
 				.then((current) => {
 					if (!current) this.rebuildQueue?.request();
 				});
@@ -238,7 +248,7 @@ export class FoundationPanel {
 
 		this.drawnPath = campaign.path;
 		this.bodyText = this.sections.draw(campaign.path, body);
-		this.system = systemIn(body);
+		this.details = detailsIn(body);
 		this.followQuestion(fronts);
 		this.fronts = fronts;
 		preserveFocus(container, () => this.fullRebuild(container, campaign));
@@ -246,7 +256,7 @@ export class FoundationPanel {
 
 	/** Keep "Remove this front?" on its front, wherever that is in the note now.
 	 * If it has changed, the question goes: its name doesn't tell whether it is
-	 * the same one, because every new front is a "New front". */
+	 * the same one, because several fronts can have one name. */
 	private followQuestion(fronts: readonly Front[]): void {
 		const asked = this.confirmingDelete;
 		if (asked === null) return;
@@ -826,26 +836,22 @@ export class FoundationPanel {
 		void renderMarkdown(this.view.app, rules, proseEl, campaign.path, component);
 	}
 
-	// ---- Campaign details card (M17: the `system` fm field) -------------------
+	// ---- Campaign details card (the `system` and `dnd5e` fm fields) ------------
 
 	private renderDetailsCard(shell: HTMLElement, campaign: CampaignModel): void {
 		const card = shell.createDiv({ cls: "strong-start-card" });
 		card.createEl("h3", { text: "Campaign details" });
-		card.createEl("p", {
-			cls: "strong-start-hint",
-			text: "System is a free label, advisory only — the settings toggles decide which 5e features show.",
-		});
-
 		const row = card.createDiv({ cls: "strong-start-foundation-system-row" });
 		row.createSpan({ text: "System" });
 		const input = row.createEl("input", {
 			type: "text",
 			attr: { placeholder: "5e", "data-key": "foundation-system-input" },
 		});
-		input.value = this.system;
+		input.value = this.details.system;
+		this.renderToolsRow(card, campaign);
 
 		/** What the note holds, as of the last save that worked. */
-		let stored = this.system;
+		let stored = this.details.system;
 		const edits = (): string => JSON.stringify(["system", stored]);
 		const save = (isRetry: boolean): void => {
 			this.failedFieldSaves.delete(input);
@@ -897,10 +903,83 @@ export class FoundationPanel {
 				new Notice("The system was changed outside this tab, so your last edit to it wasn't saved.");
 				this.rebuildQueue?.requestLater(); // to show what the note says
 			}
-			this.system = system;
+			if (this.drawnPath === campaign.path) {
+				this.details.system = system;
+				this.followTools();
+			}
 			return system;
 		} finally {
 			done();
+		}
+	}
+
+	/** Whether this campaign shows the 5e tools. The System field decides, unless
+	 * the GM does here: a homebrew name can be 5e all the same. */
+	private renderToolsRow(card: HTMLElement, campaign: CampaignModel): void {
+		this.updateToolsRow = null;
+		this.toolsRowOff = this.toolsAreOff();
+		if (this.toolsRowOff) {
+			card.createEl("p", { cls: "strong-start-hint", text: "The 5e tools are switched off in the plugin's settings, for every campaign." });
+			return;
+		}
+
+		const label = card.createEl("label", { cls: "strong-start-foundation-tools-row" });
+		const box = label.createEl("input", { type: "checkbox", attr: { "data-key": "foundation-5e-tools" } });
+		const text = label.createDiv({ text: "5e tools" });
+		const why = text.createDiv({ cls: "strong-start-hint" });
+
+		this.updateToolsRow = () => {
+			const { system, dnd5e } = this.details;
+			box.checked = campaignHas5e(this.details);
+			why.setText(
+				dnd5e
+					? `${dnd5e === "show" ? "Shown" : "Hidden"} in this campaign, whatever the system says.`
+					: system.length === 0
+						? "Shown, because no system is set. Name another game above to hide them."
+						: is5e(system)
+							? "Shown, because the system is 5e."
+							: "Hidden, because the system isn't 5e. Tick this if it's based on 5e."
+			);
+		};
+		this.updateToolsRow();
+		this.view.registerDomEvent(box, "change", () => void this.pending.track(this.writeTools(campaign, box.checked)));
+	}
+
+	private toolsAreOff(): boolean {
+		const { settings } = this.view.plugin;
+		return !FEATURES.some((feature) => feature.is5e && featureEnabled(settings, feature.id));
+	}
+
+	/** Show what the note says by now. Not during a press, and not with a newer
+	 * choice on its way: the box would change under the mouse, and the click would
+	 * turn it back. */
+	private followTools(): void {
+		this.view.pointer.whenFree(() => {
+			if (this.toolsSaves === 0) this.updateToolsRow?.();
+		});
+	}
+
+	/** Only a choice that differs from what the system says is kept, so that the
+	 * system can decide again. */
+	private async writeTools(campaign: CampaignModel, show: boolean): Promise<void> {
+		this.toolsSaves++;
+		const done = beginSelfWrite(currentPath(this.view.app, campaign.path));
+		try {
+			const saved = await tryFileOp(
+				() =>
+					patchLazyFrontmatter(this.view.app, campaign.path, CAMPAIGN_CODEC, (fm): CampaignFm => ({
+						...fm,
+						dnd5e: show === systemHas5e(fm.system) ? undefined : show ? "show" : "hide",
+					})),
+				"Couldn't save that change — check the console for details."
+			);
+			if (!saved) return;
+			if (this.drawnPath === campaign.path) this.details.dnd5e = saved.dnd5e;
+			this.retryFailed(campaign);
+		} finally {
+			done();
+			this.toolsSaves--;
+			this.followTools(); // if it failed, back to what the note says
 		}
 	}
 
@@ -931,6 +1010,9 @@ export class FoundationPanel {
 	}
 }
 
-function systemIn(text: string): string {
-	return CAMPAIGN_CODEC.read(lazyFromText(text))?.system ?? "";
+type CampaignDetails = { system: string } & Pick<CampaignModel, "dnd5e">;
+
+function detailsIn(text: string): CampaignDetails {
+	const fm = CAMPAIGN_CODEC.read(lazyFromText(text));
+	return { system: fm?.system ?? "", dnd5e: fm?.dnd5e };
 }

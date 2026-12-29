@@ -11,12 +11,21 @@ import type { RollTable } from "./types";
 const NAME_RE = /[\p{L}\p{N}]/u;
 
 export interface TableRegistry {
-	/** By id, or by the name of a user table: that is what a GM sees. */
+	/** By id, or by the name of a user table: that is what a GM sees. Also a
+	 * built-in that isn't listed: a GM's own table can name it in braces, and
+	 * their tables are shared by all campaigns. */
 	get(id: string): RollTable | undefined;
+	/** The tables to offer. */
 	all(): RollTable[];
 }
 
-export function buildRegistry(core: readonly RollTable[], user: readonly RollTable[] = []): TableRegistry {
+/** `hidden`: the features whose tables aren't listed. Asked each time, because
+ * another campaign can be open by then. */
+export function buildRegistry(
+	core: readonly RollTable[],
+	user: readonly RollTable[] = [],
+	hidden: () => ReadonlySet<string> = () => new Set()
+): TableRegistry {
 	const byId = new Map<string, RollTable>();
 	for (const table of core) byId.set(table.id, table);
 	const builtIn = new Set(byId.keys());
@@ -42,8 +51,13 @@ export function buildRegistry(core: readonly RollTable[], user: readonly RollTab
 
 	return {
 		get: (id) => byId.get(id) ?? byName.get(id) ?? (NAME_RE.test(id) ? named(id) : undefined),
-		all: () => [...byId.values()],
+		all: () => listed([...byId.values()], hidden()),
 	};
+}
+
+/** Without the tables of hidden features. */
+export function listed(tables: readonly RollTable[], hidden: ReadonlySet<string>): RollTable[] {
+	return tables.filter(({ feature }) => feature === undefined || !hidden.has(feature));
 }
 
 /** Up to 0.7.0 only a-z and digits counted in a name, so "NPC names (имена)"

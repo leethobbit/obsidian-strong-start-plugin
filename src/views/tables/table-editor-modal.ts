@@ -5,7 +5,7 @@ import { tryFileOp } from "../../lib/notify";
 import { createLazyNote } from "../../lib/frontmatter";
 import { replaceBody, stripFrontmatter } from "../../lib/body-split";
 import { toSafeFilename } from "../../lib/slug";
-import { buildRegistry } from "../../tables/registry";
+import type { TableRegistry } from "../../tables/registry";
 import { rollTable, tableSize } from "../../tables/roll";
 import {
 	notesLost,
@@ -128,7 +128,11 @@ export class TableEditorModal extends FormModal {
 		const draftTable: RollTable = { id: DRAFT_TABLE_ID, name: "Draft", source: "user", rows };
 		// Layer the draft over the live registry (not just the raw rows) so a
 		// `{{table-id}}` placeholder referencing a real table previews too.
-		const registry = buildRegistry(this.plugin.tables?.all() ?? [], [draftTable]);
+		const live = this.plugin.tables;
+		const registry: TableRegistry = {
+			get: (id) => (id === DRAFT_TABLE_ID ? draftTable : live?.get(id)),
+			all: () => live?.all() ?? [],
+		};
 		const result = rollTable(DRAFT_TABLE_ID, registry, this.plugin.rng);
 		this.previewMount.setText(result?.text ?? "Nothing to roll there yet.");
 	}

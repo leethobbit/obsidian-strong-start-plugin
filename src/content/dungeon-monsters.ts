@@ -15,6 +15,7 @@ export const DUNGEON_MONSTERS_1: RollTable = {
 	name: "Random dungeon monsters — list 1 (CR 1/8–1/4)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Bandit", "Cultist", "Flying snake", "Giant crab", "Giant rat", "Kobold", "Poisonous snake", "Stirge",
 		"Tribal warrior", "Axe beak", "Blink dog", "Dretch", "Drow", "Giant bat", "Giant frog", "Giant wolf spider",
@@ -27,6 +28,7 @@ export const DUNGEON_MONSTERS_2: RollTable = {
 	name: "Random dungeon monsters — list 2 (CR 1/4–1)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Wolf", "Zombie", "Cockatrice", "Darkmantle", "Gnoll", "Gray ooze", "Hobgoblin", "Lizardfolk", "Magmin",
 		"Orc", "Rust monster", "Sahuagin", "Scout", "Shadow", "Swarm of insects", "Thug", "Worg", "Animated armor",
@@ -39,6 +41,7 @@ export const DUNGEON_MONSTERS_3: RollTable = {
 	name: "Random dungeon monsters — list 3 (CR 1–2)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Dire wolf", "Duergar", "Ghoul", "Giant spider", "Giant toad", "Harpy", "Imp", "Specter", "Spy", "Ankheg",
 		"Bandit captain", "Berserker", "Black dragon wyrmling", "Cult fanatic", "Ettercap", "Gargoyle",
@@ -51,6 +54,7 @@ export const DUNGEON_MONSTERS_4: RollTable = {
 	name: "Random dungeon monsters — list 4 (CR 2–3)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Azer", "Green dragon wyrmling", "Grick", "Griffon", "Merrow", "Mimic", "Minotaur skeleton", "Ochre jelly",
 		"Ogre", "Ogre zombie", "Priest", "Rug of smothering", "Sea hag", "Swarm of poisonous snakes", "Wererat",
@@ -63,6 +67,7 @@ export const DUNGEON_MONSTERS_5: RollTable = {
 	name: "Random dungeon monsters — list 5 (CR 3–4)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Doppelganger", "Giant scorpion", "Green hag", "Hell hound", "Knight", "Manticore", "Minotaur", "Mummy",
 		"Nightmare", "Owlbear", "Phase spider", "Veteran", "Werewolf", "Wight", "Winter wolf", "Black pudding",
@@ -75,6 +80,7 @@ export const DUNGEON_MONSTERS_6: RollTable = {
 	name: "Random dungeon monsters — list 6 (CR 4–5)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Lamia", "Red dragon wyrmling", "Succubus/incubus", "Wereboar", "Air elemental", "Barbed devil", "Bulette",
 		"Earth elemental", "Fire elemental", "Flesh golem", "Giant crocodile", "Gladiator", "Gorgon",
@@ -87,6 +93,7 @@ export const DUNGEON_MONSTERS_7: RollTable = {
 	name: "Random dungeon monsters — list 7 (CR 5–8)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Salamander", "Vampire spawn", "Water elemental", "Wraith", "Xorn", "Chimera", "Drider", "Invisible stalker",
 		"Mage", "Medusa", "Vrock", "Wyvern", "Young white dragon", "Oni", "Shield guardian", "Stone giant",
@@ -99,6 +106,7 @@ export const DUNGEON_MONSTERS_8: RollTable = {
 	name: "Random dungeon monsters — list 8 (CR 8–12)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Frost giant", "Hezrou", "Hydra", "Spirit naga", "Young green dragon", "Bone devil", "Clay golem",
 		"Cloud giant", "Fire giant", "Glabrezu", "Young blue dragon", "Aboleth", "Guardian naga", "Stone golem",
@@ -111,6 +119,7 @@ export const DUNGEON_MONSTERS_9: RollTable = {
 	name: "Random dungeon monsters — list 9 (CR 12–16)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Erinyes", "Adult white dragon", "Nalfeshnee", "Rakshasa", "Storm giant", "Vampire", "Adult black dragon",
 		"Ice devil", "Adult green dragon", "Mummy lord", "Purple worm", "Adult blue dragon",
@@ -122,6 +131,7 @@ export const DUNGEON_MONSTERS_10: RollTable = {
 	name: "Random dungeon monsters — list 10 (CR 16–24)",
 	category: "monsters",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Iron golem", "Marilith", "Adult red dragon", "Balor", "Ancient white dragon", "Pit fiend",
 		"Ancient black dragon", "Lich", "Ancient blue dragon", "Ancient red dragon",

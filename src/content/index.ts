@@ -1,6 +1,7 @@
 // Pure — no `obsidian` import. Aggregates every vendored core table. The
 // plugin builds its registry from this list (main.ts, `onLayoutReady`) —
-// add a new content module's table array here to make it rollable.
+// add a new content module's table array here to make it rollable. One with a
+// `feature` is only listed where that feature shows.
 
 import type { RollTable } from "../tables/types";
 import { STRONG_START_TABLES } from "./strong-starts";
@@ -19,6 +20,8 @@ import { ITEM_TABLES } from "./items";
 import { TOWN_EVENTS_TABLES } from "./town-events";
 import { DUNGEON_MONSTERS_TABLES } from "./dungeon-monsters";
 import { CAMPAIGN_TABLES } from "./campaign";
+import { SOLO_TABLES } from "./solo";
+import { STRESS_TABLES } from "./stress";
 
 export const CORE_TABLES: readonly RollTable[] = [
 	...STRONG_START_TABLES,
@@ -37,4 +40,6 @@ export const CORE_TABLES: readonly RollTable[] = [
 	...TOWN_EVENTS_TABLES,
 	...DUNGEON_MONSTERS_TABLES,
 	...CAMPAIGN_TABLES,
+	...SOLO_TABLES,
+	...STRESS_TABLES,
 ];

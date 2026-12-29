@@ -4,7 +4,9 @@ import { textField } from "../../../lib/form-fields";
 import { tryFileOp } from "../../../lib/notify";
 import { patchLazyFrontmatter } from "../../../lib/frontmatter";
 import { createPcNote } from "../../../roster/entity-files";
-import { PC_CODEC } from "../../../roster/entity-schema";
+import { campaignHas5e, is5e } from "../../../campaigns/game-system";
+import { featureShown } from "../../../features";
+import { MAX_LEVEL, PC_CODEC } from "../../../roster/entity-schema";
 import { renderEmptyState, renderStepper } from "../../panel-kit";
 import { openEntityEditor } from "../../home/entity-editor-modal";
 import { renderSinceLastTime } from "./since-last-time";
@@ -12,8 +14,8 @@ import type { StepContext } from "../step-context";
 import type { CampaignModel } from "../../../campaigns/types";
 import type { PcModel } from "../../../roster/types";
 
-const MIN_LEVEL = 1;
-const MAX_LEVEL = 20;
+const LEVELS_5E = { min: 1, max: 20 };
+const ANY_LEVEL = { min: 0, max: MAX_LEVEL };
 
 /** Levels on their way into their notes, by note. Until the store has read such
  * a note again, a redraw would show the level before, and the next click would
@@ -22,7 +24,7 @@ const asked = new Map<string, { level: number; saves: number; forget?: number }>
 const FORGET_MS = 3000;
 
 function levelOf(pc: PcModel): number {
-	const level = pc.level ?? MIN_LEVEL;
+	const level = pc.level ?? LEVELS_5E.min;
 	const latest = asked.get(pc.path);
 	if (latest?.saves === 0 && latest.level === level) {
 		window.clearTimeout(latest.forget); // or it would forget the next click
@@ -40,6 +42,9 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
 	container.createEl("h3", { text: "Review the characters" });
 
 	const pcs = ctx.plugin.store?.pcsOf(ctx.campaign.path) ?? [];
+	// Hiding the 5e tools doesn't make it another game.
+	const everyoneHasLevel = campaignHas5e(ctx.campaign) || is5e(ctx.campaign.system ?? "");
+	const range = featureShown(ctx.plugin.settings, "dnd5e", ctx.campaign) ? LEVELS_5E : ANY_LEVEL;
 
 	if (pcs.length === 0) {
 		renderEmptyState(
@@ -57,18 +62,24 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
 				void ctx.openNote(pc.path);
 			});
 
-			// M10: inline level edit (SCHEMA.md "pc" level, optional 1-20) — a
-			// stepper writing straight to that PC's own note, not the session's
-			// frontmatter (level is per-character, not per-session state).
-			const levelRow = item.createSpan({ cls: "strong-start-roster-level" });
-			levelRow.createSpan({ cls: "strong-start-roster-level-label", text: "Lv" });
-			renderStepper(levelRow, ctx, {
-				value: levelOf(pc),
-				min: MIN_LEVEL,
-				max: MAX_LEVEL,
-				label: `${pc.name}'s level`,
-				onChange: (next) => void setPcLevel(ctx, pc, next),
-			});
+			// M10: inline level edit (SCHEMA.md "pc" level, optional) — a stepper
+			// writing straight to that PC's own note, not the session's frontmatter
+			// (level is per-character, not per-session state). Not every game has
+			// levels: outside 5e, only for a character who has one (set in the
+			// entity editor).
+			if (everyoneHasLevel || pc.level !== undefined) {
+				const level = levelOf(pc);
+				const levelRow = item.createSpan({ cls: "strong-start-roster-level" });
+				levelRow.createSpan({ cls: "strong-start-roster-level-label", text: "Lv" });
+				renderStepper(levelRow, ctx, {
+					value: level,
+					// A level beyond the range goes one step at a time as well.
+					min: Math.min(range.min, level),
+					max: Math.max(range.max, level),
+					label: `${pc.name}'s level`,
+					onChange: (next) => void setPcLevel(ctx, pc, next),
+				});
+			}
 
 			// M17: full in-plugin editing — the name link keeps opening the raw
 			// note; the pencil opens the entity editor (player/role/level/body).

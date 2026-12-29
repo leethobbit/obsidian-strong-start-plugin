@@ -37,6 +37,7 @@ Everything the plugin creates is a plain markdown note in your vault — campaig
 - **Session zero & safety tools** — interactive checklist, lines & veils that surface in run mode's safety card.
 - **Player-facing exports** — copy a campaign recap that mechanically filters unrevealed secrets, a session-zero player guide, or a one-page session sheet.
 - **Starter campaign** — one command builds the document's own village of Whitesparrow and "The Night Blade" adventure as a ready-to-run campaign: eight NPCs, five locations, a quest, and session 1 fully prepped.
+- **Any system** — a campaign that plays another game than 5e doesn't show the 5e tools. Its System field decides, and you can overrule it.
 - **5e module** (toggleable) — encounter benchmark, improvised DCs/damage, monster difficulty dials, wilderness travel reference, stress-effect rules and tables.
 - **Monster builder** (5e module) — build a custom monster from the Lazy GM's per-CR statistics table (or seven general-use stat blocks), customize attacks, roles, and features with a live preview, and save it as a campaign note; boss/minion pairings and monsters-by-location reference tables included.
 - **Lazy Solo 5e** (toggleable) — the document's solo-play oracle tables and procedure.

@@ -9,9 +9,10 @@ export interface PcFm {
 	campaign: string;
 	player?: string;
 	role?: string;
-	/** Optional character level (1-20), M10: sizes the 5e encounter benchmark
-	 * card. Absent when never set — the benchmark card falls back to a manual
-	 * override in that case, never a guessed default. */
+	/** Optional character level (0-99: games differ), M10: sizes the 5e
+	 * encounter benchmark card, which only counts 1-20. Absent when never set —
+	 * the benchmark card falls back to a manual override in that case, never a
+	 * guessed default. */
 	level?: number;
 }
 
@@ -39,15 +40,18 @@ function readOptionalString(value: unknown): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-/** Lenient: accepts a finite number in 1-20, tolerates a numeric string
- * (hand-edited frontmatter), and drops anything else rather than throwing —
- * "cleared = deleted" means an absent/malformed level just falls back to the
- * benchmark card's manual override. */
-function readOptionalLevel(value: unknown): number | undefined {
-	const num = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+export const MAX_LEVEL = 99;
+
+/** Lenient: accepts a finite number in 0-99, tolerates a numeric string
+ * (hand-edited frontmatter, or a form), and drops anything else rather than
+ * throwing — "cleared = deleted" means an absent/malformed level just falls
+ * back to the benchmark card's manual override. */
+export function readLevel(value: unknown): number | undefined {
+	const isText = typeof value === "string" && value.trim().length > 0; // Number("") is 0
+	const num = typeof value === "number" ? value : isText ? Number(value) : NaN;
 	if (!Number.isFinite(num)) return undefined;
 	const rounded = Math.round(num);
-	return rounded >= 1 && rounded <= 20 ? rounded : undefined;
+	return rounded >= 0 && rounded <= MAX_LEVEL ? rounded : undefined;
 }
 
 export function readPcFm(fm: unknown): PcFm | null {
@@ -59,7 +63,7 @@ export function readPcFm(fm: unknown): PcFm | null {
 		campaign,
 		player: readOptionalString(source.player),
 		role: readOptionalString(source.role),
-		level: readOptionalLevel(source.level),
+		level: readLevel(source.level),
 	};
 }
 

@@ -3293,6 +3293,13 @@ body.is-tablet .strong-start-last-recap-toggle {
 	min-width: 0;
 }
 
+.strong-start-foundation-tools-row {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-3);
+}
+
 .strong-start-session-zero-section {
 	position: relative;
 	margin-bottom: var(--size-4-2);
@@ -3345,6 +3352,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 	overflow-wrap: anywhere;
 }
 
+.strong-start-foundation-tools-row input,
 .strong-start-end-review-tick input {
 	flex-shrink: 0;
 	margin: 0;
@@ -3740,6 +3748,7 @@ body.is-mobile .strong-start-session-row-title {
 	line-height: 44px;
 }
 
+body.is-mobile .strong-start-foundation-tools-row,
 body.is-mobile .strong-start-end-review-tick,
 body.is-mobile details.strong-start-end-review-group > summary,
 body.is-mobile .strong-start-loose-end > * {
@@ -3747,10 +3756,12 @@ body.is-mobile .strong-start-loose-end > * {
 	align-content: center;
 }
 
+body.is-mobile .strong-start-foundation-tools-row,
 body.is-mobile .strong-start-end-review-tick {
 	align-items: center;
 }
 
+body.is-mobile .strong-start-foundation-tools-row input,
 body.is-mobile .strong-start-end-review-tick input {
 	transform: none;
 }

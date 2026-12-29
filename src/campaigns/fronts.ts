@@ -94,8 +94,9 @@ export function nextPortent(front: Front): { text: string; isDoom: boolean } | n
 	return portents.length > 0 && front.doom.length > 0 ? { text: front.doom, isDoom: true } : null;
 }
 
-/** Which front an edit is for: its name and, for fronts sharing a name ("New
- * front"), the goal it shows and where it stood when the card was drawn. */
+/** Which front an edit is for: its name and, for fronts sharing a name (by hand,
+ * or two called "New front" up to 0.9.0), the goal it shows and where it stood
+ * when the card was drawn. */
 export interface FrontRef {
 	index: number;
 	name: string;
@@ -232,8 +233,8 @@ function findPortent(lines: readonly string[], portents: readonly number[], inde
 export function setPortentDone(section: string, { front, index, text }: PortentRef, done: boolean): string | null {
 	const lines = section.split("\n");
 	const blocks = scanFronts(lines);
-	// Several can have the same name ("New front"), and another one can stand in
-	// this one's old place by now.
+	// Several can have the same name, and another one can stand in this one's old
+	// place by now.
 	for (const block of [blocks[front.index], ...blocks]) {
 		const at = block?.name === front.name ? findPortent(lines, block.portents, index, text) : undefined;
 		if (at === undefined) continue;
@@ -253,9 +254,14 @@ export function togglePortentByText(section: string, ref: FrontRef, text: string
 	return portentIndex === -1 ? null : toggleFrontPortent(section, frontIndex, portentIndex);
 }
 
+/** Add a blank front, with a name that no other one in the note has: an edit
+ * finds its front by name. */
 export function addFront(section: string): string {
 	const existing = section.replace(/\s+$/, "");
-	return existing.length > 0 ? `${existing}\n\n${renderFronts([blankFront()])}` : renderFronts([blankFront()]);
+	const front = blankFront();
+	const taken = new Set(parseFronts(section).map(({ name }) => name));
+	for (let n = 2; taken.has(front.name); n++) front.name = `${blankFront().name} ${n}`;
+	return existing.length > 0 ? `${existing}\n\n${renderFronts([front])}` : renderFronts([front]);
 }
 
 /** Remove the `index`th of the fronts that were `shown`. Null unless it is still

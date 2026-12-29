@@ -4,7 +4,7 @@ import { confirmDiscard } from "../../lib/confirm-discard";
 import { tryFileOp } from "../../lib/notify";
 import { mountRollChip, renderInspireControl, type RegisterDomEvent } from "../roll-chip";
 import { rollTable } from "../../tables/roll";
-import { campaignFolderExists, createCampaignNote, CreateCampaignModal } from "../../campaigns/create-campaign";
+import { campaignFolderExists, createCampaignNote, CreateCampaignModal, SYSTEM_FIELD } from "../../campaigns/create-campaign";
 import { createPcNote } from "../../roster/entity-files";
 import { renderFrontsHint } from "./fronts-hint";
 import type { WizardFrontInput } from "../../campaigns/fronts";
@@ -63,6 +63,7 @@ export class CampaignWizardPanel {
 
 	private name = "";
 	private nameError: string | null = null;
+	private system = "";
 	private pitch = "";
 	private truths: string[] = Array.from({ length: TRUTHS_COUNT }, () => "");
 	private fronts: WizardFrontDraft[] = [];
@@ -178,6 +179,7 @@ export class CampaignWizardPanel {
 	private async cancel(): Promise<void> {
 		const typed = [
 			this.name,
+			this.system,
 			this.pitch,
 			...this.truths,
 			...this.fronts.flatMap((front) => [front.name, front.goal, ...front.portents, front.doom]),
@@ -205,6 +207,14 @@ export class CampaignWizardPanel {
 		if (this.nameError) {
 			container.createEl("p", { cls: "strong-start-wizard-error", text: this.nameError });
 		}
+		const systemInput = textField(container, {
+			...SYSTEM_FIELD,
+			value: this.system,
+			onChange: (value) => {
+				this.system = value;
+			},
+		});
+		systemInput.setAttribute("data-key", "wizard-system");
 
 		container.createEl("p", {
 			cls: "strong-start-hint",
@@ -471,6 +481,9 @@ export class CampaignWizardPanel {
 			text: name.length > 0 ? name : "No name yet — give it one on the first step before creating.",
 		});
 
+		const system = this.system.trim();
+		if (system.length > 0) summary.createEl("p", { text: `System: ${system}` });
+
 		const pitch = this.pitch.trim();
 		if (pitch.length > 0) summary.createEl("p", { text: pitch });
 
@@ -520,13 +533,14 @@ export class CampaignWizardPanel {
 			.filter((f) => f.name.trim().length > 0)
 			.map((f) => ({ name: f.name, goal: f.goal, portents: f.portents, doom: f.doom }));
 
+		const system = this.system.trim();
 		const created = await tryFileOp(
-			() => createCampaignNote(this.view.app, plugin.settings.campaignRoot, name, "", { pitch: this.pitch, truths, fronts }),
+			() => createCampaignNote(this.view.app, plugin.settings.campaignRoot, name, system, { pitch: this.pitch, truths, fronts }),
 			"Couldn't create the campaign — check the console for details."
 		);
 		if (!created) return;
 
-		const campaignModel: CampaignModel = { id: created.id, name: created.file.basename, path: created.file.path, status: "active" };
+		const campaignModel: CampaignModel = { id: created.id, name: created.file.basename, path: created.file.path, system, status: "active" };
 		for (const row of this.party) {
 			const rowName = row.name.trim();
 			if (rowName.length === 0) continue;

@@ -18,11 +18,12 @@ const SCROLL_ATTR = "data-scroll";
 /** On a list that grows at the end: while its end is in view, it stays there. */
 const SCROLL_END_ATTR = "data-scroll-end";
 
+/** Something to type in. A checkbox has nothing half-done to lose. */
 function isEditableElement(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
-	return el !== null && (el.instanceOf(HTMLInputElement) || el.instanceOf(HTMLTextAreaElement));
+	return el !== null && ((el.instanceOf(HTMLInputElement) && el.type !== "checkbox") || el.instanceOf(HTMLTextAreaElement));
 }
 
-/** True if an `<input>`/`<textarea>` inside `el` currently has focus.
+/** True if a field inside `el` that can be typed in currently has focus.
  * Uses the element's own document so popout windows work. */
 export function isEditingWithin(el: HTMLElement): boolean {
 	const active = el.ownerDocument.activeElement;

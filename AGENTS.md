@@ -67,6 +67,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | `src/lib/frontmatter.ts` | `patchLazyFrontmatter`: the only way to change plugin data in an existing note; `createLazyNote`; `withEdits` for forms |
 | `src/lib/find-note.ts` | `findNote`/`currentPath`/`isSameNote`: find a note by a path that may have been renamed since; never compare two held paths with `===` |
 | `src/lib/pending-writes.ts` | A panel's unsaved keystrokes and in-flight saves; `readSettled` before any re-read that reseeds editors |
+| `src/features.ts`, `src/campaigns/game-system.ts` | What shows: the settings' toggles, and for 5e tools the campaign's System field or its own choice |
 | `src/settings/` | Settings tab + typed settings model |
 | `styles.css` | All plugin CSS (`.strong-start-` prefix, Obsidian CSS variables) |
 
@@ -88,7 +89,8 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Field for one line of a note | `createWrappingField` (`src/lib/wrapping-field.ts`): shows all of the text. Read it with `fieldLine`, not `value`: pasted line breaks stay in it, because setting `value` after a paste breaks undo. Set its text with `setFieldText`. With `renderAddButton` beside or below it if Enter adds something |
 | Button or command that starts a session | `view.startSession(campaign)`, or `plugin.createSessionAndOpen(campaign)` without a view: no second session from a double click, and it ends in Prep |
 | Surface an async vault-write failure | Wrap at the UI entry point with `tryFileOp` from `src/lib/notify.ts` |
-| 5e-specific anything | Gate on the `dnd5e` feature toggle (`src/features.ts`); zero 5e UI when off |
+| 5e-specific anything | Gate on `featureShown(settings, "dnd5e", campaign)` (`src/features.ts`); zero 5e UI when it is false. `featureEnabled` reads only the settings: for features that aren't about 5e |
+| A built-in table with one game's rules in it (CR, spells, DCs) | Give it a `feature`: it is listed only where that shows. `registry.get` still finds it, for a GM's own table that names it |
 
 ## Adding or changing a frontmatter field (in order)
 

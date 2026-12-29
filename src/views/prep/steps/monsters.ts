@@ -7,7 +7,7 @@ import {
 } from "../../../dnd5e/dnd5e-cards";
 import { openMonsterBuilder } from "../../../dnd5e/monster-builder-modal";
 import { crLabel } from "../../../dnd5e/monster-build";
-import { featureEnabled } from "../../../features";
+import { featureShown } from "../../../features";
 import { noteLink } from "../../../lib/note-link";
 import { addLink } from "../../../sessions/link-list";
 import { renderCollapsibleSection, SectionState } from "../../panel-kit";
@@ -37,8 +37,9 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 		suggestions: () => (notes ??= ctx.app.vault.getMarkdownFiles().map((f) => ({ name: f.basename, path: f.path }))),
 	});
 
-	// 5e module (docs/plan.md M10, M18) — zero UI when the feature is off.
-	if (!featureEnabled(ctx.plugin.settings, "dnd5e")) return;
+	// 5e module (docs/plan.md M10, M18) — zero UI when the feature is off, or
+	// the campaign plays another game.
+	if (!featureShown(ctx.plugin.settings, "dnd5e", ctx.campaign)) return;
 
 	container.createEl("h4", { text: "Encounter benchmark" });
 	const pcs = ctx.plugin.store?.pcsOf(ctx.campaign.path) ?? [];

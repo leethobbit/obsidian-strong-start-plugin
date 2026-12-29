@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CORE_TABLES } from "../src/content";
+import { FEATURES } from "../src/features";
 import { parseDice } from "../src/tables/dice";
+import { listed } from "../src/tables/registry";
 import { STRONG_START_TABLES } from "../src/content/strong-starts";
 import { SECRETS_CLUES_TABLES } from "../src/content/secrets-clues";
 import { NPC_FIRST_NAMES, NPC_LAST_NAMES, NPC_FULL_NAME } from "../src/content/npc-names";
@@ -104,5 +106,36 @@ describe("campaign content (verbatim transcription counts)", () => {
 		for (const row of CAMPAIGN_TRUTHS_SEED.rows) {
 			expect(row.text).toMatch(/\{\{.+\}\}/);
 		}
+	});
+});
+
+describe("tables that only 5e campaigns list", () => {
+	const isListed = (id: string): boolean => listed(CORE_TABLES, new Set(["dnd5e", "solo5e"])).some((table) => table.id === id);
+
+	it("leaves no challenge ratings, 5e spells, hit points or save DCs in the others", () => {
+		for (const { id, name, rows } of listed(CORE_TABLES, new Set(["dnd5e", "solo5e"]))) {
+			const text = [name, ...rows.map((row) => row.text)].join("\n");
+			expect(text, id).not.toMatch(/\bCR\b|\bHP\b|\bDC ?\d|\bAC\b|hit points?|saving throw|\*(?:magic missile|cure wounds)\*/i);
+		}
+	});
+
+	it("hides those by feature and keeps the rest", () => {
+		const hidden = CORE_TABLES.filter(({ id }) => !isListed(id)).map(({ id }) => id.replace(/\d+$/, "n"));
+		expect([...new Set(hidden)].sort()).toEqual([
+			"core-spell",
+			"dungeon-monsters-n",
+			"item-potion-healing",
+			"item-spell-effect",
+			"solo-chamber-events",
+			"solo-monument-effects",
+			"solo-treasures",
+			"stress-results",
+			"stress-triggers",
+		]);
+	});
+
+	it("only names features that exist", () => {
+		const ids = FEATURES.map(({ id }) => id);
+		for (const { id, feature } of CORE_TABLES) expect(feature === undefined || ids.includes(feature), id).toBe(true);
 	});
 });

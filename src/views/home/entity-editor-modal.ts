@@ -26,6 +26,7 @@ import {
 	PC_CODEC,
 	QUEST_CODEC,
 	readNpcFm,
+	readLevel,
 	readPcFm,
 	readQuestFm,
 	type NpcFm,
@@ -184,7 +185,7 @@ class EntityEditorModal extends FormModal {
 			});
 			textField(this.contentEl, {
 				name: "Level",
-				desc: "1–20, or empty for unset (the encounter benchmark then uses its manual override).",
+				desc: "Optional, a number up to 99.",
 				value: this.form.levelText,
 				onChange: (value) => {
 					this.form.levelText = value;
@@ -371,7 +372,7 @@ function pcFields(form: EntityForm): Omit<PcFm, "campaign"> {
 	return {
 		player: form.player.trim() || undefined,
 		role: form.role.trim() || undefined,
-		level: parseLevel(form.levelText),
+		level: readLevel(form.levelText),
 	};
 }
 
@@ -385,14 +386,4 @@ function npcFields(form: EntityForm): Omit<NpcFm, "campaign"> {
 
 function questFields(form: EntityForm): Omit<QuestFm, "campaign"> {
 	return { status: form.questStatus };
-}
-
-/** Lenient like the codec's own level reader: empty/invalid → unset. */
-function parseLevel(text: string): number | undefined {
-	const trimmed = text.trim();
-	if (trimmed.length === 0) return undefined;
-	const num = Number(trimmed);
-	if (!Number.isFinite(num)) return undefined;
-	const rounded = Math.round(num);
-	return rounded >= 1 && rounded <= 20 ? rounded : undefined;
 }

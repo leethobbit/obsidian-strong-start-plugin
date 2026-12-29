@@ -16,7 +16,7 @@ import { renderCollapsibleSection, renderEmptyState, renderEmptyStateAction, Sec
 import { openEntityEditor, type EntityKind } from "./entity-editor-modal";
 import { openMonsterBuilder } from "../../dnd5e/monster-builder-modal";
 import { crLabel } from "../../dnd5e/monster-build";
-import { featureEnabled } from "../../features";
+import { featureShown } from "../../features";
 import type { CampaignModel } from "../../campaigns/types";
 import type { QuestNoteModel } from "../../roster/types";
 import type { LazyCampaignView } from "../lazy-view";
@@ -81,7 +81,7 @@ export class WorldPanel {
 			"No NPCs yet — the prep board's step 6 and the generators both make them."
 		);
 
-		if (featureEnabled(plugin.settings, "dnd5e")) {
+		if (featureShown(plugin.settings, "dnd5e", campaign)) {
 			const monsters = store.monstersOf(campaign.path);
 			this.renderGroup(shell, campaign, "monster", `Monsters (${monsters.length})`, "Build a monster",
 				monsters.map((monster) => ({

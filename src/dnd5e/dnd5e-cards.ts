@@ -26,8 +26,9 @@ const MAX_LEVEL = 20;
  * reference table needs at a glance. */
 const COMPACT_CRS: readonly number[] = [0, 0.5, 1, 2, 3, 5, 8, 10, 13, 16, 20, 24, 30];
 
-function levelOf(pc: PcModel): number | undefined {
-	return pc.level;
+/** Unset if it isn't a 5e level: another game's can be 0, or above 20. */
+function levelOf({ level }: PcModel): number | undefined {
+	return level !== undefined && level >= MIN_LEVEL && level <= MAX_LEVEL ? level : undefined;
 }
 
 export interface BenchmarkCardOptions {

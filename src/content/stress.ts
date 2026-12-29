@@ -18,6 +18,7 @@ export const STRESS_TRIGGERS: RollTable = {
 	name: "Stress — triggering events",
 	category: "plots",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"Witnessing a ghoul devouring a body",
 		"Beholding a bloody sacrificial altar",
@@ -47,6 +48,7 @@ export const STRESS_RESULTS: RollTable = {
 	name: "Stress — results",
 	category: "plots",
 	source: "core",
+	feature: "dnd5e",
 	rows: [
 		"You slip into a mental vision of a restful place.",
 		"You whisper in a tongue no mortal understands.",

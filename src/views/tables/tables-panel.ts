@@ -159,7 +159,10 @@ export class TablesPanel {
 	private selectedTable(registry: TableRegistry): RollTable | undefined {
 		const id = this.selectedTableId;
 		if (id === null) return undefined;
-		return this.peekingShadowedCore ? this.view.plugin.coreTables().find((t) => t.id === id) : registry.get(id);
+		if (this.peekingShadowedCore) return this.view.plugin.coreTables().find((t) => t.id === id);
+		// `get` also finds the built-ins that don't show in this campaign.
+		const table = registry.get(id);
+		return table && registry.all().includes(table) ? table : undefined;
 	}
 
 	private detailKey(): string {

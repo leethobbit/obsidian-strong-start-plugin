@@ -16,13 +16,11 @@ import { currentPath, noteRenamed } from "./src/lib/find-note";
 import { tryFileOp } from "./src/lib/notify";
 import { readRunClocks, RunClocks, type RunClock } from "./src/lib/run-clock";
 import { createRng } from "./src/lib/rng";
-import { buildRegistry, type TableRegistry } from "./src/tables/registry";
+import { buildRegistry, listed, type TableRegistry } from "./src/tables/registry";
 import { TableStore } from "./src/tables/table-store";
 import type { RollTable } from "./src/tables/types";
 import { CORE_TABLES } from "./src/content";
-import { SOLO_TABLES } from "./src/content/solo";
-import { STRESS_TABLES } from "./src/content/stress";
-import { featureEnabled } from "./src/features";
+import { hiddenFeatures } from "./src/features";
 import { RollTableSuggestModal } from "./src/views/tables/roll-table-modal";
 import { LazyCampaignView, VIEW_TYPE_LAZY } from "./src/views/lazy-view";
 import type { NavMode } from "./src/views/nav-model";
@@ -429,29 +427,25 @@ export default class LazyCampaignPlugin extends Plugin {
 
 	/** Rebuild `this.tables` from `CORE_TABLES` + whatever `tableStore` has
 	 * currently parsed — the single seam every registry rebuild goes through
-	 * (initial build and every later table-store invalidation alike). The
-	 * feature gates live here rather than in `CORE_TABLES` so a toggle takes
-	 * effect on the next rebuild without touching pure content: `solo5e`
-	 * gates the solo oracle tables, `dnd5e` gates the stress tables (5e
-	 * mechanics + the consent-sensitive horror framing belong to that module). */
+	 * (initial build and every later table-store invalidation alike). Which
+	 * built-ins it lists follows the settings and the open campaign by itself. */
 	refreshRegistry(): void {
-		this.tables = buildRegistry(this.coreTables(), this.tableStore?.userTables() ?? []);
+		this.tables = buildRegistry(CORE_TABLES, this.tableStore?.userTables() ?? [], () => this.hiddenFeatures());
 	}
 
-	/** The built-in tables that are switched on, shadowed ones included. */
+	private hiddenFeatures(): Set<string> {
+		return hiddenFeatures(this.settings, this.activeCampaign());
+	}
+
+	/** The built-in tables that show in the open campaign, shadowed ones
+	 * included. */
 	coreTables(): RollTable[] {
-		return [
-			...CORE_TABLES,
-			...(featureEnabled(this.settings, "solo5e") ? SOLO_TABLES : []),
-			...(featureEnabled(this.settings, "dnd5e") ? STRESS_TABLES : []),
-		];
+		return listed(CORE_TABLES, this.hiddenFeatures());
 	}
 
-	/** Called by the settings tab after any feature toggle: re-derive the
-	 * registry (solo tables come and go with `solo5e`) and re-render open
+	/** Called by the settings tab after any feature toggle: re-render open
 	 * views so feature-gated UI appears/disappears without a mode switch. */
 	notifyFeaturesChanged(): void {
-		this.refreshRegistry();
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_LAZY)) {
 			if (leaf.view instanceof LazyCampaignView) leaf.view.notifyTablesChanged();
 		}

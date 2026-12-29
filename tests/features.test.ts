@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FEATURES, featureEnabled } from "../src/features";
+import { FEATURES, featureEnabled, featureShown, hiddenFeatures } from "../src/features";
 import { DEFAULT_SETTINGS } from "../src/settings/settings";
 
 describe("features registry", () => {
@@ -31,5 +31,28 @@ describe("features registry", () => {
 
 	it("an unrecognized id is treated as enabled rather than throwing", () => {
 		expect(featureEnabled(DEFAULT_SETTINGS, "not-a-real-feature")).toBe(true);
+	});
+});
+
+describe("features per campaign", () => {
+	const off = (...ids: string[]) => ({ ...DEFAULT_SETTINGS, disabledFeatures: ids });
+
+	it("hides only what is for 5e in a campaign of another game", () => {
+		expect([...hiddenFeatures(DEFAULT_SETTINGS, { system: "Shadowdark" })].sort()).toEqual(["dnd5e", "solo5e"]);
+		expect(hiddenFeatures(DEFAULT_SETTINGS, { system: "5e" }).size).toBe(0);
+	});
+
+	it("goes by the settings where no system is named, and without a campaign", () => {
+		for (const campaign of [{}, { system: "" }, { system: "  " }, null]) {
+			expect(featureShown(DEFAULT_SETTINGS, "dnd5e", campaign)).toBe(true);
+			expect(featureShown(off("dnd5e"), "dnd5e", campaign)).toBe(false);
+			expect(featureShown(off("dnd5e"), "solo5e", campaign)).toBe(true);
+		}
+	});
+
+	it("lets the campaign's own choice win over its system, but not over the settings", () => {
+		expect(featureShown(DEFAULT_SETTINGS, "dnd5e", { system: "Homebrew", dnd5e: "show" })).toBe(true);
+		expect(featureShown(DEFAULT_SETTINGS, "dnd5e", { system: "5e", dnd5e: "hide" })).toBe(false);
+		expect(featureShown(off("dnd5e"), "dnd5e", { system: "5e", dnd5e: "show" })).toBe(false);
 	});
 });

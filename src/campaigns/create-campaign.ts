@@ -66,6 +66,13 @@ export function campaignFolderExists(app: App, campaignRoot: string, name: strin
 	return app.vault.getFolderByPath(normalizePath(`${campaignRoot}/${safeName}`)) !== null;
 }
 
+/** The System field, in both ways to create a campaign. */
+export const SYSTEM_FIELD = {
+	name: "System",
+	desc: "Optional. If it isn't 5e, the 5e tools are hidden in this campaign.",
+	placeholder: "5e",
+};
+
 /** Simple create-campaign form (name + optional system) — the "quick create"
  * path, reachable from the guided wizard's first step for GMs in a hurry. */
 export class CreateCampaignModal extends FormModal {
@@ -96,9 +103,7 @@ export class CreateCampaignModal extends FormModal {
 		this.registerFirstInput(nameInput);
 
 		textField(this.contentEl, {
-			name: "System",
-			desc: 'Optional, free text (e.g. "5e") — lights up system-specific affordances later.',
-			placeholder: "5e",
+			...SYSTEM_FIELD,
 			onChange: (value) => {
 				this.system = value;
 			},

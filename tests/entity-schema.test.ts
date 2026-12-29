@@ -42,8 +42,12 @@ describe("PC codec", () => {
 
 	it("is lenient about level: tolerates a numeric string, drops out-of-range or non-numeric values", () => {
 		expect(readPcFm({ campaign: "[[Greenhollow]]", level: "12" })?.level).toBe(12);
-		expect(readPcFm({ campaign: "[[Greenhollow]]", level: 0 })?.level).toBeUndefined();
-		expect(readPcFm({ campaign: "[[Greenhollow]]", level: 21 })?.level).toBeUndefined();
+		expect(readPcFm({ campaign: "[[Greenhollow]]", level: 0 })?.level).toBe(0);
+		expect(readPcFm({ campaign: "[[Greenhollow]]", level: 25 })?.level).toBe(25);
+		expect(readPcFm({ campaign: "[[Greenhollow]]", level: "" })?.level).toBeUndefined();
+		expect(readPcFm({ campaign: "[[Greenhollow]]", level: " " })?.level).toBeUndefined();
+		expect(readPcFm({ campaign: "[[Greenhollow]]", level: -1 })?.level).toBeUndefined();
+		expect(readPcFm({ campaign: "[[Greenhollow]]", level: 100 })?.level).toBeUndefined();
 		expect(readPcFm({ campaign: "[[Greenhollow]]", level: "wizard" })?.level).toBeUndefined();
 	});
 

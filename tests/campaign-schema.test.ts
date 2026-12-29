@@ -31,6 +31,19 @@ describe("readCampaignFm", () => {
 		expect(readCampaignFm({ id: "c-1", system: "" })?.system).toBeUndefined();
 	});
 
+	it("reads a system that YAML makes something else of", () => {
+		const read = (system: unknown): unknown => readCampaignFm({ id: "c-1", system })?.system;
+		expect([3.5, 5, ["Shadowdark"], { "D&D": "5e" }].map(read)).toEqual(["3.5", "5", "Shadowdark", "D&D: 5e"]);
+		expect(["  ", null, true, [], {}, 5e14, Infinity, NaN].map(read)).toEqual(Array(8).fill(undefined));
+	});
+
+	it("reads the choice about the 5e tools, also as written by hand", () => {
+		const read = (dnd5e: unknown): unknown => readCampaignFm({ id: "c-1", dnd5e })?.dnd5e;
+		expect(["show", "Show ", "on", true].map(read)).toEqual(["show", "show", "show", "show"]);
+		expect(["hide", "off", "no", false].map(read)).toEqual(["hide", "hide", "hide", "hide"]);
+		expect([undefined, null, "", "maybe", 1].map(read)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+	});
+
 	it("returns null without a stable id", () => {
 		expect(readCampaignFm({ status: "active" })).toBeNull();
 		expect(readCampaignFm(null)).toBeNull();
@@ -44,14 +57,17 @@ describe("writeCampaignFm", () => {
 			type: "campaign",
 			id: "c-1",
 			system: "5e",
+			dnd5e: "",
 			status: "",
 		});
 		expect(writeCampaignFm({ id: "c-1", status: "archived" })).toEqual({
 			type: "campaign",
 			id: "c-1",
 			system: "",
+			dnd5e: "",
 			status: "archived",
 		});
+		expect(writeCampaignFm({ id: "c-1", dnd5e: "hide", status: "active" }).dnd5e).toBe("hide");
 	});
 });
 

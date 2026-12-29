@@ -177,6 +177,7 @@ export class CampaignStore extends Component {
 				name: note.file.basename,
 				path: note.path,
 				system: fm.system,
+				dnd5e: fm.dnd5e,
 				status: fm.status,
 			});
 		}
