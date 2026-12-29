@@ -28,7 +28,8 @@ import {
 	type FrontRef,
 } from "../../campaigns/fronts";
 import { renderHint } from "../../help/hint";
-import { renderEmptyState, renderEmptyStateAction, renderOpening } from "../panel-kit";
+import { renderBoxRow, renderEmptyState, renderEmptyStateAction, renderOpening } from "../panel-kit";
+import { PackFolderModal } from "../tables/make-pack-modal";
 import { renderFrontsHint } from "./fronts-hint";
 import { renderInspireControl, type RegisterDomEvent } from "../roll-chip";
 import { renderListSectionEditor, type SectionEditorCtx } from "../prep/steps/list-section-editor";
@@ -929,10 +930,8 @@ export class FoundationPanel {
 			return;
 		}
 
-		const label = card.createEl("label", { cls: "strong-start-foundation-tools-row" });
-		const box = label.createEl("input", { type: "checkbox", attr: { "data-key": "foundation-5e-tools" } });
-		const text = label.createDiv({ text: "5e tools" });
-		const why = text.createDiv({ cls: "strong-start-hint" });
+		const { box, nameEl } = renderBoxRow(card, { name: "5e tools", key: "foundation-5e-tools" });
+		const why = nameEl.createDiv({ cls: "strong-start-hint" });
 
 		this.updateToolsRow = () => {
 			const { system, dnd5e } = this.details;
@@ -975,7 +974,6 @@ export class FoundationPanel {
 		if (!store) return;
 		const choices = packChoices(this.view.plugin);
 		const gone = this.goneLinks(campaign);
-		if (choices.length + gone.length === 0) return;
 
 		renderPackIntro(card);
 		const boxes = choices.map((choice) => {
@@ -994,6 +992,12 @@ export class FoundationPanel {
 			});
 			return box;
 		});
+		const makeBtn = card.createEl("button", {
+			cls: "strong-start-foundation-make-pack",
+			text: "Make a pack from a folder…",
+			attr: { type: "button", "data-key": "foundation-make-pack" },
+		});
+		this.view.registerDomEvent(makeBtn, "click", () => new PackFolderModal(this.view.app, this.view.plugin).open());
 
 		this.updatePackRows = () => {
 			const used = store.packsOf({ path: campaign.path, packs: this.details.packs });

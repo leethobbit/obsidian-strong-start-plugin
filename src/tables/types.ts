@@ -4,6 +4,14 @@
 export const TABLE_CATEGORIES = ["characters", "places", "plots", "items", "monsters"] as const;
 export type TableCategory = (typeof TABLE_CATEGORIES)[number];
 
+export const CATEGORY_LABELS: Record<TableCategory, string> = {
+	characters: "Characters",
+	places: "Places",
+	plots: "Plots",
+	items: "Items",
+	monsters: "Monsters",
+};
+
 export interface TableRow {
 	text: string;
 	/** Relative weight for the weighted pick; defaults to 1 when omitted. */

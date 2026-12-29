@@ -1,4 +1,4 @@
-import { Notice, Plugin, TFile, type WorkspaceLeaf } from "obsidian";
+import { Notice, Plugin, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
 import { DEFAULT_SETTINGS, type LazyCampaignPluginSettings } from "./src/settings/settings";
 import { LazyCampaignPluginSettingTab } from "./src/settings/settings-tab";
 import { CampaignStore } from "./src/campaigns/campaign-store";
@@ -18,9 +18,10 @@ import { readRunClocks, RunClocks, type RunClock } from "./src/lib/run-clock";
 import { createRng } from "./src/lib/rng";
 import { buildRegistry, listed, type LiveRegistry } from "./src/tables/registry";
 import { TableStore } from "./src/tables/table-store";
-import type { RollTable } from "./src/tables/types";
+import type { RollTable, TableCategory } from "./src/tables/types";
 import { CORE_TABLES } from "./src/content";
 import { hiddenFeatures } from "./src/features";
+import { MakePackModal, PackFolderModal } from "./src/views/tables/make-pack-modal";
 import { RollTableSuggestModal } from "./src/views/tables/roll-table-modal";
 import { LazyCampaignView, VIEW_TYPE_LAZY } from "./src/views/lazy-view";
 import type { NavMode } from "./src/views/nav-model";
@@ -132,6 +133,25 @@ export default class LazyCampaignPlugin extends Plugin {
 				return true;
 			},
 		});
+
+		this.addCommand({
+			id: "make-pack",
+			name: "Make a pack from a folder",
+			callback: () => {
+				new PackFolderModal(this.app, this).open();
+			},
+		});
+		this.registerEvent(
+			this.app.workspace.on("file-menu", (menu, file) => {
+				if (!(file instanceof TFolder) || file.isRoot()) return;
+				menu.addItem((item) =>
+					item
+						.setTitle("Make a pack of tables")
+						.setIcon("package")
+						.onClick(() => new MakePackModal(this.app, this, file.path).open())
+				);
+			})
+		);
 
 		this.addCommand({
 			id: "create-starter-campaign",
@@ -453,6 +473,11 @@ export default class LazyCampaignPlugin extends Plugin {
 	 * included. */
 	coreTables(): RollTable[] {
 		return listed(CORE_TABLES, this.hiddenFeatures());
+	}
+
+	/** The categories whose built-in tables the open campaign doesn't list. */
+	hiddenBuiltIns(): ReadonlySet<TableCategory> {
+		return new Set(this.activeCampaign()?.hiddenBuiltIns);
 	}
 
 	/** Called by the settings tab after any feature toggle: re-render open

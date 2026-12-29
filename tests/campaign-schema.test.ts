@@ -16,6 +16,7 @@ describe("readCampaignFm", () => {
 			id: "c-4k2j9x",
 			system: "5e",
 			packs: [],
+			hiddenBuiltIns: [],
 			status: "active",
 		});
 	});
@@ -52,6 +53,12 @@ describe("readCampaignFm", () => {
 		expect(read([["Packs/Sea/Sea|Sea"]])).toEqual(["[[Packs/Sea/Sea|Sea]]"]); // [[Packs/Sea/Sea|Sea]] without quotes
 	});
 
+	it("reads the hidden built-ins: the five categories, however they are written", () => {
+		const read = (hiddenBuiltIns: unknown): unknown => readCampaignFm({ id: "c-1", hiddenBuiltIns })?.hiddenBuiltIns;
+		expect(read(["characters", " Places", "weather", 5, null, "ITEMS"])).toEqual(["characters", "places", "items"]);
+		expect(["Plots", undefined, "", true].map(read)).toEqual([["plots"], [], [], []]);
+	});
+
 	it("returns null without a stable id", () => {
 		expect(readCampaignFm({ status: "active" })).toBeNull();
 		expect(readCampaignFm(null)).toBeNull();
@@ -67,6 +74,7 @@ describe("writeCampaignFm", () => {
 			system: "5e",
 			dnd5e: "",
 			packs: [],
+			hiddenBuiltIns: [],
 			status: "",
 		});
 		expect(writeCampaignFm({ id: "c-1", status: "archived" })).toEqual({
@@ -75,6 +83,7 @@ describe("writeCampaignFm", () => {
 			system: "",
 			dnd5e: "",
 			packs: [],
+			hiddenBuiltIns: [],
 			status: "archived",
 		});
 		expect(writeCampaignFm({ id: "c-1", dnd5e: "hide", status: "active" }).dnd5e).toBe("hide");

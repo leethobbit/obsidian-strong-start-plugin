@@ -59,7 +59,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | `main.ts` | Plugin entry: settings load, view/command registration only; rest in `onLayoutReady` |
 | `SCHEMA.md` | Frontmatter contract — every codec change updates it in the same commit |
 | `src/sessions/` | Session codec, step registry, carry-over (pure) + session note ops |
-| `src/tables/` | Dice + weighted roll engine + `{{...}}` expansion, user-table parser, packs, registry (pure) + table store |
+| `src/tables/` | Dice + weighted roll engine + `{{...}}` expansion, user-table parser, packs, registry (pure) + table store, making a pack from a folder |
 | `src/content/` | Vendored CC-BY tables/checklists + attribution |
 | `src/views/` | Host view, nav model, panels (home/, prep/, run, secrets, tables), phone shell |
 | `src/lib/sections.ts` | Managed H2 body sections: parse / replace-one / heal. New managed heading → add it to its note kind in `NOTE_KINDS` |
@@ -91,6 +91,9 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Button or command that starts a session | `view.startSession(campaign)`, or `plugin.createSessionAndOpen(campaign)` without a view: no second session from a double click, and it ends in Prep |
 | Surface an async vault-write failure | Wrap at the UI entry point with `tryFileOp` from `src/lib/notify.ts` |
 | Which packs a campaign uses | `CampaignStore.packsOf`; the open one: `plugin.packsInUse()`. Change it with `setPackUsed` (`src/campaigns/campaign-files.ts`) |
+| Turn notes into tables or a folder into a pack | `markAsTables`, `makePackNote` (`src/tables/make-pack.ts`); the dialog: `MakePackModal` |
+| A list of tables for the GM to pick from | `withoutHidden(tables.all(), plugin.hiddenBuiltIns())` (`src/tables/registry.ts`). `all()` itself keeps the categories a campaign hides: the treasure generator goes by it |
+| A checkbox with a line of explanation | `renderBoxRow` (`src/views/panel-kit.ts`) |
 | 5e-specific anything | Gate on `featureShown(settings, "dnd5e", campaign)` (`src/features.ts`); zero 5e UI when it is false. `featureEnabled` reads only the settings: for features that aren't about 5e |
 | A built-in table with one game's rules in it (CR, spells, DCs) | Give it a `feature`: it is listed only where that shows. `registry.get` still finds it, for a GM's own table that names it. A built-in generator that uses it leaves that line out (`generateTreasure`) |
 

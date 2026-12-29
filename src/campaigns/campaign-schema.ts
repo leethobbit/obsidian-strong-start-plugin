@@ -5,6 +5,8 @@ import { frontFromWizardInput, renderFronts, type WizardFrontInput } from "./fro
 import type { CampaignModel, CampaignStatus, Dnd5eChoice } from "./types";
 import type { LazyCodec } from "../lib/frontmatter";
 import { asText, readTextList } from "../lib/lazy-list";
+import { readCategory } from "../tables/table-schema";
+import type { TableCategory } from "../tables/types";
 
 export interface CampaignFm {
 	id: string;
@@ -12,6 +14,7 @@ export interface CampaignFm {
 	dnd5e?: Dnd5eChoice;
 	/** Links to pack notes, the first one ahead. */
 	packs: string[];
+	hiddenBuiltIns: TableCategory[];
 	status: CampaignStatus;
 }
 
@@ -35,6 +38,7 @@ export function readCampaignFm(fm: unknown): CampaignFm | null {
 		system: readSystem(source.system),
 		dnd5e: readChoice(source.dnd5e),
 		packs: readTextList(source.packs).map(asLink),
+		hiddenBuiltIns: readTextList(source.hiddenBuiltIns).flatMap((text) => readCategory(text) ?? []),
 	};
 }
 
@@ -61,13 +65,14 @@ function readChoice(value: unknown): Dnd5eChoice | undefined {
 /** Strict writer: canonical shape. Absent-state markers (`""`, and `status`
  * left as `""` for the default "active") are pruned by `lib/frontmatter.ts`
  * on write, not here. */
-export function writeCampaignFm(model: Pick<CampaignModel, "id" | "system" | "dnd5e" | "packs" | "status">): Record<string, unknown> {
+export function writeCampaignFm(model: Pick<CampaignModel, "id" | "system" | "dnd5e" | "packs" | "hiddenBuiltIns" | "status">): Record<string, unknown> {
 	return {
 		type: "campaign",
 		id: model.id,
 		system: model.system ?? "",
 		dnd5e: model.dnd5e ?? "",
 		packs: model.packs ?? [],
+		hiddenBuiltIns: model.hiddenBuiltIns ?? [],
 		status: model.status === "archived" ? "archived" : "",
 	};
 }

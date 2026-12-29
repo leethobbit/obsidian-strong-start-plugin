@@ -156,6 +156,42 @@ export function parseUserTableBody(body: string): TableRow[] {
 	return locateRows(body.split(/\r?\n/)).rows;
 }
 
+/** "d20", "2d6", "d%", "W20", "Roll", "Result", "#", or nothing. */
+const DIE_HEADER_RE = /(?:^|[^\p{L}\p{N}])\d*\p{L}(?:\d|%)|\broll|\bdi(?:e|ce)\b|\bresult|^[^\p{L}]*$/iu;
+/** What a table is looked up by, not rolled on, with ranges ("1-4") too. */
+const LOOKUP_HEADER_RE = /\b(?:level|score|cr|challenge|year|session|date|day|page|tier|xp|dc|ac|age)s?\b/i;
+/** A task, or nothing but a link. */
+const NO_ENTRY_RE = /^(?:\[.\](?:\s.*)?|!?\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\))$/;
+/** Can stand around a list that is a table: a heading, tags, a block id. */
+const AROUND_LIST_RE = /^(?:#.*|\^[\w-]+)?\s*$/;
+
+export interface BodyTable {
+	/** What it would roll as a table note. */
+	rows: TableRow[];
+	/** How many die-range tables there are. Only the first one counts. */
+	dieTables: number;
+	/** Someone means this to be rolled on: a table that says so in its header, or
+	 * has a range of numbers for an entry and no header that says otherwise, or a
+	 * note that is nothing but a list, and not one of tasks or links. */
+	isMeant: boolean;
+}
+
+/** What a note that isn't a table yet would be as one. Null: nothing to roll. */
+export function tableInBody(body: string): BodyTable | null {
+	const lines = body.split(/\r?\n/);
+	const { rows, at, dieTable } = locateRows(lines);
+	if (!rows.some((row) => row.text.length > 0)) return null;
+	if (dieTable) {
+		const dieTables = findTableBlocks(lines).filter((block) => tryDieRangeTable(block.map((i) => splitTableRow(lines[i]))) !== null).length;
+		const header = splitTableRow(lines[at[0] - 2])[0];
+		const hasRange = rows.some(({ weight = 1 }) => weight > 1);
+		return { rows, dieTables, isMeant: DIE_HEADER_RE.test(header) || (hasRange && !LOOKUP_HEADER_RE.test(header)) };
+	}
+	const inList = new Set(at.flatMap((line) => [line, ...notesUnder(lines, line).map((_, i) => line + 1 + i)]));
+	const isOnlyList = lines.every((line, i) => inList.has(i) || AROUND_LIST_RE.test(line));
+	return { rows, dieTables: 0, isMeant: isOnlyList && rows.length > 1 && !rows.every((row) => NO_ENTRY_RE.test(row.text)) };
+}
+
 function sameRow(a: TableRow | undefined, b: TableRow | undefined): boolean {
 	return a !== undefined && b !== undefined && a.text === b.text && (a.weight ?? 1) === (b.weight ?? 1);
 }

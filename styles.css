@@ -1203,6 +1203,22 @@ body.is-tablet .strong-start-last-recap-toggle {
 	padding-left: var(--size-4-4);
 }
 
+.strong-start-tables-hidden {
+	padding: 0 var(--size-4-2);
+}
+
+.strong-start-tables-token {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-1);
+}
+
+.strong-start-tables-token code {
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
 .strong-start-tables-roll-button {
 	margin: var(--size-4-2) 0 var(--size-4-3);
 }
@@ -1283,11 +1299,17 @@ body.is-tablet .strong-start-last-recap-toggle {
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--size-4-2);
-	margin-bottom: var(--size-4-1);
+	margin: var(--size-4-3) 0 var(--size-4-1);
+}
+
+.strong-start-tables-mytables-header:first-child {
+	margin-top: 0;
 }
 
 .strong-start-tables-mytables-header .strong-start-tables-category {
+	min-width: 0;
 	margin: 0;
+	overflow-wrap: anywhere;
 }
 
 .strong-start-tables-new-button {
@@ -1332,6 +1354,30 @@ body.is-tablet .strong-start-last-recap-toggle {
 	display: flex;
 	flex: 0 0 auto;
 	gap: var(--size-4-1);
+}
+
+/* ---- Make a pack from a folder ------------------------------------------------ */
+
+.strong-start-make-pack-list {
+	max-height: 40vh;
+	padding-inline: var(--size-4-2);
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+}
+
+.strong-start-make-pack-list > :last-child {
+	margin-bottom: var(--size-4-3);
+}
+
+.strong-start-make-pack-all {
+	margin-bottom: var(--size-4-2);
+	padding-inline-start: calc(var(--size-4-2) + 1px); /* in line with the boxes below */
+}
+
+.strong-start-foundation-make-pack {
+	margin-top: var(--size-4-3);
 }
 
 /* ---- Table editor modal (create/edit a custom table, M5) -------------------- */
@@ -3309,7 +3355,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 	min-width: 0;
 }
 
-.strong-start-foundation-tools-row {
+.strong-start-box-row {
 	display: flex;
 	align-items: baseline;
 	gap: var(--size-4-2);
@@ -3372,7 +3418,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 	overflow-wrap: anywhere;
 }
 
-.strong-start-foundation-tools-row input,
+.strong-start-box-row input,
 .strong-start-end-review-tick input {
 	flex-shrink: 0;
 	margin: 0;
@@ -3381,11 +3427,11 @@ body.is-tablet .strong-start-last-recap-toggle {
 }
 
 /* Obsidian draws a box that is off like any other. */
-.strong-start-foundation-tools-row input:disabled {
+.strong-start-box-row input:disabled {
 	opacity: 0.4;
 }
 
-.strong-start-foundation-tools-row input:disabled + div {
+.strong-start-box-row input:disabled + div {
 	color: var(--text-muted);
 }
 
@@ -3777,7 +3823,7 @@ body.is-mobile .strong-start-session-row-title {
 	line-height: 44px;
 }
 
-body.is-mobile .strong-start-foundation-tools-row,
+body.is-mobile .strong-start-box-row,
 body.is-mobile .strong-start-end-review-tick,
 body.is-mobile details.strong-start-end-review-group > summary,
 body.is-mobile .strong-start-loose-end > * {
@@ -3785,12 +3831,12 @@ body.is-mobile .strong-start-loose-end > * {
 	align-content: center;
 }
 
-body.is-mobile .strong-start-foundation-tools-row,
+body.is-mobile .strong-start-box-row,
 body.is-mobile .strong-start-end-review-tick {
 	align-items: center;
 }
 
-body.is-mobile .strong-start-foundation-tools-row input,
+body.is-mobile .strong-start-box-row input,
 body.is-mobile .strong-start-end-review-tick input {
 	transform: none;
 }

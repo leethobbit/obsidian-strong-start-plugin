@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isNamed, matchesSearch } from "../src/lib/text-search";
+import { isNamed, matchesId, matchesSearch } from "../src/lib/text-search";
 
 describe("matchesSearch", () => {
 	it("finds parts of words, whatever the case and the order", () => {
@@ -33,5 +33,16 @@ describe("isNamed", () => {
 		expect(isNamed(" taverns ", "Taverns")).toBe(true);
 		expect(isNamed("cafes", "Cafés")).toBe(true);
 		expect(isNamed("taverns", "Bad taverns")).toBe(false);
+	});
+});
+
+describe("matchesId", () => {
+	it("finds an id typed as one: with a dash, or in braces", () => {
+		expect(["npc-names", "NPC-na", " {{npc-names}} ", "{{names", "-"].map((query) => matchesId(query, "npc-names"))).toEqual(Array(5).fill(true));
+		expect(matchesId("{{pitch}}", "pitch")).toBe(true);
+	});
+
+	it("leaves plain words to the names, and an empty search to everything", () => {
+		expect(["npc", "names", "", "  ", "{{}}", "npc-traits"].map((query) => matchesId(query, "npc-names"))).toEqual(Array(6).fill(false));
 	});
 });

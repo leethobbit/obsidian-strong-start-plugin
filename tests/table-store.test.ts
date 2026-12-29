@@ -126,6 +126,20 @@ describe("tables in a pack", () => {
 		expect(vault.lazy("P/Dark/Enemies.md")).toEqual({ type: "table", category: "monsters", tableId: "foes" });
 	});
 
+	it("named like dice lose that name with a rename: {{d20}} never meant them", async () => {
+		const { vault, store, rename } = await setup({ "P/Dark/Dark.md": pack, "P/Dark/d20.md": note("- fumble"), "P/Dark/Road.md": note("- roll {{d20}}") });
+		await rename("P/Dark/d20.md", "P/Dark/Fumbles.md");
+		expect(vault.lazy("P/Dark/Fumbles.md")).toEqual({ type: "table" });
+		expect(store.userTables().map(({ id }) => id).sort()).toEqual(["fumbles", "road"]);
+	});
+
+	it.each([["d20 1", "d20-1"], ["d100 (2)", "d100-2"], ["d100!", "d100"]])("keep a name that isn't dice, though its id would be: %s", async (name, id) => {
+		const { vault, roll, rename } = await setup({ [`T/${name}.md`]: note("- fumble"), "T/Road.md": note(`- {{${name}}}`) });
+		await rename(`T/${name}.md`, "T/Fumbles.md");
+		expect(vault.lazy("T/Fumbles.md")).toEqual({ type: "table", tableId: id });
+		expect(roll("road")).toBe("fumble");
+	});
+
 	it("aren't the GM's own while another note is still being read", async () => {
 		const { vault, store } = await setup({ "P/Dark/Dark.md": pack, "P/Dark/A.md": note("- a"), "T/Slow.md": note("- s") });
 		const read = vault.app.vault.cachedRead;

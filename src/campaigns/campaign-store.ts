@@ -180,6 +180,7 @@ export class CampaignStore extends Component {
 				system: fm.system,
 				dnd5e: fm.dnd5e,
 				packs: fm.packs,
+				hiddenBuiltIns: fm.hiddenBuiltIns,
 				status: fm.status,
 			});
 		}

@@ -6,7 +6,7 @@ export function parentPath(path: string): string {
 
 /** What is at `path`, however its name is capitalised: Windows and macOS don't
  * let "session 1.md" and "Session 1.md" exist side by side. */
-function whatIsAt(app: App, path: string): TAbstractFile | null {
+export function whatIsAt(app: App, path: string): TAbstractFile | null {
 	const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
 	const folder = app.vault.getFolderByPath(parentPath(path) || "/");
 	return folder?.children.find((child) => child.name.toLowerCase() === name) ?? null;

@@ -68,6 +68,21 @@ export function renderAddButton(container: HTMLElement, options: AddButtonOption
 	options.registerDomEvent(button, "click", options.onClick);
 }
 
+/** A box with what it is about beside it, and a line below that if there is
+ * more to say. */
+export function renderBoxRow(
+	container: HTMLElement,
+	row: { name: string; hint?: string; key?: string }
+): { label: HTMLElement; box: HTMLInputElement; nameEl: HTMLElement } {
+	const label = container.createEl("label", { cls: "strong-start-box-row" });
+	const box = label.createEl("input", { type: "checkbox" });
+	if (row.key !== undefined) box.setAttribute("data-key", row.key);
+	const about = label.createDiv();
+	const nameEl = about.createDiv({ text: row.name });
+	if (row.hint) about.createDiv({ cls: "strong-start-hint", text: row.hint });
+	return { label, box, nameEl };
+}
+
 /** A single muted line for a quiet empty state. */
 export function renderEmptyState(el: HTMLElement, text: string): void {
 	el.createDiv({ cls: "strong-start-empty-state", text });

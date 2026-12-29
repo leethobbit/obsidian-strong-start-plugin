@@ -4,6 +4,7 @@ import { patchLazyFrontmatter } from "../lib/frontmatter";
 import { packLink } from "../lib/note-link";
 import { CAMPAIGN_CODEC, type CampaignFm } from "./campaign-schema";
 import type { CampaignStore } from "./campaign-store";
+import type { TableCategory } from "../tables/types";
 import type { CampaignModel } from "./types";
 
 /**
@@ -31,7 +32,21 @@ export async function setPackUsed(
 	const leadsThere = (link: string): boolean => store.linkedPack(link, currentPath(app, campaign.path)) === currentPath(app, pack);
 	return patchLazyFrontmatter(app, campaign.path, CAMPAIGN_CODEC, (fm) => {
 		if (!use) return { ...fm, packs: fm.packs.filter((link) => !leadsThere(link)) };
-		return note && !fm.packs.some(leadsThere) ? { ...fm, packs: [...fm.packs, packLink(app, note)] } : fm;
+		if (!note) return fm;
+		// The store doesn't know a pack made a moment ago: its link can be there from
+		// one that was in its place before.
+		const link = packLink(app, note);
+		return fm.packs.some((entry) => entry === link || leadsThere(entry)) ? fm : { ...fm, packs: [...fm.packs, link] };
+	});
+}
+
+/** Show or hide the built-in tables of some categories; the others stay as the
+ * note has them. */
+export function setBuiltInsHidden(app: App, campaign: CampaignModel, choices: ReadonlyMap<TableCategory, boolean>): Promise<CampaignFm> {
+	const hide = [...choices].filter(([, hidden]) => hidden).map(([category]) => category);
+	return patchLazyFrontmatter(app, campaign.path, CAMPAIGN_CODEC, (fm) => {
+		const kept = fm.hiddenBuiltIns.filter((category) => choices.get(category) !== false);
+		return { ...fm, hiddenBuiltIns: [...kept, ...hide.filter((category) => !kept.includes(category))] };
 	});
 }
 

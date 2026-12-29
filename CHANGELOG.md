@@ -11,11 +11,17 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 - Each campaign shows the 5e tools only if it plays 5e. The System field decides: if it names another game ("Shadowdark", "Pathfinder 2e"), the encounter benchmark, monster builder, 5e reference in Run, solo rules, and the tables of 5e monsters, spells, magic items and stress effects are gone from that campaign. "Roll treasure" and the treasure generator leave out their line of 5e magic items there. Without a system, with any wording of 5e, or with D&D, unless it names an older edition ("D&D 3.5", "AD&D"), everything stays. If it guesses wrong, there's a "5e tools" box below the system on the Foundation tab. What you switched off in the settings stays off everywhere.
 - Packs: keep the tables for a game in one folder, with a note in it that has `type: pack` under `lazyCampaign`. A pack's tables show only in the campaigns that use it, each pack under its own name in Tables. Pick a campaign's packs on the Foundation tab, or when you create it. Two packs can have tables of the same name, and a pack's table can replace a built-in one just for its campaigns. Your other tables show everywhere, as before. A table can say which heading it goes under in its pack with `category` (characters, places, plots, items or monsters).
+- "Make a pack from a folder" turns a folder of ordinary notes into a pack, without writing any properties by hand. It's a command, a button on the Foundation tab, and an entry in a folder's menu in the file explorer. It shows which notes hold a table or a list, you tick the ones you want, and their text stays as it is. Run it again on the same folder to add notes that came later.
+- Tables: "New table" beside a pack's name puts a table in that pack. Tables in a pack have a category field in the editor.
+- Tables: an open table shows what to write to roll on it from another table (`{{npc-names}}`), with a copy button. Search finds these ids too.
+- Tables: "Choose…" beside the built-in tables hides whole categories of them in this campaign. The roll buttons in prep and the generators still use them.
 - The guided way to create a campaign asks for the system too.
 - Characters can have any level from 0 to 99. In campaigns that don't play 5e, a level is optional: Prep shows it only for characters who have one.
 
 ### Changed
 
+- Tables: the built-in tables are together under one heading, with their categories below it.
+- A new table whose name is taken gets a number behind it ("Rumors 2") instead of a row of random characters.
 - If a campaign's system is a name of your own ("Homebrew"), its 5e tools are hidden after this update. Tick "5e tools" on its Foundation tab to get them back.
 - Prep's last step is called "Select rewards" instead of "Select magic item rewards", so that it fits any game.
 - "Add front" gives each new front a name of its own ("New front 2"). With two of the same name, an edit from another device could end up in the wrong one.
@@ -34,6 +40,8 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Tables: a built-in table that you had open no longer says "replaced by your table" after your table is gone.
 - Quick clicks on + or − of a character's level all count.
 - A dialog that can't finish saving can be left after ten seconds, and says so. If the save comes through later, you're told and stay where you are.
+- Tables: renaming a table that was called like dice ("d20") no longer writes that name into its note as an id. `{{d20}}` rolls the die, so the id was of no use to any table.
+- Dialogs: screen readers say what each field is for.
 - Dialogs: Enter on "Cancel" cancels. In most small dialogs it created or renamed the thing instead.
 - The campaign list no longer says "New campaign…" after you cancel creating one.
 

@@ -4,7 +4,7 @@
 // GM's own tables, so that two packs can both have an "Encounters".
 
 import { asciiSlug, slugify } from "../lib/slug";
-import type { RollTable } from "./types";
+import type { RollTable, TableCategory } from "./types";
 
 /** Has a letter or digit; without one, every name makes the same slug. */
 const NAME_RE = /[\p{L}\p{N}]/u;
@@ -80,6 +80,12 @@ function firstFound(shelves: readonly Shelf[], id: string): RollTable | undefine
 /** Without the tables of hidden features. */
 export function listed(tables: readonly RollTable[], hidden: ReadonlySet<string>): RollTable[] {
 	return tables.filter(({ feature }) => feature === undefined || !hidden.has(feature));
+}
+
+/** Without the built-ins of the categories that a campaign hides. Only for a list
+ * the GM picks from: `all()` still has them, because the generators go by it. */
+export function withoutHidden(tables: readonly RollTable[], hidden: ReadonlySet<TableCategory>): RollTable[] {
+	return tables.filter(({ source, category }) => source === "user" || category === undefined || !hidden.has(category));
 }
 
 /** User tables that share their ids and names: the GM's own, or one pack's. */

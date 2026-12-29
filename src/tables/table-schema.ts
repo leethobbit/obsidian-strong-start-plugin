@@ -19,7 +19,8 @@ export function readTableFm(fm: unknown): TableFm | null {
 	return { tableId, category: readCategory(source.category) };
 }
 
-function readCategory(value: unknown): TableCategory | undefined {
+/** However it is written. */
+export function readCategory(value: unknown): TableCategory | undefined {
 	const text = typeof value === "string" ? value.trim().toLowerCase() : "";
 	return TABLE_CATEGORIES.find((category) => category === text);
 }

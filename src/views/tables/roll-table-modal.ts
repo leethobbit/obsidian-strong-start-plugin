@@ -1,5 +1,6 @@
 import { FuzzySuggestModal, Notice, type App } from "obsidian";
 import { packName } from "../../tables/packs";
+import { withoutHidden } from "../../tables/registry";
 import { rollTable } from "../../tables/roll";
 import type { RollTable } from "../../tables/types";
 import type LazyCampaignPlugin from "../../../main";
@@ -20,7 +21,7 @@ export class RollTableSuggestModal extends FuzzySuggestModal<RollTable> {
 	}
 
 	getItems(): RollTable[] {
-		return this.plugin.tables?.all() ?? [];
+		return withoutHidden(this.plugin.tables?.all() ?? [], this.plugin.hiddenBuiltIns());
 	}
 
 	getItemText(item: RollTable): string {

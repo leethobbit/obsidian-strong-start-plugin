@@ -5,6 +5,7 @@ import { lazyFromText, patchLazyFrontmatter } from "../lib/frontmatter";
 import { tryFileOp } from "../lib/notify";
 import { asciiSlug, slugify } from "../lib/slug";
 import { linkTargets } from "../sessions/link-list";
+import { parseDice } from "./dice";
 import { packOf } from "./packs";
 import { parseUserTableBody } from "./parse-user-table";
 import { buildRegistry } from "./registry";
@@ -84,8 +85,9 @@ export class TableStore extends Component {
 		if (CORE_TABLES.some((table) => names.has(table.id))) return;
 		// As in a campaign that uses its pack: two packs can both have that name.
 		const registry = buildRegistry(CORE_TABLES, this.userTables(), undefined, () => (renamed?.pack === undefined ? [] : [renamed.pack]));
+		// {{d20}} is dice and never meant this table; {{d20 1}} did.
 		const isUsed = this.userTables().some((table) =>
-			table.rows.some((row) => placeholders(row.text).some((name) => registry.get(name, table)?.path === oldPath))
+			table.rows.some((row) => placeholders(row.text).some((name) => parseDice(name) === null && registry.get(name, table)?.path === oldPath))
 		);
 		if (!isUsed || this.linksTo(file, [oldName, file.basename])) return;
 		await tryFileOp(

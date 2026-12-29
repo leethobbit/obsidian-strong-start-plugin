@@ -23,6 +23,7 @@ export function textField(containerEl: HTMLElement, options: TextFieldOptions): 
 		if (options.value) text.setValue(options.value);
 		text.onChange(options.onChange);
 		inputEl = text.inputEl;
+		inputEl.setAttribute("aria-label", options.name); // a `Setting` ties its name to nothing
 	});
 	return inputEl;
 }
@@ -49,6 +50,7 @@ export function dropdownField(containerEl: HTMLElement, options: DropdownFieldOp
 		dropdown.setValue(options.value);
 		dropdown.onChange(options.onChange);
 		selectEl = dropdown.selectEl;
+		selectEl.setAttribute("aria-label", options.name);
 	});
 	return selectEl;
 }

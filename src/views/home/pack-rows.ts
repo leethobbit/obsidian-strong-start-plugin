@@ -1,5 +1,6 @@
 import { canLinkByPath } from "../../lib/note-link";
 import { packName } from "../../tables/packs";
+import { renderBoxRow } from "../panel-kit";
 import type LazyCampaignPlugin from "../../../main";
 
 // The boxes for a campaign's packs, on Foundation and in the wizard.
@@ -48,8 +49,5 @@ export function renderPackRow(
 	container: HTMLElement,
 	row: { key: string } & Pick<PackChoice, "name" | "hint">
 ): HTMLInputElement {
-	const label = container.createEl("label", { cls: "strong-start-foundation-tools-row" });
-	const box = label.createEl("input", { type: "checkbox", attr: { "data-key": row.key } });
-	label.createDiv({ text: row.name }).createDiv({ cls: "strong-start-hint", text: row.hint });
-	return box;
+	return renderBoxRow(container, row).box;
 }

@@ -101,6 +101,11 @@ export abstract class FormModal extends Modal {
 		return true;
 	}
 
+	/** The GM left, or it is done. */
+	protected get isClosed(): boolean {
+		return this.isLeaving;
+	}
+
 	/** Obsidian asks this before a swipe down or a click outside takes a dialog
 	 * away (not in its typings). On a phone the dialog has slid off the screen by
 	 * the time `close()` runs: asking there would leave it open but out of sight.

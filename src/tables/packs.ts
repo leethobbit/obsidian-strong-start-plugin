@@ -1,6 +1,7 @@
 // Pure — no `obsidian` import. A pack is a folder with a pack note in it
 // (SCHEMA.md "Pack"): the tables in that folder and below are the pack's.
 
+import type { LazyCodec } from "../lib/frontmatter";
 import type { RollTable } from "./types";
 
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/") + 1);
@@ -26,6 +27,9 @@ export function sortPacks(paths: readonly string[]): string[] {
 export function packName(pack: string): string {
 	return pack.slice(pack.lastIndexOf("/") + 1).replace(/\.md$/, "");
 }
+
+/** A pack note says no more than that it is one (SCHEMA.md "Pack"). */
+export const PACK_CODEC: LazyCodec<object> = { type: "pack", read: () => ({}), write: () => ({ type: "pack" }) };
 
 /** Tells the listed tables apart. Their ids don't: a pack can have an id that
  * another pack has, or the GM. */

@@ -10,6 +10,11 @@ export interface LazyCampaignPluginSettings {
 	carryScenes: boolean;
 }
 
+/** Where "New table" puts the GM's own tables. */
+export function ownTablesFolder({ campaignRoot }: Pick<LazyCampaignPluginSettings, "campaignRoot">): string {
+	return [...campaignRoot.split("/"), "Tables"].filter((part) => part.length > 0).join("/");
+}
+
 export const DEFAULT_SETTINGS: LazyCampaignPluginSettings = {
 	campaignRoot: "Campaigns",
 	disabledFeatures: [],

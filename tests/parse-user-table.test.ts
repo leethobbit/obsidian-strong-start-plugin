@@ -6,6 +6,7 @@ import {
 	renderTableBody,
 	renderWeightedLines,
 	replaceTableRows,
+	tableInBody,
 } from "../src/tables/parse-user-table";
 import { createRng } from "../src/lib/rng";
 import type { TableRow } from "../src/tables/types";
@@ -442,6 +443,43 @@ describe("replaceTableRows", () => {
 			expect(parseUserTableBody(out).map((r) => ({ ...r, weight: r.weight ?? 1 }))).toEqual(edited);
 			const prose = (text: string) => text.split("\n").filter((l) => !/^([-*] |\| \d)/.test(l));
 			expect(prose(out)).toEqual(prose(body));
+		}
+	});
+});
+
+describe("tableInBody — what a plain note would be as a table", () => {
+	const die = (...rows: string[]) => ["| d4 | What |", "| --- | --- |", ...rows.map((row) => `| ${row} |`)].join("\n");
+	const isMeant = (body: string) => tableInBody(body)?.isMeant;
+
+	it("is any note with die ranges, with how many tables of them it has", () => {
+		const body = `Some prose.\n\n${die("1-3 | Rain", "4 | Sun")}\n\nMore.\n\n| Name | Age |\n| --- | --- |\n| Ann | old |\n\n${die("1 | A", "2 | B")}\n`;
+		expect(tableInBody(body)).toEqual({ rows: [{ text: "Rain", weight: 3 }, { text: "Sun", weight: 1 }], dieTables: 2, isMeant: true });
+	});
+
+	it("is not meant if its numbers aren't dice, as far as anyone can tell", () => {
+		const table = (header: string, first = "1") => `| ${header} | What |\n| --- | --- |\n| ${first} | A |\n| 7 | B |\n`;
+		expect(["d6", "1d100", "**d%**", "W20", "Roll", "Die", "Dice", "Result", "#", ""].map((header) => isMeant(table(header)))).toEqual(Array(10).fill(true));
+		expect(["Level", "Level (5e)", "Session", "Year", "Diet"].map((header) => isMeant(table(header)))).toEqual(Array(5).fill(false));
+		expect(["Level", "Scores", "CR", "Year"].map((header) => isMeant(table(header, "1-6")))).toEqual(Array(4).fill(false));
+		expect(isMeant(table("Wurf", "1-6"))).toBe(true);
+	});
+
+	it("is a note that is nothing but a list", () => {
+		for (const body of ["- Rain\n- Sun", "# Weather\n#gm/tables\n\n* Rain\n\n* 2x Sun\n^weather\n", "- Rain\n  - in the hills\n\n    more\n- Sun\r\n", "- [[Ann]]\n- a stranger"]) {
+			expect(isMeant(body), body).toBe(true);
+		}
+	});
+
+	it("may be a list in some text, or one of tasks or links, but nobody said so", () => {
+		for (const body of ["Pack these:\n- Rope\n- Torch", "- Rope\n- Torch\n\nThen go.", "- [ ] Rope\n- [x] Torch", "- [[Ann]]\n- ![[Bob]]\n- [c](d.md)", "- Only one"]) {
+			expect(tableInBody(body)?.rows.length, body).toBeGreaterThan(0);
+			expect(isMeant(body), body).toBe(false);
+		}
+	});
+
+	it("isn't one without anything to roll", () => {
+		for (const body of ["", "Just text.", "1. First\n2. Second", "  - indented", "| Name | Age |\n| --- | --- |\n| Ann | old |", die("1 | ", "2 | ")]) {
+			expect(tableInBody(body), body).toBeNull();
 		}
 	});
 });

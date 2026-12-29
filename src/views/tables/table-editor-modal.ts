@@ -1,8 +1,11 @@
-import { normalizePath, Notice, TFile, type App } from "obsidian";
+import { Notice, TFile, type App } from "obsidian";
 import { FormModal } from "../../lib/form-modal";
-import { textField } from "../../lib/form-fields";
+import { dropdownField, textField } from "../../lib/form-fields";
+import { findNote } from "../../lib/find-note";
 import { tryFileOp } from "../../lib/notify";
-import { createLazyNote } from "../../lib/frontmatter";
+import { createLazyNote, patchLazyFrontmatter } from "../../lib/frontmatter";
+import { ensureFolder, freeNotePath, parentPath } from "../../lib/new-note";
+import { ownTablesFolder } from "../../settings/settings";
 import { replaceBody, stripFrontmatter } from "../../lib/body-split";
 import { toSafeFilename } from "../../lib/slug";
 import { rollTable, tableSize } from "../../tables/roll";
@@ -15,8 +18,9 @@ import {
 	replaceTableRows,
 	sameRows,
 } from "../../tables/parse-user-table";
-import { writeTableFm } from "../../tables/table-schema";
-import type { RollTable, TableRow } from "../../tables/types";
+import { packName } from "../../tables/packs";
+import { readCategory, TABLE_CODEC, writeTableFm } from "../../tables/table-schema";
+import { CATEGORY_LABELS, type RollTable, type TableCategory, type TableRow } from "../../tables/types";
 import type LazyCampaignPlugin from "../../../main";
 
 const HELPER_TEXT = "One entry per line. Start a line with 3x to weight it. Use {{table-id}} or {{1d6}} to compose.";
@@ -30,22 +34,27 @@ export interface TableEditorTarget {
 	path: string;
 	name: string;
 	rows: TableRow[];
-	/** Its entries mean this pack's tables first. */
-	pack?: string;
+	category?: TableCategory;
 }
+
+/** Only a pack's tables are listed by category. */
+const CATEGORY_OPTIONS: Record<string, string> = { "": "None", ...CATEGORY_LABELS };
 
 /**
  * Paste-a-list-and-go custom table editor (docs/plan.md "Tables" screen):
  * name + one big textarea, a live "dN · N entries" footer, and an in-memory
  * preview roll. Creates `<campaignRoot>/Tables/<Name>.md`, one of the GM's own
- * tables, which every campaign shows (one of a pack is put in the pack's folder
- * by hand), with a `lazyCampaign: {type: table}` note; editing an existing one changes only the lines its entries
+ * tables, which every campaign shows, or a note in the pack's folder for one of
+ * a pack; editing an existing one changes only the lines its entries
  * live on (`replaceTableRows`) — the rest of the note is the GM's.
  */
 export class TableEditorModal extends FormModal {
 	protected readonly guardsDraft = true;
 	private name: string;
 	private draft: string;
+	private category: TableCategory | undefined;
+	/** The entries as the note has them, as far as this dialog knows. */
+	private savedRows: readonly TableRow[];
 	private staleConfirmed = false;
 	/** Entries the GM has been told will take their notes with them. */
 	private readonly notesConfirmed = new Set<string>();
@@ -55,15 +64,20 @@ export class TableEditorModal extends FormModal {
 	constructor(
 		app: App,
 		private readonly plugin: LazyCampaignPlugin,
-		private readonly existing?: TableEditorTarget
+		private readonly existing?: TableEditorTarget,
+		/** The pack it is in, or is going to be in: its entries mean that pack's
+		 * tables first. */
+		private readonly pack?: string
 	) {
 		super(app);
 		this.name = existing?.name ?? "";
-		this.draft = existing ? renderWeightedLines(existing.rows) : "";
+		this.category = existing?.category;
+		this.savedRows = existing?.rows ?? [];
+		this.draft = renderWeightedLines(this.savedRows);
 	}
 
 	protected render(): void {
-		this.setTitle(this.existing ? "Edit table" : "New table");
+		this.setTitle(this.existing ? "Edit table" : this.pack === undefined ? "New table" : `New table in ${packName(this.pack)}`);
 
 		const nameInput = textField(this.contentEl, {
 			name: "Name",
@@ -76,12 +90,23 @@ export class TableEditorModal extends FormModal {
 		});
 		if (this.existing) nameInput.disabled = true;
 		else this.registerFirstInput(nameInput);
+		if (this.pack !== undefined) {
+			dropdownField(this.contentEl, {
+				name: "Category",
+				desc: "The heading it goes under in the pack's list.",
+				options: CATEGORY_OPTIONS,
+				value: this.category ?? "",
+				onChange: (value) => {
+					this.category = readCategory(value);
+				},
+			});
+		}
 
 		const textareaWrap = this.contentEl.createDiv({ cls: "strong-start-table-editor-textarea-wrap" });
 		textareaWrap.createEl("p", { cls: "strong-start-hint", text: HELPER_TEXT });
 		const textarea = textareaWrap.createEl("textarea", {
 			cls: "strong-start-table-editor-textarea",
-			attr: { rows: "12" },
+			attr: { rows: "12", "aria-label": "Entries" },
 		});
 		textarea.value = this.draft;
 		if (this.existing) this.registerFirstInput(textarea);
@@ -126,7 +151,7 @@ export class TableEditorModal extends FormModal {
 			return;
 		}
 		// With its pack, so that a name in braces means here what it will mean.
-		const draft: RollTable = { id: "draft", name: "Draft", source: "user", rows, pack: this.existing?.pack };
+		const draft: RollTable = { id: "draft", name: "Draft", source: "user", rows, pack: this.pack };
 		const registry = this.plugin.tables;
 		const result = registry && rollTable(draft, registry, this.plugin.rng);
 		this.previewMount.setText(result?.text ?? "Nothing to roll there yet.");
@@ -158,25 +183,22 @@ export class TableEditorModal extends FormModal {
 		}
 		const file = await tryFileOp(() => this.saveNew(name, rows), "Couldn't create the table — check the console for details.");
 		if (!file) return;
-		new Notice(`Created ${name}.`);
+		new Notice(`Created ${file.basename}.`);
 		this.finish();
 	}
 
 	private async saveNew(name: string, rows: TableRow[]): Promise<TFile> {
-		const folderPath = normalizePath(`${this.plugin.settings.campaignRoot}/Tables`);
-		if (!this.app.vault.getFolderByPath(folderPath)) {
-			await this.app.vault.createFolder(folderPath);
-		}
-
+		const folder = await this.folderForNew();
 		const safeName = toSafeFilename(name);
-		let filePath = normalizePath(`${folderPath}/${safeName}.md`);
-		if (this.app.vault.getFileByPath(filePath)) {
-			// Name collision — disambiguate rather than silently overwrite an
-			// existing table note (same policy as create-campaign.ts).
-			filePath = normalizePath(`${folderPath}/${safeName} ${Date.now().toString(36)}.md`);
-		}
+		const path = freeNotePath(this.app, folder, safeName);
+		return createLazyNote(this.app, path, writeTableFm({ category: this.category }), renderTableBody(safeName, rows));
+	}
 
-		return createLazyNote(this.app, filePath, writeTableFm({}), renderTableBody(safeName, rows));
+	private async folderForNew(): Promise<string> {
+		if (this.pack === undefined) return ensureFolder(this.app, ownTablesFolder(this.plugin.settings));
+		const pack = findNote(this.app, this.pack);
+		if (!pack) throw new Error(`Pack note not found: ${this.pack}`);
+		return parentPath(pack.path);
 	}
 
 	/** Returns false when nothing was written (the Notice says why). */
@@ -186,11 +208,12 @@ export class TableEditorModal extends FormModal {
 			throw new Error(`Table note not found: ${existing.path}`);
 		}
 		let refusal: string | null = null;
+		let written: readonly TableRow[] = this.savedRows;
 		await this.app.vault.process(file, (raw) => {
 			const body = stripFrontmatter(raw);
 			// The entries changed since the editor opened (sync, split-pane
 			// edit) — one warning, then the next Save wins deliberately.
-			if (!this.staleConfirmed && !sameRows(parseUserTableBody(body), existing.rows)) {
+			if (!this.staleConfirmed && !sameRows(parseUserTableBody(body), this.savedRows)) {
 				this.staleConfirmed = true;
 				refusal = "This table changed on disk while you were editing — saving again will overwrite its entries.";
 				return raw;
@@ -206,9 +229,16 @@ export class TableEditorModal extends FormModal {
 				refusal = "This table uses die ranges, so an entry can't have weight 0. Remove the entry instead.";
 				return raw;
 			}
+			written = parseUserTableBody(next);
 			return replaceBody(raw, next);
 		});
-		if (refusal !== null) new Notice(refusal);
-		return refusal === null;
+		if (refusal !== null) {
+			new Notice(refusal);
+			return false;
+		}
+		this.savedRows = written; // so that trying the rest again isn't "changed on disk"
+		const { category } = this;
+		if (category !== existing.category) await patchLazyFrontmatter(this.app, file.path, TABLE_CODEC, (fm) => ({ ...fm, category }));
+		return true;
 	}
 }
