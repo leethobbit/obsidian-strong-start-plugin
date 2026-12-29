@@ -48,13 +48,20 @@ export class CardModal extends FormModal {
 		this.setTitle(`Reference card: ${this.note.basename}`);
 		contentEl.createEl("p", { cls: "strong-start-hint", text: "Show this note's text where you need to look it up." });
 		for (const place of CARD_PLACES) {
-			const { box } = renderBoxRow(contentEl, PLACES[place]);
+			const { box } = renderBoxRow(contentEl, this.about(place));
 			box.checked = before ? before.includes(place) : place === "run";
 			this.boxes.set(place, box);
 		}
 		contentEl.createEl("p", { cls: "strong-start-hint", text: this.whichCampaigns() });
 		if (before) contentEl.createEl("p", { cls: "strong-start-hint", text: "Untick all of them to make it an ordinary note again." });
 		this.renderButtons(contentEl, { ctaText: before ? "Save" : "Make card", onSubmit: () => this.handleSubmit() });
+	}
+
+	/** The open campaign can have another name for monsters. */
+	private about(place: CardPlace): { name: string; hint: string } {
+		const campaign = place === "monsters" ? this.plugin.activeCampaign() : null;
+		const name = campaign && this.plugin.store?.packSays(campaign, "monstersName");
+		return name ? { name: `Prep, ${name}`, hint: `Below the list of ${name}` } : PLACES[place];
 	}
 
 	private whichCampaigns(): string {

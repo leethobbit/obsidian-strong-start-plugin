@@ -6,6 +6,7 @@ import { applyLazyPatch, type LazyCodec } from "../src/lib/frontmatter";
 import { createRng } from "../src/lib/rng";
 import { LOCATION_CODEC, NPC_CODEC, PC_CODEC, QUEST_CODEC } from "../src/roster/entity-schema";
 import { SESSION_CODEC } from "../src/sessions/session-schema";
+import { PACK_CODEC } from "../src/tables/pack-schema";
 import { TABLE_CODEC } from "../src/tables/table-schema";
 
 // Whatever a GM, a template or another plugin put into a field, an edit to one
@@ -22,6 +23,7 @@ const CODECS = [
 	QUEST_CODEC,
 	MONSTER_CODEC,
 	TABLE_CODEC,
+	PACK_CODEC,
 ] as unknown as LazyCodec<Record<string, unknown>>[];
 
 /** Without these a note isn't read at all. */

@@ -693,7 +693,7 @@ export class PrepPanel {
 			return;
 		}
 
-		const sheet = buildSessionSheet(campaign.name, session, this.bodyText);
+		const sheet = buildSessionSheet(campaign.name, session, this.bodyText, this.view.plugin.store?.packSays(campaign, "monstersName"));
 		const copied = await tryFileOp(
 			() => navigator.clipboard.writeText(sheet),
 			"Couldn't copy the session sheet to the clipboard."
@@ -734,7 +734,7 @@ export class PrepPanel {
 
 		const pcCount = this.view.plugin.store?.pcsOf(campaign.path).length ?? 0;
 
-		for (const step of STEPS) {
+		for (const step of this.view.plugin.stepsOf(campaign)) {
 			const isDone = session.stepsDone.includes(step.id);
 			const auto = hasContent(step, session, this.bodyText, pcCount);
 			const state: "done" | "auto" | "empty" = isDone ? "done" : auto ? "auto" : "empty";
@@ -878,7 +878,7 @@ export class PrepPanel {
 	 * tablet, where both panes are always visible. */
 	private renderPhoneHeader(workspaceEl: HTMLElement, scope: Component): void {
 		if (!isMobile(this.view.app)) return;
-		const step = STEPS.find((s) => s.id === this.activeStepId);
+		const step = this.view.plugin.stepsOf(this.campaign).find((s) => s.id === this.activeStepId);
 		const header = workspaceEl.createDiv({ cls: "strong-start-phone-back-header" });
 		const backBtn = header.createEl("button", {
 			cls: "strong-start-phone-back-button",

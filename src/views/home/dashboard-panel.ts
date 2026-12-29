@@ -1,5 +1,4 @@
 import { Notice, setIcon } from "obsidian";
-import { STEPS } from "../../sessions/steps";
 import { openSecrets, type DerivedSecret } from "../../sessions/carryover";
 import { preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
@@ -231,7 +230,7 @@ export class DashboardPanel {
 		}
 
 		if (latest.status === "prep") {
-			this.renderProgressDots(card, latest);
+			this.renderProgressDots(card, campaign, latest);
 			const continueBtn = actions.createEl("button", { cls: "mod-cta", text: "Continue prep" });
 			this.view.registerDomEvent(continueBtn, "click", () => {
 				// Pin the shared selection to the session this card describes —
@@ -277,9 +276,9 @@ export class DashboardPanel {
 		});
 	}
 
-	private renderProgressDots(card: HTMLElement, session: SessionModel): void {
+	private renderProgressDots(card: HTMLElement, campaign: CampaignModel, session: SessionModel): void {
 		const dots = card.createDiv({ cls: "strong-start-progress-dots" });
-		for (const step of STEPS) {
+		for (const step of this.view.plugin.stepsOf(campaign)) {
 			const done = session.stepsDone.includes(step.id);
 			dots.createSpan({
 				cls: `strong-start-progress-dot${done ? " is-done" : ""}`,

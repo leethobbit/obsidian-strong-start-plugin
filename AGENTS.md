@@ -92,6 +92,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Button or command that starts a session | `view.startSession(campaign)`, or `plugin.createSessionAndOpen(campaign)` without a view: no second session from a double click, and it ends in Prep |
 | Surface an async vault-write failure | Wrap at the UI entry point with `tryFileOp` from `src/lib/notify.ts`. If the GM can do something about it, throw a `NoticeError`: its message is shown |
 | Which packs a campaign uses | `CampaignStore.packsOf`; the open one: `plugin.packsInUse()`. Change it with `setPackUsed` (`src/campaigns/campaign-files.ts`) |
+| What the campaign's packs say about the steps | `CampaignStore.packSays(campaign, field)`; their tables: `plugin.stepTable`, looked up at each roll (`stepTableRoll`) with `registry.inPack`, not `get`, which also finds other packs'. A step's name on screen: `plugin.stepsOf(campaign)`, not `STEPS`. A new field: `pack-schema.ts`, `PackModal`, SCHEMA.md |
 | Turn notes into tables or a folder into a pack | `markAsTables`, `makePackNote` (`src/tables/make-pack.ts`); the dialog: `MakePackModal` |
 | A list of tables for the GM to pick from | `withoutHidden(tables.all(), plugin.hiddenBuiltIns())` (`src/tables/registry.ts`). `all()` itself keeps the categories a campaign hides: the treasure generator goes by it |
 | Which reference cards show in a place | `CampaignStore.cardsOf(campaign, place)`; draw them with `ReferenceCards` (`src/views/reference-cards.ts`). A new place: `CARD_PLACES` in `card-schema.ts`, plus SCHEMA.md |

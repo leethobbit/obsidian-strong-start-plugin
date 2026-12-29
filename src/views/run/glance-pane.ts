@@ -162,7 +162,7 @@ export class GlancePane {
 		renderCollapsibleSection(container, this.view, state, "locations", "Locations", (body) =>
 			this.renderLinkList(body, "locations", session.locations, session.path, () => store?.locationNotesOf(campaign.path))
 		);
-		renderCollapsibleSection(container, this.view, state, "monsters", "Monsters", (body) =>
+		renderCollapsibleSection(container, this.view, state, "monsters", store?.packSays(campaign, "monstersName") ?? "Monsters", (body) =>
 			this.renderLinkList(body, "monsters", session.monsters, session.path, () => store?.monstersOf(campaign.path))
 		);
 		renderCollapsibleSection(container, this.view, state, "rewards", "Rewards", (body) =>
@@ -192,7 +192,7 @@ export class GlancePane {
 					item.createSpan({ text: name });
 				}
 			} else {
-				item.createSpan({ text: raw });
+				this.renderProse(item, raw, `${listKey}-${raw}`, sourcePath, own); // "3 [[Ghouls]]"
 			}
 		}
 	}
@@ -209,19 +209,19 @@ export class GlancePane {
 		const list = body.createEl("ul", { cls: "strong-start-run-glance-list" });
 		for (const row of rows) {
 			const item = list.createEl("li", { cls: `strong-start-run-glance-item${row.done ? " is-done" : ""}` });
-			this.renderProse(item, row.text, sourcePath, own);
+			this.renderProse(item, row.text, "rewards", sourcePath, own);
 			if (row.done) item.createSpan({ cls: "strong-start-run-glance-role", text: " Handed out" });
 			for (const line of (row.detail ?? "").split("\n")) {
 				const text = line.replace(/^(\s*)[-*]\s+\[[xX]\]\s+/, "$1✓ ").replace(/^(\s*)[-*]\s+(?:\[ \]\s+)?/, "$1• ");
-				if (text.trim().length > 0) this.renderProse(item.createDiv({ cls: "strong-start-run-glance-detail" }), text, sourcePath, own);
+				if (text.trim().length > 0) this.renderProse(item.createDiv({ cls: "strong-start-run-glance-detail" }), text, "rewards", sourcePath, own);
 			}
 		}
 	}
 
-	private renderProse(container: HTMLElement, text: string, sourcePath: string, own: ReturnType<OwnNotes>): void {
+	private renderProse(container: HTMLElement, text: string, listKey: string, sourcePath: string, own: ReturnType<OwnNotes>): void {
 		for (const token of tokenizeWikilinks(text)) {
 			const dest = token.kind === "link" && token.target ? resolveLink(this.view.app, token.target, sourcePath, own) : null;
-			if (dest) this.renderGlanceLink(container, token.display, dest.path, "rewards");
+			if (dest) this.renderGlanceLink(container, token.display, dest.path, listKey);
 			else container.createSpan({ text: token.display });
 		}
 	}
@@ -272,7 +272,7 @@ export class GlancePane {
 			});
 			setIcon(editBtn, "pencil");
 			this.view.registerDomEvent(editBtn, "click", () =>
-				void openEntityEditor(app, { kind: type as EntityKind, campaign, existingPath: path })
+				void openEntityEditor(this.view.plugin, { kind: type as EntityKind, campaign, existingPath: path })
 			);
 		}
 

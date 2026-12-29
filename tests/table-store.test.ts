@@ -180,6 +180,42 @@ describe("tables in a pack", () => {
 	});
 });
 
+describe("a table that a pack names for a step", () => {
+	const naming = (says: object) => ({ lazy: { type: "pack", ...says } });
+
+	it("keeps its old id when it is renamed", async () => {
+		for (const encounterTable of ["encounters", "Encounters", "[[Encounters]]"]) {
+			const { vault, rename } = await setup({ "P/Dark/Dark.md": naming({ encounterTable }), "P/Dark/Encounters.md": note("- ghoul") });
+			await rename("P/Dark/Encounters.md", "P/Dark/Foes.md");
+			expect(vault.lazy("P/Dark/Foes.md")).toEqual({ type: "table", tableId: "encounters" });
+		}
+	});
+
+	it("keeps the id it goes by, if another in the pack has its name", async () => {
+		const { vault, store, rename } = await setup({
+			"P/Dark/Dark.md": naming({ encounterTable: "encounters-2" }),
+			"P/Dark/Tier 1/Encounters.md": note("- rat"),
+			"P/Dark/Tier 2/Encounters.md": note("- dragon"),
+		});
+		const rolls = () => buildRegistry([], store.userTables()).inPack("encounters-2", "P/Dark/Dark.md")?.rows[0].text;
+		expect(rolls()).toBe("dragon");
+		await rename("P/Dark/Tier 2/Encounters.md", "P/Dark/Tier 2/Bosses.md");
+		expect(vault.lazy("P/Dark/Tier 2/Bosses.md")).toEqual({ type: "table", tableId: "encounters-2" });
+		expect(rolls()).toBe("dragon");
+	});
+
+	it("isn't another pack's table of that name", async () => {
+		const { vault, rename } = await setup({
+			"P/Dark/Dark.md": naming({ treasureTable: "loot" }),
+			"P/Dark/Loot.md": note("- a skull"),
+			"P/Sea/Sea.md": naming({}),
+			"P/Sea/Loot.md": note("- a pearl"),
+		});
+		await rename("P/Sea/Loot.md", "P/Sea/Pearls.md");
+		expect(vault.lazy("P/Sea/Pearls.md")).toEqual({ type: "table" });
+	});
+});
+
 describe("renaming a table", () => {
 	const notes = {
 		"T/Weather.md": note("- Rain"),

@@ -11,6 +11,8 @@ import { featureShown } from "../../../features";
 import { noteLink } from "../../../lib/note-link";
 import { addLink } from "../../../sessions/link-list";
 import { renderCollapsibleSection, SectionState } from "../../panel-kit";
+import { renderRollButton } from "../../roll-chip";
+import { stepTableRoll } from "./step-table";
 import type { StepContext } from "../step-context";
 
 /** Collapse state for the step's 5e reference sections — module-level so it
@@ -21,22 +23,31 @@ import type { StepContext } from "../step-context";
 const referenceSectionState = new SectionState(true);
 
 export function renderMonstersStep(container: HTMLElement, ctx: StepContext): void {
-	container.createEl("h3", { text: "Choose relevant monsters" });
+	const ownName = ctx.plugin.store?.packSays(ctx.campaign, "monstersName");
+	container.createEl("h3", { text: ownName ?? "Choose relevant monsters" });
 	// Computed once per step render, not per keystroke — the suggester calls
 	// `suggestions()` on every input event, and a full getMarkdownFiles() map
 	// is an O(vault) allocation each time on large vaults.
 	let notes: NoteChoice[] | null = null;
-	renderChipEditor(container, ctx, {
+	const chip = renderChipEditor(container, ctx, {
 		stepId: "monsters",
 		fmKey: "monsters",
-		placeholder: "Add a monster…",
-		addLabel: "Add monster",
+		placeholder: ownName ? `Add to ${ownName}…` : "Add a monster…",
+		addLabel: ownName ? `Add to ${ownName}` : "Add monster",
 		// Suggest from any vault note (monster notes included — they're notes
 		// too), and no "Create note" affordance (createNote omitted): free-text
 		// chips like "4 × goblin" stay first-class.
 		ownNotes: () => ctx.plugin.store?.monstersOf(ctx.campaign.path) ?? [],
 		suggestions: () => (notes ??= ctx.app.vault.getMarkdownFiles().map((f) => ({ name: f.basename, path: f.path }))),
 	});
+
+	if (ctx.plugin.stepTable(ctx.campaign, "encounterTable")) {
+		renderRollButton(container, "Roll an encounter", {
+			...stepTableRoll(ctx, "encounterTable", { sourceLabel: "", roll: () => null }),
+			onInsert: (text) => chip.setInputValue(text),
+			registerDomEvent: ctx.registerDomEvent,
+		});
+	}
 
 	// 5e module (docs/plan.md M10, M18) — zero UI when the feature is off, or
 	// the campaign plays another game.

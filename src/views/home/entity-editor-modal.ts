@@ -11,7 +11,7 @@
 // Deliberately NOT self-write-marked: open panels (World list, roster, chips)
 // should re-render on the save's metadataCache echo.
 
-import { TFile, Notice, type App } from "obsidian";
+import { TFile, Notice } from "obsidian";
 import { findNote } from "../../lib/find-note";
 import { FormModal } from "../../lib/form-modal";
 import { dropdownField, textField } from "../../lib/form-fields";
@@ -22,6 +22,7 @@ import { writeNoteBody } from "../../lib/note-sections";
 import { stripFrontmatter } from "../../lib/body-split";
 import {
 	LOCATION_CODEC,
+	MAX_LEVEL,
 	NPC_CODEC,
 	PC_CODEC,
 	QUEST_CODEC,
@@ -41,6 +42,7 @@ import {
 	renameEntityNote,
 } from "../../roster/entity-files";
 import type { CampaignModel } from "../../campaigns/types";
+import type LazyCampaignPlugin from "../../../main";
 
 export type EntityKind = "pc" | "npc" | "location" | "quest";
 
@@ -97,7 +99,8 @@ export interface EntityEditorOptions {
  * happens BEFORE `.open()` so `render()` stays synchronous like every other
  * `FormModal`.
  */
-export async function openEntityEditor(app: App, options: EntityEditorOptions): Promise<void> {
+export async function openEntityEditor(plugin: LazyCampaignPlugin, options: EntityEditorOptions): Promise<void> {
+	const { app } = plugin;
 	let opened: EntityForm | null = null;
 	let kind = options.kind;
 
@@ -131,7 +134,7 @@ export async function openEntityEditor(app: App, options: EntityEditorOptions): 
 		};
 	}
 
-	new EntityEditorModal(app, { ...options, kind }, opened).open();
+	new EntityEditorModal(plugin, { ...options, kind }, opened).open();
 }
 
 class EntityEditorModal extends FormModal {
@@ -141,12 +144,12 @@ class EntityEditorModal extends FormModal {
 	private staleConfirmed = false;
 
 	constructor(
-		app: App,
+		private readonly plugin: LazyCampaignPlugin,
 		private readonly options: EntityEditorOptions,
 		/** The note as the form opened with it. Null = create mode. */
 		private readonly opened: EntityForm | null
 	) {
-		super(app);
+		super(plugin.app);
 		this.form = { ...(opened ?? BLANK_FORM) };
 	}
 
@@ -183,9 +186,10 @@ class EntityEditorModal extends FormModal {
 					this.form.role = value;
 				},
 			});
+			const { store } = this.plugin;
 			textField(this.contentEl, {
-				name: "Level",
-				desc: "Optional, a number up to 99.",
+				name: store?.packSays(this.options.campaign, "levelName") ?? "Level",
+				desc: `Optional, a number up to ${store?.packSays(this.options.campaign, "maxLevel") ?? MAX_LEVEL}.`,
 				value: this.form.levelText,
 				onChange: (value) => {
 					this.form.levelText = value;

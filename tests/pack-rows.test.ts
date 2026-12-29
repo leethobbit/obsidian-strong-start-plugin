@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { packChoices } from "../src/views/home/pack-rows";
+import { buildRegistry } from "../src/tables/registry";
+import type { PackFm } from "../src/tables/pack-schema";
+import type { RollTable } from "../src/tables/types";
 import type LazyCampaignPlugin from "../main";
 
 const choices = (packs: string[], tables: string[] = [], cards: string[] = []) =>
-	packChoices({ store: { packs: () => packs, cards: () => cards.map((pack) => ({ pack })) }, tableStore: { userTables: () => tables.map((pack) => ({ pack })) } } as unknown as LazyCampaignPlugin);
+	packChoices({ store: { packNotes: () => packs.map((path) => ({ path, says: {} })), cards: () => cards.map((pack) => ({ pack })) }, tableStore: { userTables: () => tables.map((pack) => ({ pack })) } } as unknown as LazyCampaignPlugin);
 
 describe("the boxes for packs", () => {
 	it("say how many tables a pack has, and where it is if that isn't clear", () => {
@@ -12,6 +15,23 @@ describe("the boxes for packs", () => {
 		expect(choices(["Dark.md"])[0].hint).toMatch(/^Not in a folder/);
 		expect(choices(["P/Dark/Dark.md"], ["P/Dark/Dark.md"], ["P/Dark/Dark.md", "P/Dark/Dark.md"])[0].hint).toBe("1 table, 2 reference cards");
 		expect(choices(["P/Dark/Dark.md", "P/Sea/Sea.md"], ["P/Dark/Dark.md"], ["P/Sea/Sea.md"]).map((c) => c.hint)).toEqual(["1 table", "1 reference card"]);
+	});
+
+	it("tell packs of the same name apart by their folder", () => {
+		expect(choices(["P/A/Pack.md", "P/B/pack.md", "P/C/Sea.md"]).map((c) => c.fullName)).toEqual(["Pack in P/A", "pack in P/B", "Sea"]);
+		expect(choices(["Dark.md", "P/Dark/Dark.md"]).map((c) => c.fullName)).toEqual(["Dark", "Dark in P/Dark"]);
+	});
+
+	it("say if a table that the pack names for a step isn't there", () => {
+		const user: RollTable[] = [{ id: "encounters", name: "Encounters", source: "user", pack: "P/Dark/Dark.md", path: "P/Dark/Encounters.md", rows: [] }];
+		const hint = (says: PackFm) =>
+			packChoices({
+				store: { packNotes: () => [{ path: "P/Dark/Dark.md", says }], cards: () => [] },
+				tableStore: { userTables: () => user },
+				tables: buildRegistry([], user),
+			} as unknown as LazyCampaignPlugin)[0].hint;
+		expect(hint({ encounterTable: "encounters" })).toBe("1 table");
+		expect(hint({ encounterTable: "encounters", treasureTable: "loot" })).toBe("1 table. Its treasure table, loot, isn't there");
 	});
 
 	it("can't be ticked if no link can tell the pack from another", () => {

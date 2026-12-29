@@ -105,7 +105,7 @@ lazyCampaign:
 
 Membership lives on the child: the party roster is a scan for `type: pc` + campaign link. There is no roster array on the campaign.
 
-`level` is edited inline on the Characters step's roster rows (a stepper, not a text field; outside 5e only for a character who has a level) and read leniently (tolerates a numeric string, drops anything outside 0-99). Up to plugin 0.9.0 the range was 1-20, and other levels were ignored; the 5e tools still ignore them. It's advisory-only outside the 5e module: the benchmark card falls back to a manual party-size/level override in-memory when it's unset on some or all PCs.
+`level` is edited inline on the Characters step's roster rows (a stepper, not a text field; outside 5e only for a character who has a level, unless a pack has a `levelName` or `maxLevel`) and read leniently (tolerates a numeric string, drops anything outside 0-99). Up to plugin 0.9.0 the range was 1-20, and other levels were ignored; the 5e tools still ignore them. It's advisory-only outside the 5e module: the benchmark card falls back to a manual party-size/level override in-memory when it's unset on some or all PCs.
 
 ### NPC — `type: npc`
 
@@ -195,7 +195,7 @@ Rows are parsed from the body, first match wins:
 1. **Die-range markdown table** — the first table whose first column parses as die ranges (`1`, `2-5`, `6-10`, `96-00`); range width = row weight.
 2. **Bullet list** — each top-level `-` bullet is a uniform-weight row.
 
-The filename slug is lowercase with dashes, and keeps the letters of every alphabet (`Слухи.md` → `слухи`). The slugs of 0.7.0 and older, which kept only a-z and digits, still work in `{{...}}`. When a note without a `tableId` is renamed while other tables refer to it, the plugin writes the old id into it, unless it is a built-in's. If two notes have the same id, the one named like the id keeps it, else the first by path, and the other goes by its name. That is among the GM's own tables, and within each pack: tables of two packs, or of a pack and the GM, can have the same id. A table whose old slug is a built-in's id (`NPC names (имена).md`) replaces that built-in, as it always did.
+The filename slug is lowercase with dashes, and keeps the letters of every alphabet (`Слухи.md` → `слухи`). The slugs of 0.7.0 and older, which kept only a-z and digits, still work in `{{...}}`. When a note without a `tableId` is renamed while other tables or a pack refer to it, the plugin writes the old id into it, unless it is a built-in's. If two notes have the same id, the one named like the id keeps it, else the first by path, and the other goes by its name. That is among the GM's own tables, and within each pack: tables of two packs, or of a pack and the GM, can have the same id. A table whose old slug is a built-in's id (`NPC names (имена).md`) replaces that built-in, as it always did.
 
 Row text may contain `{{...}}` placeholders: a dice expression (`{{1d4}}`), another table's id (`{{npc-names}}`), or the name of a custom table (`{{Rumors at the inn}}`). Expansion is recursive (depth cap 8, cycle-safe); unresolvable placeholders render literally. An id or name is looked up in this order: the pack of the table that asks, the GM's own tables, the open campaign's packs, the built-ins, and last the packs that the campaign doesn't use. A name alone doesn't take a built-in's id. So a built-in that the open campaign doesn't list (5e monsters, in a campaign of another game) still works in placeholders, because the GM's own tables are shared by all campaigns, and so does a table of a pack that isn't used there.
 
@@ -218,11 +218,23 @@ A card in a pack's folder belongs to that pack and shows only in campaigns that 
 ```yaml
 lazyCampaign:
   type: pack
+  # All optional: what the prep steps show in the campaigns that use the pack.
+  monstersName: Adversaries     # what the game calls monsters
+  levelName: Rank               # what it calls a character's level
+  maxLevel: 10                  # the highest one, 1-99
+  encounterTable: encounters    # the table behind "Roll an encounter" on the monsters step
+  treasureTable: treasure       # the table behind "Roll treasure" on the rewards step
 ```
 
 A pack is a folder with a pack note in it. It is called what the note is called, and the body is the author's. Every `type: table` and `type: card` note in that folder or below belongs to the pack, by its place alone, so that a folder copied into the vault works at once; if pack notes are nested, the nearest one counts, and the inner pack stands on its own: the outer one's tables aren't its own, and a campaign picks each by itself. Of two pack notes in one folder the one with the shorter name has the tables, so that a copy ("Dark 1", "Copy of Dark") doesn't take them from the original; if both are as long, the first by path. A table moved out of the folder is one of the GM's own again. A pack note in the vault's root has no folder of its own, and no tables.
 
-"Make a pack from a folder" writes nothing beyond this: `type: pack` in the pack's note and `type: table` in the notes that the GM picks. It uses the folder's own note of the pack's name if that isn't of another type, and makes a new one otherwise.
+`monstersName` stands wherever the plugin shows the monsters step or a session's list of monsters. The field in the session note stays `monsters`, and the 5e tools keep their own words. If the pack has a `levelName` or a `maxLevel`, the characters step shows a level for everyone; a character's `level` can still be higher than `maxLevel`. Without an `encounterTable` the monsters step has no roll button, and without a `treasureTable` "Roll treasure" uses the built-in generator.
+
+A table is named as in `{{...}}`, by its id or its name. It is looked up among the pack's own tables, then the GM's own, then the built-ins, and never in another pack. A link to its note works too, but only the note's name in it counts, so of several tables with one name only the first by path can be named, unless the others have a `tableId`. When a table without a `tableId` is renamed while a pack names it, the plugin writes the old id into it, as it does for `{{...}}`.
+
+If a campaign uses several packs, the first in `packs` that has a field counts, for each field on its own. A pack whose table isn't there is passed over.
+
+"Make a pack from a folder" writes nothing beyond `type: pack` in the pack's note and `type: table` in the notes that the GM picks. It uses the folder's own note of the pack's name if that isn't of another type, and makes a new one otherwise.
 
 A pack's tables show, and replace built-ins, only in campaigns that name the pack in `packs`. All other custom tables are the GM's own and show in every campaign.
 

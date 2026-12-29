@@ -12,6 +12,7 @@ import {
 	linkPart,
 	linksToOffer,
 	removeLink,
+	shownText,
 	type EntryDest,
 	type LinkOffer,
 } from "../../../sessions/link-list";
@@ -292,12 +293,13 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		offersEl.createSpan({ cls: "strong-start-hint", text: `From session ${earlier.session}:` });
 		for (const offer of offers) {
 			const place = offer.dest && placeOf(notes.all, { name: offer.name, path: offer.dest.path });
+			const name = shownText(offer.name);
 			const button = offersEl.createEl("button", {
 				cls: "strong-start-chip-offer",
-				attr: { type: "button", "aria-label": `Add ${offer.name}${place ? `, ${place}` : ""}` },
+				attr: { type: "button", "aria-label": `Add ${name}${place ? `, ${place}` : ""}` },
 			});
 			setIcon(button.createSpan({ cls: "strong-start-thread-add-icon" }), "plus");
-			button.createSpan({ text: offer.name });
+			button.createSpan({ text: name });
 			if (place) button.createSpan({ cls: "strong-start-hint", text: place });
 			ctx.registerDomEvent(button, "click", (evt) => {
 				// No `detail`: it was the keyboard.
@@ -316,7 +318,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		// Called something else there: that goes for this session too.
 		else if (isWikilink(entry) && name !== file.basename && noteOf(entry, notes) === file) addLinkTo(file, entry, notes);
 		else addNote({ name, path: file.path }, notes);
-		announce(container, `${name} added.`);
+		announce(container, `${shownText(name)} added.`);
 	}
 
 	function drawChips(notes: Notes): void {
@@ -327,7 +329,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		}
 
 		for (const raw of links) {
-			const name = displayText(raw);
+			const name = isWikilink(raw) ? displayText(raw) : shownText(raw); // "3 [[Ghouls]]"
 			const chip = chipRow.createDiv({
 				cls: "strong-start-chip",
 				attr: { "data-key": `${options.stepId}-chip-${raw}` },

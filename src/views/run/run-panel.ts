@@ -1154,7 +1154,11 @@ export class RunPanel {
 
 	/** What the drawer shows, but for the text of the cards. */
 	private referenceNow(campaign: CampaignModel): string {
-		return JSON.stringify([this.shows5e(campaign), this.cardsOf(campaign)]);
+		return JSON.stringify([
+			this.shows5e(campaign),
+			this.cardsOf(campaign),
+			this.view.plugin.store?.packSays(campaign, "monstersName"), // over the list beside the scenes
+		]);
 	}
 
 	/** Built once per `fullRebuild`, if there is anything to show, and toggled

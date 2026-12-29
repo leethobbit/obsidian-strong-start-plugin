@@ -6,8 +6,9 @@ import { tryFileOp } from "../lib/notify";
 import { asciiSlug, slugify } from "../lib/slug";
 import { linkTargets } from "../sessions/link-list";
 import { parseDice } from "./dice";
-import { packOf } from "./packs";
+import { namedTable, packOf } from "./packs";
 import { parseUserTableBody } from "./parse-user-table";
+import { STEP_TABLES } from "./pack-schema";
 import { buildRegistry } from "./registry";
 import { placeholders } from "./roll";
 import { readTableFm, TABLE_CODEC } from "./table-schema";
@@ -72,9 +73,9 @@ export class TableStore extends Component {
 
 	/**
 	 * A table goes by its note's name unless the note says otherwise, so a
-	 * rename would break every `{{old-name}}` in other tables. If there are any,
-	 * write the old id into the note. Not for a built-in's id: renaming is how
-	 * a GM gets the built-in back.
+	 * rename would break every `{{old-name}}` in other tables, and a pack that
+	 * names it for a step. If there are any, write the old id into the note. Not
+	 * for a built-in's id: renaming is how a GM gets the built-in back.
 	 */
 	private async keepId(file: TFile, oldPath: string): Promise<void> {
 		const oldName = oldPath.slice(oldPath.lastIndexOf("/") + 1).replace(/\.md$/, "");
@@ -86,13 +87,18 @@ export class TableStore extends Component {
 		// As in a campaign that uses its pack: two packs can both have that name.
 		const registry = buildRegistry(CORE_TABLES, this.userTables(), undefined, () => (renamed?.pack === undefined ? [] : [renamed.pack]));
 		// {{d20}} is dice and never meant this table; {{d20 1}} did.
-		const isUsed = this.userTables().some((table) =>
+		const isInBraces = this.userTables().some((table) =>
 			table.rows.some((row) => placeholders(row.text).some((name) => parseDice(name) === null && registry.get(name, table)?.path === oldPath))
 		);
-		if (!isUsed || this.linksTo(file, [oldName, file.basename])) return;
+		const isForStep = this.campaignStore
+			.packNotes()
+			.some((note) => STEP_TABLES.some((what) => namedTable([note], what, registry)?.path === oldPath));
+		// Of two tables with one name the second goes by another id ("encounters-2").
+		const calledSoFar = registry.all().find(({ path }) => path === oldPath)?.id ?? id;
+		if (calledSoFar === slugify(file.basename) || !(isInBraces || isForStep) || this.linksTo(file, [oldName, file.basename])) return;
 		await tryFileOp(
-			() => patchLazyFrontmatter(this.app, file.path, TABLE_CODEC, (fm) => ({ ...fm, tableId: fm.tableId ?? id })),
-			`Couldn't save the old id of "${file.basename}": other tables that use {{${id}}} won't find it.`
+			() => patchLazyFrontmatter(this.app, file.path, TABLE_CODEC, (fm) => ({ ...fm, tableId: fm.tableId ?? calledSoFar })),
+			`Couldn't save the old id of "${file.basename}": tables and packs that name {{${calledSoFar}}} won't find it.`
 		);
 	}
 

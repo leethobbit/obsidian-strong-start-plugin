@@ -568,6 +568,7 @@
 }
 
 .strong-start-step-summary {
+	flex: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
@@ -3409,6 +3410,20 @@ body.is-tablet .strong-start-last-recap-toggle {
 	align-items: baseline;
 	gap: var(--size-4-2);
 	margin-top: var(--size-4-3);
+}
+
+.strong-start-foundation-pack {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-3);
+}
+
+.strong-start-foundation-pack > .strong-start-box-row {
+	flex: 1;
+	min-width: 0;
+	margin-top: 0;
 }
 
 .strong-start-foundation-packs-title {

@@ -18,8 +18,9 @@ export interface RollChipOptions {
 	 * contents. Callers own the element's lifetime (it's plain DOM, torn down
 	 * with the rest of the step/panel). */
 	container: HTMLElement;
-	/** Subtle source line, e.g. "From Strong starts — wilderness". */
-	sourceLabel: string;
+	/** Subtle source line, e.g. "From Strong starts — wilderness". A function if
+	 * the next roll can come from somewhere else. */
+	sourceLabel: string | (() => string);
 	/** Produces a fresh roll — called on mount and again on every "Reroll"
 	 * click. `null` renders a quiet fallback instead of a broken chip (e.g. a
 	 * shadowed table with no rows). */
@@ -64,7 +65,8 @@ export function mountRollChip(options: RollChipOptions): void {
 
 		card.createDiv({ cls: "strong-start-roll-chip-text", text: result.text });
 		announce(container, result.text);
-		card.createDiv({ cls: "strong-start-roll-chip-source", text: `From ${options.sourceLabel}` });
+		const source = typeof options.sourceLabel === "string" ? options.sourceLabel : options.sourceLabel();
+		card.createDiv({ cls: "strong-start-roll-chip-source", text: `From ${source}` });
 
 		const buttons = card.createDiv({ cls: "strong-start-roll-chip-buttons" });
 
@@ -81,6 +83,14 @@ export function mountRollChip(options: RollChipOptions): void {
 		setIcon(dismissBtn, "x");
 		options.registerDomEvent(dismissBtn, "click", () => preserveFocus(container, () => container.empty()));
 	}
+}
+
+/** A labeled button that rolls, and the place for its chip above it. For what
+ * isn't a table known by its id (`renderInspireControl`). */
+export function renderRollButton(container: HTMLElement, text: string, options: Omit<RollChipOptions, "container">): void {
+	const chipMount = container.createDiv({ cls: "strong-start-roll-chip-mount" });
+	const button = container.createEl("button", { cls: "strong-start-inspire-button", text, attr: { type: "button" } });
+	options.registerDomEvent(button, "click", () => mountRollChip({ ...options, container: chipMount }));
 }
 
 export interface InspireControlOptions {

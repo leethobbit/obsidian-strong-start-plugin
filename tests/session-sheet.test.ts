@@ -25,6 +25,12 @@ describe("buildSessionSheet", () => {
 		expect(sheet.startsWith("# Session 4 — Greenhollow\n")).toBe(true);
 	});
 
+	it("calls monsters what the campaign's pack does", () => {
+		const foes = session({ monsters: ["Ghoul"] });
+		expect(buildSessionSheet("Greenhollow", foes, EMPTY_BODY, "Adversaries")).toContain("## Adversaries\n\n- Ghoul");
+		expect(buildSessionSheet("Greenhollow", foes, EMPTY_BODY, undefined)).toContain("## Monsters\n\n- Ghoul");
+	});
+
 	it("includes the date when present", () => {
 		const sheet = buildSessionSheet("Greenhollow", session({ date: "2026-01-05" }), EMPTY_BODY);
 		expect(sheet).toContain("# Session 4 — Greenhollow (2026-01-05)");

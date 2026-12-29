@@ -31,8 +31,9 @@ export function textField(containerEl: HTMLElement, options: TextFieldOptions): 
 export interface DropdownFieldOptions {
 	name: string;
 	desc?: string;
-	/** value → display label, in render order. */
-	options: Record<string, string>;
+	/** value → display label, in render order. A map if a value can be a number:
+	 * an object would put those first. */
+	options: Record<string, string> | ReadonlyMap<string, string>;
 	value: string;
 	onChange: (value: string) => void;
 }
@@ -46,7 +47,9 @@ export function dropdownField(containerEl: HTMLElement, options: DropdownFieldOp
 	const setting = new Setting(containerEl).setName(options.name);
 	if (options.desc) setting.setDesc(options.desc);
 	setting.addDropdown((dropdown) => {
-		dropdown.addOptions(options.options);
+		const { options: choices } = options;
+		const entries: Iterable<[string, string]> = choices instanceof Map ? (choices as ReadonlyMap<string, string>) : Object.entries(choices);
+		for (const [value, label] of entries) dropdown.addOption(value, label);
 		dropdown.setValue(options.value);
 		dropdown.onChange(options.onChange);
 		selectEl = dropdown.selectEl;

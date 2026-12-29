@@ -4,7 +4,8 @@ import { stripFrontmatter } from "../lib/body-split";
 import { createLazyNote, noteTypeOf, patchLazyFrontmatter } from "../lib/frontmatter";
 import { freeNotePath, whatIsAt } from "../lib/new-note";
 import { asciiSlug, slugify, toSafeFilename } from "../lib/slug";
-import { PACK_CODEC, packOf } from "./packs";
+import { PACK_CODEC } from "./pack-schema";
+import { packOf } from "./packs";
 import { tableInBody, type BodyTable } from "./parse-user-table";
 import { TABLE_CODEC } from "./table-schema";
 

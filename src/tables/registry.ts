@@ -17,6 +17,9 @@ export interface TableRegistry {
 	 * this campaign doesn't use): a GM's own table can name it in braces, and
 	 * their tables are shared by all campaigns. */
 	get(id: string, from?: RollTable): RollTable | undefined;
+	/** What a pack's note means by it: the pack's own, the GM's or a built-in,
+	 * whichever campaign is open. Never another pack's. */
+	inPack(id: string, pack: string): RollTable | undefined;
 	/** The tables to offer. Two can have one id (`tableKey` in `packs.ts`). */
 	all(): RollTable[];
 }
@@ -47,6 +50,7 @@ export function buildRegistry(
 			const asking = from?.pack === undefined ? undefined : packs.get(from.pack);
 			return asking?.find(id) ?? own.find(id) ?? firstFound(used(), id) ?? builtIn.get(id) ?? firstFound([...packs.values()], id);
 		},
+		inPack: (id, pack) => packs.get(pack)?.find(id) ?? own.find(id) ?? builtIn.get(id),
 		all: () => {
 			const shelves = used();
 			const isReplaced = (table: RollTable): boolean => table.source === "core" && shelves.some(({ byId }) => byId.has(table.id));

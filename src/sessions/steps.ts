@@ -69,6 +69,14 @@ export const STEPS: readonly StepDef[] = [
 	},
 ] as const;
 
+/** The steps as a campaign calls them: its pack can have a name of its own for
+ * monsters. That is all of the step's title then, because a title around it
+ * would need the word's grammar. */
+export function stepsCalled(monsters: string | undefined): readonly StepDef[] {
+	if (monsters === undefined) return STEPS;
+	return STEPS.map((step) => (step.id === "monsters" ? { ...step, label: monsters, shortLabel: monsters } : step));
+}
+
 export function stepById(id: string): StepDef | undefined {
 	return STEPS.find((s) => s.id === id);
 }

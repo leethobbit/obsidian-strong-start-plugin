@@ -9,6 +9,7 @@ import { WHITESPARROW_NAME } from "./src/content/whitesparrow";
 import type { CampaignModel } from "./src/campaigns/types";
 import { createNextSession } from "./src/sessions/session-files";
 import { buildSessionSheet } from "./src/sessions/session-sheet";
+import { stepsCalled, type StepDef } from "./src/sessions/steps";
 import { buildPlayerRecap } from "./src/sessions/recap-export";
 import { buildSessionZeroGuide } from "./src/checklist/guide-export";
 import type { SessionModel } from "./src/sessions/types";
@@ -16,12 +17,15 @@ import { currentPath, noteRenamed } from "./src/lib/find-note";
 import { tryFileOp } from "./src/lib/notify";
 import { readRunClocks, RunClocks, type RunClock } from "./src/lib/run-clock";
 import { createRng } from "./src/lib/rng";
+import type { StepTable } from "./src/tables/pack-schema";
+import { namedTable } from "./src/tables/packs";
 import { buildRegistry, listed, type LiveRegistry } from "./src/tables/registry";
 import { TableStore } from "./src/tables/table-store";
 import type { RollTable, TableCategory } from "./src/tables/types";
 import { CORE_TABLES } from "./src/content";
 import { hiddenFeatures } from "./src/features";
 import { canBeCard, CardModal, isCard } from "./src/views/card-modal";
+import { isPack, PackModal } from "./src/views/home/pack-modal";
 import { MakePackModal, PackFolderModal } from "./src/views/tables/make-pack-modal";
 import { RollTableSuggestModal } from "./src/views/tables/roll-table-modal";
 import { LazyCampaignView, VIEW_TYPE_LAZY } from "./src/views/lazy-view";
@@ -168,6 +172,14 @@ export default class LazyCampaignPlugin extends Plugin {
 							.setTitle(isCard(this.app, file) ? "Change this reference card" : "Make a reference card")
 							.setIcon("book-open")
 							.onClick(() => new CardModal(this.app, this, file).open())
+					);
+				}
+				if (file instanceof TFile && isPack(this.app, file)) {
+					menu.addItem((item) =>
+						item
+							.setTitle("Edit this pack")
+							.setIcon("package")
+							.onClick(() => new PackModal(this.app, this, file).open())
 					);
 				}
 			})
@@ -393,7 +405,7 @@ export default class LazyCampaignPlugin extends Plugin {
 
 		const body = await this.readForCopy(file);
 		if (body === null) return;
-		const sheet = buildSessionSheet(campaign.name, target, body);
+		const sheet = buildSessionSheet(campaign.name, target, body, this.store?.packSays(campaign, "monstersName"));
 		const copied = await tryFileOp(
 			() => navigator.clipboard.writeText(sheet),
 			"Couldn't copy the session sheet to the clipboard."
@@ -483,6 +495,17 @@ export default class LazyCampaignPlugin extends Plugin {
 	packsInUse(): string[] {
 		const campaign = this.activeCampaign();
 		return (campaign ? this.store?.packsOf(campaign) : this.store?.packs()) ?? [];
+	}
+
+	/** The table that the campaign's packs name for a roll button in Prep. */
+	stepTable(campaign: CampaignModel, what: StepTable): RollTable | undefined {
+		const { store, tables } = this;
+		return store && tables ? namedTable(store.packNotes(store.packsOf(campaign)), what, tables) : undefined;
+	}
+
+	/** The eight steps as this campaign calls them. */
+	stepsOf(campaign: CampaignModel | null): readonly StepDef[] {
+		return stepsCalled(campaign ? this.store?.packSays(campaign, "monstersName") : undefined);
 	}
 
 	private hiddenFeatures(): Set<string> {

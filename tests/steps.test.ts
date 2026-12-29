@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STEPS, stepById } from "../src/sessions/steps";
+import { STEPS, stepById, stepsCalled } from "../src/sessions/steps";
 
 const FROZEN_IDS = [
 	"characters",
@@ -11,6 +11,18 @@ const FROZEN_IDS = [
 	"monsters",
 	"rewards",
 ] as const;
+
+describe("stepsCalled", () => {
+	it("changes nothing without a name", () => {
+		expect(stepsCalled(undefined)).toBe(STEPS);
+	});
+
+	it("changes only what the monsters step is called", () => {
+		const steps = stepsCalled("Adversaries");
+		expect(steps.map((s) => s.id)).toEqual(FROZEN_IDS);
+		expect(steps.filter((s, i) => s !== STEPS[i])).toEqual([{ ...stepById("monsters"), label: "Adversaries", shortLabel: "Adversaries" }]);
+	});
+});
 
 describe("STEPS", () => {
 	it("has exactly the eight frozen step ids, in order", () => {

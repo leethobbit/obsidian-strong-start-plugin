@@ -60,11 +60,12 @@ export class WorldPanel {
 		const shell = containerEl.createDiv({ cls: "strong-start-world-shell" });
 
 		const pcs = store.pcsOf(campaign.path);
+		const levelName = store.packSays(campaign, "levelName") ?? "Lv";
 		this.renderGroup(shell, campaign, "pc", `Party (${pcs.length})`, "New character",
 			pcs.map((pc) => ({
 				path: pc.path,
 				name: pc.name,
-				meta: joinMeta([pc.player, pc.role, pc.level !== undefined ? `Lv ${pc.level}` : undefined]),
+				meta: joinMeta([pc.player, pc.role, pc.level !== undefined ? `${levelName} ${pc.level}` : undefined]),
 			})),
 			"No characters yet — every chair at the table gets a note."
 		);
@@ -149,7 +150,7 @@ export class WorldPanel {
 			});
 			return;
 		}
-		void openEntityEditor(this.view.app, { kind, campaign, existingPath });
+		void openEntityEditor(this.view.plugin, { kind, campaign, existingPath });
 	}
 
 	private renderRow(list: HTMLElement, campaign: CampaignModel, kind: WorldKind, row: WorldRow, quest?: QuestNoteModel): void {

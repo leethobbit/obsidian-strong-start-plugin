@@ -37,6 +37,7 @@ import { rollTable } from "../../tables/roll";
 import type { RollResult } from "../../tables/types";
 import { campaignHas5e, is5e, systemHas5e } from "../../campaigns/game-system";
 import { displayText } from "../../sessions/link-list";
+import { PackModal } from "./pack-modal";
 import { packChoices, renderPackIntro, renderPackRow } from "./pack-rows";
 import { FEATURES, featureEnabled } from "../../features";
 import type { CampaignModel } from "../../campaigns/types";
@@ -977,10 +978,20 @@ export class FoundationPanel {
 
 		renderPackIntro(card);
 		const boxes = choices.map((choice) => {
-			const box = renderPackRow(card, { key: `foundation-pack-${choice.path}`, name: choice.name, hint: choice.hint });
+			const row = card.createDiv({ cls: "strong-start-foundation-pack" });
+			const box = renderPackRow(row, { key: `foundation-pack-${choice.path}`, name: choice.name, hint: choice.hint });
 			this.view.registerDomEvent(box, "change", () => {
 				const use = box.checked;
 				this.saveBox(campaign, () => setPackUsed(this.view.app, store, campaign, choice.path, use));
+			});
+			const editBtn = row.createEl("button", {
+				cls: "strong-start-icon-button",
+				attr: { "aria-label": `Edit ${choice.fullName}`, type: "button", "data-key": `foundation-edit-pack-${choice.path}` },
+			});
+			setIcon(editBtn, "pencil");
+			this.view.registerDomEvent(editBtn, "click", () => {
+				const note = findNote(this.view.app, choice.path);
+				if (note) new PackModal(this.view.app, this.view.plugin, note).open();
 			});
 			return { box, path: choice.path, cannotLink: choice.cannotLink };
 		});

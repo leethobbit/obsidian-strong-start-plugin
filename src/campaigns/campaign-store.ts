@@ -6,7 +6,8 @@ import { readSessionFm } from "../sessions/session-schema";
 import { readLocationFm, readNpcFm, readPcFm, readQuestFm } from "../roster/entity-schema";
 import { readSessionZeroFm } from "../checklist/session-zero-schema";
 import { readMonsterFm, type MonsterNoteModel } from "../dnd5e/monster-schema";
-import { packOf, sortPacks } from "../tables/packs";
+import { readPackFm, type PackFm } from "../tables/pack-schema";
+import { firstSaid, packOf, sortPacks, type PackNote } from "../tables/packs";
 import { cardPlaces, readCardFm, type CardPlace } from "../cards/card-schema";
 import { cardsIn, type CardNote, type ShownCard } from "../cards/cards";
 import type { CampaignModel } from "./types";
@@ -333,6 +334,17 @@ export class CampaignStore extends Component {
 	/** Paths of the packs that a campaign uses, in its own order. */
 	packsOf(campaign: Pick<CampaignModel, "path" | "packs">): string[] {
 		return [...new Set((campaign.packs ?? []).flatMap((link) => this.linkedPack(link, campaign.path) ?? []))];
+	}
+
+	/** These packs (paths), or all of them, with what their notes say. */
+	packNotes(paths: readonly string[] = this.packs()): PackNote[] {
+		return paths.map((path) => ({ path, says: readPackFm(this.index.get(path)?.fm) ?? {} }));
+	}
+
+	/** What the campaign's packs say about the steps: where several say something,
+	 * the first of them counts. */
+	packSays<K extends keyof PackFm>(campaign: Pick<CampaignModel, "path" | "packs">, what: K): PackFm[K] {
+		return firstSaid(this.packNotes(this.packsOf(campaign)), what);
 	}
 
 	/** Table notes (`type: table`) anywhere in the vault: which campaigns show

@@ -1,8 +1,15 @@
 // Pure — no `obsidian` import. A pack is a folder with a pack note in it
 // (SCHEMA.md "Pack"): the tables in that folder and below are the pack's.
 
-import type { LazyCodec } from "../lib/frontmatter";
+import type { PackFm, StepTable } from "./pack-schema";
+import type { TableRegistry } from "./registry";
 import type { RollTable } from "./types";
+
+/** A pack note, and what it says. */
+export interface PackNote {
+	path: string;
+	says: PackFm;
+}
 
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/") + 1);
 const byPath = (a: string, b: string): number => (a < b ? -1 : 1);
@@ -28,11 +35,38 @@ export function packName(pack: string): string {
 	return pack.slice(pack.lastIndexOf("/") + 1).replace(/\.md$/, "");
 }
 
-/** A pack note says no more than that it is one (SCHEMA.md "Pack"). */
-export const PACK_CODEC: LazyCodec<object> = { type: "pack", read: () => ({}), write: () => ({ type: "pack" }) };
+/** What the first of these packs to say anything about it says. */
+export function firstSaid<K extends keyof PackFm>(packs: readonly PackNote[], what: K): PackFm[K] {
+	return packs.find(({ says }) => says[what] !== undefined)?.says[what];
+}
+
+/** The table that the first of these packs names for it. One that names a table
+ * that isn't there is passed over. */
+export function namedTable(packs: readonly PackNote[], what: StepTable, registry: Pick<TableRegistry, "inPack">): RollTable | undefined {
+	for (const { path, says } of packs) {
+		const name = says[what];
+		const table = name === undefined ? undefined : registry.inPack(name, path);
+		if (table) return table;
+	}
+	return undefined;
+}
 
 /** Tells the listed tables apart. Their ids don't: a pack can have an id that
  * another pack has, or the GM. */
 export function tableKey(table: RollTable): string {
 	return table.pack === undefined ? table.id : (table.path ?? table.id);
+}
+
+/** For a list of a pack's tables: the name, with the folder within the pack if
+ * another of them has that name. */
+export function nameInPack(table: RollTable, tables: readonly RollTable[]): string {
+	const { name, path = "", pack = "" } = table;
+	const folder = folderOf(path).slice(folderOf(pack).length, -1);
+	const isShared = tables.some((other) => other !== table && other.name.toLowerCase() === name.toLowerCase());
+	return isShared && folder.length > 0 ? `${name} (${folder})` : name;
+}
+
+/** "Encounters (Shadowdark)" */
+export function tableLabel({ name, pack }: RollTable): string {
+	return pack === undefined ? name : `${name} (${packName(pack)})`;
 }

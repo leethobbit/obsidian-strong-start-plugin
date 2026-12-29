@@ -42,8 +42,11 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
 	container.createEl("h3", { text: "Review the characters" });
 
 	const pcs = ctx.plugin.store?.pcsOf(ctx.campaign.path) ?? [];
+	const levelName = ctx.plugin.store?.packSays(ctx.campaign, "levelName");
+	const maxLevel = ctx.plugin.store?.packSays(ctx.campaign, "maxLevel");
 	// Hiding the 5e tools doesn't make it another game.
-	const everyoneHasLevel = campaignHas5e(ctx.campaign) || is5e(ctx.campaign.system ?? "");
+	const gameHasLevels =
+		levelName !== undefined || maxLevel !== undefined || campaignHas5e(ctx.campaign) || is5e(ctx.campaign.system ?? "");
 	const range = featureShown(ctx.plugin.settings, "dnd5e", ctx.campaign) ? LEVELS_5E : ANY_LEVEL;
 
 	if (pcs.length === 0) {
@@ -65,18 +68,18 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
 			// M10: inline level edit (SCHEMA.md "pc" level, optional) — a stepper
 			// writing straight to that PC's own note, not the session's frontmatter
 			// (level is per-character, not per-session state). Not every game has
-			// levels: outside 5e, only for a character who has one (set in the
-			// entity editor).
-			if (everyoneHasLevel || pc.level !== undefined) {
+			// levels: unless it's 5e or a pack says so, only for a character who has
+			// one (set in the entity editor).
+			if (gameHasLevels || pc.level !== undefined) {
 				const level = levelOf(pc);
 				const levelRow = item.createSpan({ cls: "strong-start-roster-level" });
-				levelRow.createSpan({ cls: "strong-start-roster-level-label", text: "Lv" });
+				levelRow.createSpan({ cls: "strong-start-roster-level-label", text: levelName ?? "Lv" });
 				renderStepper(levelRow, ctx, {
 					value: level,
 					// A level beyond the range goes one step at a time as well.
 					min: Math.min(range.min, level),
-					max: Math.max(range.max, level),
-					label: `${pc.name}'s level`,
+					max: Math.max(maxLevel ?? range.max, level),
+					label: `${pc.name}'s ${levelName ?? "level"}`,
 					onChange: (next) => void setPcLevel(ctx, pc, next),
 				});
 			}
@@ -89,7 +92,7 @@ export function renderCharactersStep(container: HTMLElement, ctx: StepContext): 
 			});
 			setIcon(editBtn, "pencil");
 			ctx.registerDomEvent(editBtn, "click", () => {
-				void openEntityEditor(ctx.app, { kind: "pc", campaign: ctx.campaign, existingPath: pc.path });
+				void openEntityEditor(ctx.plugin, { kind: "pc", campaign: ctx.campaign, existingPath: pc.path });
 			});
 		}
 	}

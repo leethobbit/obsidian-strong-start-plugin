@@ -27,7 +27,7 @@ export function renderNpcsStep(container: HTMLElement, ctx: StepContext): void {
 			);
 			return file ? { file } : null;
 		},
-		onEdit: (path) => void openEntityEditor(ctx.app, { kind: "npc", campaign: ctx.campaign, existingPath: path }),
+		onEdit: (path) => void openEntityEditor(ctx.plugin, { kind: "npc", campaign: ctx.campaign, existingPath: path }),
 	});
 
 	// "Roll a name" rolls the combined npc-names table into a chip; insert

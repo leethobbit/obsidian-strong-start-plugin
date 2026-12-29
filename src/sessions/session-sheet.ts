@@ -43,9 +43,10 @@ function rewardRows(body: string): string[] {
  * A clean one-page markdown prep sheet for `session`: strong start, scenes,
  * secrets (unrevealed ones checkbox-marked), locations, NPCs, monsters,
  * rewards. `body` is the session note's raw body (for the managed sections
- * this doesn't already have in frontmatter).
+ * this doesn't already have in frontmatter), `monsters` what the campaign's
+ * pack calls them.
  */
-export function buildSessionSheet(campaignName: string, session: SessionModel, body: string): string {
+export function buildSessionSheet(campaignName: string, session: SessionModel, body: string, monsters = "Monsters"): string {
 	const lines: string[] = [];
 
 	const title = `# Session ${session.session} — ${campaignName}`;
@@ -67,7 +68,7 @@ export function buildSessionSheet(campaignName: string, session: SessionModel, b
 
 	lines.push(...linkListSection("Locations", session.locations));
 	lines.push(...linkListSection("NPCs", session.npcs));
-	lines.push(...linkListSection("Monsters", session.monsters));
+	lines.push(...linkListSection(monsters, session.monsters));
 
 	const rewards = rewardRows(body);
 	lines.push(...section("Rewards", rewards.length === 0 ? ["- None yet."] : rewards));

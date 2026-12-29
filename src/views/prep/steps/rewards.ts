@@ -1,9 +1,10 @@
 import { generateTreasure } from "../../../generators/treasure";
 import { oneLiner } from "../../../generators/types";
 import { REWARD_LIST } from "../../../sessions/rewards";
-import { mountRollChip } from "../../roll-chip";
+import { renderRollButton } from "../../roll-chip";
 import { renderListSectionEditor } from "./list-section-editor";
 import { sectionEditorCtxFrom } from "./section-editor-ctx";
+import { stepTableRoll } from "./step-table";
 import type { StepContext } from "../step-context";
 
 export function renderRewardsStep(container: HTMLElement, ctx: StepContext): void {
@@ -19,27 +20,18 @@ export function renderRewardsStep(container: HTMLElement, ctx: StepContext): voi
 		doneToggle: { done: "Handed out — mark not handed out", notDone: "Mark handed out" },
 	});
 
-	// "Roll treasure" composes the treasure generator's lines into one
-	// one-liner chip (docs/plan.md M7) — reuses the uniform roll-chip
-	// component directly (not `renderInspireControl`, which is keyed to a
-	// single core-table id and doesn't fit a multi-table generator).
-	const chipMount = container.createDiv({ cls: "strong-start-roll-chip-mount" });
-	const rollBtn = container.createEl("button", {
-		cls: "strong-start-inspire-button",
-		attr: { type: "button" },
-		text: "Roll treasure",
-	});
-	ctx.registerDomEvent(rollBtn, "click", () => {
-		mountRollChip({
-			container: chipMount,
+	// The pack's treasure table, or the treasure generator's lines as one
+	// (docs/plan.md M7).
+	renderRollButton(container, "Roll treasure", {
+		...stepTableRoll(ctx, "treasureTable", {
 			sourceLabel: "Treasure generator",
 			roll: () => {
 				const registry = ctx.plugin.tables;
 				if (!registry) return null;
 				return { text: oneLiner(generateTreasure(registry, ctx.plugin.rng)), trace: [] };
 			},
-			onInsert: (text) => handle.addRow(text),
-			registerDomEvent: ctx.registerDomEvent,
-		});
+		}),
+		onInsert: (text) => handle.addRow(text),
+		registerDomEvent: ctx.registerDomEvent,
 	});
 }

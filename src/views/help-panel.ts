@@ -1,10 +1,9 @@
 // The Help destination (docs/plan.md M11): replaces the placeholder — a
 // compact guide, not a full manual. Of the campaign it only reads whether it
-// plays 5e, so a plain rebuild on every `render()` is fine (no focus-preserve
+// plays 5e and what its pack calls the steps, so a plain rebuild on every `render()` is fine (no focus-preserve
 // machinery needed).
 
 import { Notice } from "obsidian";
-import { STEPS } from "../sessions/steps";
 import {
 	ATTRIBUTION_TEXT,
 	ATTRIBUTION_URL,
@@ -24,7 +23,7 @@ const STEP_ONE_LINERS: Record<string, string> = {
 	secrets: "About ten secrets and clues, ready to reveal when the moment's right.",
 	locations: "A couple of fantastic locations worth describing in detail.",
 	npcs: "The NPCs you expect to matter this session.",
-	monsters: "Relevant monsters for the fights you can see coming.",
+	monsters: "For the fights you can see coming.",
 	rewards: "Magic items or other rewards worth finding.",
 };
 
@@ -96,7 +95,8 @@ export class HelpPanel {
 		const card = shell.createDiv({ cls: "strong-start-card" });
 		card.createEl("h3", { text: "The eight steps" });
 		const list = card.createDiv({ cls: "strong-start-help-steps-list" });
-		for (const step of STEPS) {
+		const { plugin } = this.view;
+		for (const step of plugin.stepsOf(plugin.activeCampaign())) {
 			const row = list.createDiv({ cls: "strong-start-help-step-row" });
 			row.createSpan({ cls: "strong-start-step-number", text: String(step.number) });
 			row.createSpan({ cls: "strong-start-help-step-label", text: step.label });
