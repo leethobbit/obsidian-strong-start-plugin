@@ -171,7 +171,7 @@ async function relink(app: App, links: readonly MisreadLink[]): Promise<void> {
 	if (failed.size > 0) new Notice(`Renamed, but the link to its campaign or pack couldn't be updated in "${[...failed].join('", "')}".`);
 }
 
-/** Just the campaign link, which all types but `campaign`, `table` and `pack` have. */
+/** Just the campaign link, which all types but `campaign`, `table`, `card` and `pack` have. */
 function campaignLinkCodec(type: string): LazyCodec<{ campaign: unknown }> {
 	return { type, read: (fm) => ({ campaign: (fm as { campaign?: unknown }).campaign }), write: (model) => ({ ...model }) };
 }

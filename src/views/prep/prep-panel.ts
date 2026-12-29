@@ -1,5 +1,7 @@
 import { DropdownComponent, Menu, Notice, setIcon, type Component } from "obsidian";
-import { renderEmptyState, renderEmptyStateAction, renderOpening, RenderScopes, showMenu } from "../panel-kit";
+import { renderEmptyState, renderEmptyStateAction, renderOpening, RenderScopes, SectionState, showMenu } from "../panel-kit";
+import { ReferenceCards } from "../reference-cards";
+import { CARD_PLACES } from "../../cards/card-schema";
 import { STEPS, type StepDef } from "../../sessions/steps";
 import { selectSession } from "../../sessions/session-select";
 import { sameSession, toSessionFm, type SessionFm } from "../../sessions/session-schema";
@@ -83,6 +85,7 @@ export class PrepPanel {
 	private readonly pending = new PendingWrites();
 	private readonly sections: SectionSaver;
 	private readonly drafts = new Drafts();
+	private readonly cards: ReferenceCards;
 	/** Edits their note doesn't have yet, the oldest first: on their way, or the
 	 * save failed. Those stay on screen, and go in with the next edit or at the
 	 * next redraw. */
@@ -113,6 +116,8 @@ export class PrepPanel {
 	) {
 		this.renderScopes = new RenderScopes(view);
 		this.sections = new SectionSaver(view.app, this.pending);
+		// Closed at first: the board should stay scannable.
+		this.cards = new ReferenceCards(view, new SectionState(true), (path) => this.openNote(path));
 		this.rebuildQueue = new DeferredRebuildQueue(containerEl, () => void this.doFullRebuildNow(), view.pointer);
 		this.rebuildQueue.bind(
 			(el, cb) => this.view.registerDomEvent(el, "focusout", cb),
@@ -831,9 +836,10 @@ export class PrepPanel {
 
 		this.renderPhoneHeader(workspaceEl, scope);
 		const ctx = this.buildStepContext(session, campaign, scope);
+		let drawn: Promise<void> | undefined;
 		switch (this.activeStepId) {
 			case "characters":
-				await renderCharactersStep(workspaceEl, ctx);
+				drawn = renderCharactersStep(workspaceEl, ctx);
 				break;
 			case "strong-start":
 				renderStrongStartStep(workspaceEl, ctx);
@@ -858,6 +864,14 @@ export class PrepPanel {
 				break;
 		}
 		this.drafts.putBack(workspaceEl);
+		await Promise.all([drawn, this.renderCards(workspaceEl, campaign, scope)]);
+	}
+
+	/** Below the step: what the campaign's reference cards say about it. */
+	private async renderCards(workspaceEl: HTMLElement, campaign: CampaignModel, scope: Component): Promise<void> {
+		const place = CARD_PLACES.find((id) => id === this.activeStepId);
+		const cards = place ? (this.view.plugin.store?.cardsOf(campaign, place) ?? []) : [];
+		if (cards.length > 0) await this.cards.render(workspaceEl, scope, cards);
 	}
 
 	/** Phone drill-down back header (docs/plan.md M12) — CSS hides it on a

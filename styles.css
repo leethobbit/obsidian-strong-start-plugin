@@ -10,6 +10,12 @@
 	flex-shrink: 0;
 }
 
+/* What scrolls keeps its position while a redraw's text comes in above it
+   (`preserveFocus`). */
+.strong-start-is-filling {
+	overflow-anchor: none;
+}
+
 /* ---- Flat buttons --------------------------------------------------------
    Obsidian styles every `button:not(.clickable-icon)` (0-1-1), which outranks
    a lone plugin class (0-1-0): color, background and shadow set on the class
@@ -45,6 +51,7 @@
 .strong-start-chip-offer,
 .strong-start-thread-add,
 .strong-start-last-recap-toggle,
+.strong-start-reference-card-open,
 .strong-start-bottombar-tab,
 .strong-start-phone-back-button {
 	--text-color: var(--text-muted);
@@ -1732,7 +1739,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 /* Small-caps reads a couple of sizes smaller than it measures — bump the
    label so section headers hold their own against body text (run UI pass,
    2026-07-14). Shared by every collapsible: run sections, glance sidebar,
-   World groups, session zero, the 5e drawer. */
+   World groups, session zero, the reference drawer. */
 .strong-start-collapsible-label {
 	/* rem, not em — the run pane inherits a 13px base that em can't escape. */
 	font-size: 1.1rem;
@@ -1902,7 +1909,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 }
 
 /* Container on the shell, not the board — see the prep-board comment. The
-   closed 5e drawer is parked just past the right edge: clip it, or the whole
+   closed reference drawer is parked just past the right edge: clip it, or the whole
    board scrolls sideways by its width. */
 .strong-start-run-shell {
 	container-type: inline-size;
@@ -2927,9 +2934,9 @@ body.is-tablet .strong-start-last-recap-toggle {
 	font-size: var(--font-ui-smaller);
 }
 
-/* ---- Run mode: 5e drawer (M10) ---------------------------------------------- */
+/* ---- Run mode: reference drawer --------------------------------------------- */
 
-.strong-start-run-dnd5e-drawer {
+.strong-start-run-reference {
 	position: absolute;
 	top: 0;
 	right: 0;
@@ -2950,19 +2957,19 @@ body.is-tablet .strong-start-last-recap-toggle {
 	transition: transform 200ms ease, visibility 0s linear 200ms;
 }
 
-.strong-start-run-dnd5e-drawer.is-open {
+.strong-start-run-reference.is-open {
 	visibility: visible;
 	transform: translateX(0);
 	transition-delay: 0s;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.strong-start-run-dnd5e-drawer {
+	.strong-start-run-reference {
 		transition: none;
 	}
 }
 
-.strong-start-run-dnd5e-drawer-header {
+.strong-start-run-reference-header {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -2970,14 +2977,56 @@ body.is-tablet .strong-start-last-recap-toggle {
 	margin-bottom: var(--size-4-3);
 }
 
-.strong-start-run-dnd5e-drawer-header h3 {
+.strong-start-run-reference-header h3 {
 	margin: 0;
 }
 
-.strong-start-run-dnd5e-drawer-body {
+.strong-start-run-reference-body,
+.strong-start-run-reference-cards {
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-2);
+}
+
+.strong-start-run-reference-cards:empty {
+	display: none;
+}
+
+/* ---- Reference cards: a note's text, in Run's drawer and below a prep step -- */
+
+.strong-start-reference-card {
+	padding-bottom: var(--size-4-2);
+}
+
+/* A wide table scrolls by itself, never the drawer or the page. */
+.strong-start-reference-card-text {
+	overflow-x: auto;
+	overflow-wrap: break-word;
+}
+
+.strong-start-reference-card-text table {
+	overflow-wrap: normal;
+	word-break: normal;
+}
+
+.strong-start-reference-card-text input[type="checkbox"]:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.strong-start-reference-card-text > :first-child {
+	margin-top: 0;
+}
+
+.strong-start-reference-card-text > :last-child {
+	margin-bottom: 0;
+}
+
+/* Its text lines up with the card's. */
+.strong-start-reference-card-open {
+	padding: var(--size-4-1) var(--size-4-2);
+	margin: var(--size-4-1) 0 0 calc(-1 * var(--size-4-2));
+	font-size: var(--font-ui-smaller);
 }
 
 /* ---- Dismissible hints (M11) ------------------------------------------------- */
@@ -3809,6 +3858,7 @@ body.is-mobile .strong-start-chip-offer,
 body.is-mobile .strong-start-thread-add,
 body.is-mobile .strong-start-add-button,
 body.is-mobile .strong-start-last-recap-toggle,
+body.is-mobile .strong-start-reference-card-open,
 body.is-mobile .strong-start-secret-sync-button,
 body.is-mobile .strong-start-secret-retired-toggle,
 body.is-mobile .strong-start-secret-action-button,
@@ -3900,7 +3950,7 @@ body.is-mobile .strong-start-fronts-card-pips {
 	margin-bottom: var(--size-4-2);
 }
 
-.strong-start-run-dnd5e-build-row,
+.strong-start-run-reference-build-row,
 .strong-start-monster-build-row {
 	display: flex;
 	align-items: center;

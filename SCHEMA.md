@@ -2,7 +2,7 @@
 
 **Status: FROZEN — contract 1.0 (2026-07-12, M14).** From here the schema is **additive-only** until a 2.0: new note types and new optional fields may be added, but no existing field may change meaning, type, or default. Two exceptions, both in plugin 1.0, and neither changes what is in a note: a campaign's `system` now decides whether the 5e tools show, and a character's `level` may be 0-99 instead of 1-20. Every addition still lands in the same commit as its codec change.
 
-All plugin state on a note lives under **one top-level frontmatter key: `lazyCampaign`** (a nested object). The key predates the plugin's rename to Strong Start (2026-07-14) and is deliberately KEPT — it is part of the frozen 1.0 contract, every existing vault carries it, and renaming it would be a 2.0 break for zero user-visible gain. Do not "modernize" it. Notes are discovered by scanning `app.metadataCache` for `frontmatter.lazyCampaign?.type` — never by folder location. Folders are tidy defaults; a note moved anywhere in the vault keeps working. The one exception is a pack: which tables belong to it goes by its folder (see "Pack").
+All plugin state on a note lives under **one top-level frontmatter key: `lazyCampaign`** (a nested object). The key predates the plugin's rename to Strong Start (2026-07-14) and is deliberately KEPT — it is part of the frozen 1.0 contract, every existing vault carries it, and renaming it would be a 2.0 break for zero user-visible gain. Do not "modernize" it. Notes are discovered by scanning `app.metadataCache` for `frontmatter.lazyCampaign?.type` — never by folder location. Folders are tidy defaults; a note moved anywhere in the vault keeps working. The one exception is a pack: which tables and reference cards belong to it goes by its folder (see "Pack").
 
 General rules:
 
@@ -36,7 +36,7 @@ lazyCampaign:
 
 `system` is a free string, kept as typed; a number below 1000 without quotes (`system: 3.5`) counts as text. Up to plugin 0.9.0 nothing read it. Since plugin 1.0 it decides whether the campaign shows the 5e tools (features with `is5e` in `src/features.ts`): empty, any wording of 5e, or D&D without an older edition shows them, any other name hides them (`is5e` in `src/campaigns/game-system.ts`). `dnd5e` is the GM's own choice and wins over that. The "5e tools" box writes it when the choice differs from what the system says at that moment, and removes it when they agree; a later change of `system` leaves it alone. The feature toggles in the settings come first: what is off there shows in no campaign. All of this is about what is shown. No note data depends on it, so what counts as 5e may be refined later. By hand, `on`/`off`, `yes`/`no` and `true`/`false` work as well.
 
-`packs` names the packs whose tables the campaign shows (see "Pack"). The order counts: if two of them have a table with the same id, the first one's is used. Only pack notes count, so a link that also fits the campaign itself, or a location, means the pack. The plugin always writes the path (`[[Packs/Shadowdark/Shadowdark|Shadowdark]]`), unless there is one of `# ^ | [ ]` in it, which no link can have. A name alone, written by hand, works too; if it fits several packs, the one whose folder the campaign note is in counts, then the one that Obsidian leads to, then the first by path. A link that leads to no pack is kept and does nothing: unlike a campaign link, a path is never taken for a pack somewhere else that only has the same name (it is enough if the end of the pack's path is the same). The one exception is a path to a campaign, or to a note that belongs to one, such as a location: Obsidian itself writes it when it takes the name for that note, so the name at its end counts. Nothing is matched by `system`.
+`packs` names the packs whose tables and reference cards the campaign shows (see "Pack"). The order counts: if two of them have a table with the same id, the first one's is used. Only pack notes count, so a link that also fits the campaign itself, or a location, means the pack. The plugin always writes the path (`[[Packs/Shadowdark/Shadowdark|Shadowdark]]`), unless there is one of `# ^ | [ ]` in it, which no link can have. A name alone, written by hand, works too; if it fits several packs, the one whose folder the campaign note is in counts, then the one that Obsidian leads to, then the first by path. A link that leads to no pack is kept and does nothing: unlike a campaign link, a path is never taken for a pack somewhere else that only has the same name (it is enough if the end of the pack's path is the same). The one exception is a path to a campaign, or to a note that belongs to one, such as a location: Obsidian itself writes it when it takes the name for that note, so the name at its end counts. Nothing is matched by `system`.
 
 `hiddenBuiltIns` lists categories (`characters | places | plots | items | monsters`) whose built-in tables the campaign's lists leave out. Entries that are none of these are skipped and kept. It is only about those lists: prep, the generators and `{{...}}` still find the tables, and the GM's own tables and those of packs are listed whatever their `category`.
 
@@ -199,6 +199,20 @@ The filename slug is lowercase with dashes, and keeps the letters of every alpha
 
 Row text may contain `{{...}}` placeholders: a dice expression (`{{1d4}}`), another table's id (`{{npc-names}}`), or the name of a custom table (`{{Rumors at the inn}}`). Expansion is recursive (depth cap 8, cycle-safe); unresolvable placeholders render literally. An id or name is looked up in this order: the pack of the table that asks, the GM's own tables, the open campaign's packs, the built-ins, and last the packs that the campaign doesn't use. A name alone doesn't take a built-in's id. So a built-in that the open campaign doesn't list (5e monsters, in a campaign of another game) still works in placeholders, because the GM's own tables are shared by all campaigns, and so does a table of a pack that isn't used there.
 
+### Reference card — `type: card` (added in plugin 1.0)
+
+```yaml
+lazyCampaign:
+  type: card
+  showIn: [run, monsters]      # optional: run | monsters | rewards. Without it: run
+```
+
+A note to look things up in. Its text shows where `showIn` says: `run` is the Reference drawer in run mode, `monsters` and `rewards` are those prep steps. A single value works too, and so do capitals. Values that are none of these are skipped and kept, so that a later version can add places; if none is known, the card shows in run mode. The card is called what the note is called, and the whole body is the author's: the plugin only shows it, without a first heading that repeats the note's name.
+
+A card in a pack's folder belongs to that pack and shows only in campaigns that use it. All other cards are the GM's own and show in every campaign. The GM's own come first, then each pack's in the order of `packs`, by name (numbers count as numbers: "2 Dying" before "10 Torches").
+
+"Show this note as a reference card" writes nothing beyond this. Unticking every place there takes `type` and `showIn` out again, with any value in it that this version doesn't know, and `lazyCampaign` with them if nothing else is in it.
+
 ### Pack — `type: pack` (added in plugin 1.0)
 
 ```yaml
@@ -206,7 +220,7 @@ lazyCampaign:
   type: pack
 ```
 
-A pack is a folder with a pack note in it. It is called what the note is called, and the body is the author's. Every `type: table` note in that folder or below belongs to the pack, by its place alone, so that a folder copied into the vault works at once; if pack notes are nested, the nearest one counts, and the inner pack stands on its own: the outer one's tables aren't its own, and a campaign picks each by itself. Of two pack notes in one folder the one with the shorter name has the tables, so that a copy ("Dark 1", "Copy of Dark") doesn't take them from the original; if both are as long, the first by path. A table moved out of the folder is one of the GM's own again. A pack note in the vault's root has no folder of its own, and no tables.
+A pack is a folder with a pack note in it. It is called what the note is called, and the body is the author's. Every `type: table` and `type: card` note in that folder or below belongs to the pack, by its place alone, so that a folder copied into the vault works at once; if pack notes are nested, the nearest one counts, and the inner pack stands on its own: the outer one's tables aren't its own, and a campaign picks each by itself. Of two pack notes in one folder the one with the shorter name has the tables, so that a copy ("Dark 1", "Copy of Dark") doesn't take them from the original; if both are as long, the first by path. A table moved out of the folder is one of the GM's own again. A pack note in the vault's root has no folder of its own, and no tables.
 
 "Make a pack from a folder" writes nothing beyond this: `type: pack` in the pack's note and `type: table` in the notes that the GM picks. It uses the folder's own note of the pack's name if that isn't of another type, and makes a new one otherwise.
 

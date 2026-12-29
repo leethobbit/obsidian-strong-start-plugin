@@ -6,13 +6,15 @@ import { readSessionFm } from "../sessions/session-schema";
 import { readLocationFm, readNpcFm, readPcFm, readQuestFm } from "../roster/entity-schema";
 import { readSessionZeroFm } from "../checklist/session-zero-schema";
 import { readMonsterFm, type MonsterNoteModel } from "../dnd5e/monster-schema";
-import { sortPacks } from "../tables/packs";
+import { packOf, sortPacks } from "../tables/packs";
+import { cardPlaces, readCardFm, type CardPlace } from "../cards/card-schema";
+import { cardsIn, type CardNote, type ShownCard } from "../cards/cards";
 import type { CampaignModel } from "./types";
 import type { SessionModel } from "../sessions/types";
 import type { SessionZeroModel } from "../checklist/types";
 import type { LocationNoteModel, NpcNoteModel, PcModel, QuestNoteModel } from "../roster/types";
 
-type ManagedType = "campaign" | "session" | "session-zero" | "pc" | "npc" | "location" | "quest" | "monster" | "table" | "pack";
+type ManagedType = "campaign" | "session" | "session-zero" | "pc" | "npc" | "location" | "quest" | "monster" | "table" | "pack" | "card";
 
 interface IndexedNote {
 	path: string;
@@ -344,6 +346,21 @@ export class CampaignStore extends Component {
 			models.push({ path: note.path, file: note.file, fm: note.fm });
 		}
 		return models;
+	}
+
+	/** Reference cards (`type: card`) anywhere in the vault, each with the pack
+	 * it is in. */
+	cards(): CardNote[] {
+		const packs = this.packs();
+		return [...this.index.values()].flatMap(({ type, path, fm }) => {
+			const card = type === "card" ? readCardFm(fm) : null;
+			return card ? [{ path, places: cardPlaces(card), pack: packOf(packs, path) }] : [];
+		});
+	}
+
+	/** The cards that a campaign shows in one place. */
+	cardsOf(campaign: Pick<CampaignModel, "path" | "packs">, place: CardPlace): ShownCard[] {
+		return cardsIn(place, this.cards(), this.packsOf(campaign));
 	}
 
 	/** Path of the campaign that the note at `sourcePath` belongs to, going by

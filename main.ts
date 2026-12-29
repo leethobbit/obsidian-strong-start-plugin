@@ -21,6 +21,7 @@ import { TableStore } from "./src/tables/table-store";
 import type { RollTable, TableCategory } from "./src/tables/types";
 import { CORE_TABLES } from "./src/content";
 import { hiddenFeatures } from "./src/features";
+import { canBeCard, CardModal, isCard } from "./src/views/card-modal";
 import { MakePackModal, PackFolderModal } from "./src/views/tables/make-pack-modal";
 import { RollTableSuggestModal } from "./src/views/tables/roll-table-modal";
 import { LazyCampaignView, VIEW_TYPE_LAZY } from "./src/views/lazy-view";
@@ -141,15 +142,34 @@ export default class LazyCampaignPlugin extends Plugin {
 				new PackFolderModal(this.app, this).open();
 			},
 		});
+		this.addCommand({
+			id: "reference-card",
+			name: "Show this note as a reference card",
+			checkCallback: (checking) => {
+				const note = this.app.workspace.getActiveFile();
+				if (!canBeCard(this.app, note)) return false;
+				if (!checking) new CardModal(this.app, this, note).open();
+				return true;
+			},
+		});
 		this.registerEvent(
 			this.app.workspace.on("file-menu", (menu, file) => {
-				if (!(file instanceof TFolder) || file.isRoot()) return;
-				menu.addItem((item) =>
-					item
-						.setTitle("Make a pack of tables")
-						.setIcon("package")
-						.onClick(() => new MakePackModal(this.app, this, file.path).open())
-				);
+				if (file instanceof TFolder && !file.isRoot()) {
+					menu.addItem((item) =>
+						item
+							.setTitle("Make a pack of tables")
+							.setIcon("package")
+							.onClick(() => new MakePackModal(this.app, this, file.path).open())
+					);
+				}
+				if (file instanceof TFile && canBeCard(this.app, file)) {
+					menu.addItem((item) =>
+						item
+							.setTitle(isCard(this.app, file) ? "Change this reference card" : "Make a reference card")
+							.setIcon("book-open")
+							.onClick(() => new CardModal(this.app, this, file).open())
+					);
+				}
 			})
 		);
 

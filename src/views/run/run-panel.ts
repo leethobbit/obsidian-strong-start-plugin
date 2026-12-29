@@ -38,8 +38,10 @@ import { EndSessionModal, type EndSessionInput } from "./end-session-modal";
 import { mountDicePopover, rollDetail, type DiceConfig } from "./dice-popover";
 import { mountBottomPane, type BottomPaneHost } from "./bottom-pane";
 import { GlancePane } from "./glance-pane";
+import { ReferenceCards } from "../reference-cards";
 import { SafetyCardModal } from "./safety-card-modal";
 import type { CampaignModel } from "../../campaigns/types";
+import type { ShownCard } from "../../cards/cards";
 import type { Secret, SessionModel } from "../../sessions/types";
 import type { LazyCampaignView } from "../lazy-view";
 
@@ -130,6 +132,7 @@ export class RunPanel {
 	private readonly logDrafts = new Map<string, string>();
 
 	private readonly glancePane: GlancePane;
+	private readonly cards: ReferenceCards;
 
 	private shellEl: HTMLElement | null = null;
 	private timerEl: HTMLElement | null = null;
@@ -137,14 +140,20 @@ export class RunPanel {
 	private scenesListEl: HTMLElement | null = null;
 	private secretsListEl: HTMLElement | null = null;
 
-	// 5e drawer (docs/plan.md M10) — settings-gated, read-only reference.
-	// `dnd5eOpen`/section-collapse state is in-memory only and resets on the
-	// next full rebuild (session switch), same policy as the other run-mode
+	// Reference drawer: the campaign's cards, and the 5e module's sections.
+	// What is open in it is in-memory only, same policy as the other run-mode
 	// UI-only state on this class.
-	private dnd5eOpen = false;
-	private dnd5eDrawerEl: HTMLElement | null = null;
-	private dnd5eButtonEl: HTMLElement | null = null;
-	private readonly dnd5eSectionState = new SectionState();
+	private referenceOpen = false;
+	private referenceDrawerEl: HTMLElement | null = null;
+	private referenceButtonEl: HTMLElement | null = null;
+	private readonly referenceSections = new SectionState();
+	/** What the drawer was drawn from (`referenceNow`). */
+	private drawnReference = "";
+	/** Draws the cards in the drawer. Null once they are there. */
+	private drawCards: (() => Promise<void>) | null = null;
+	/** Where the drawer was scrolled to when it was closed: it can be redrawn
+	 * before it is opened again, and has no cards then. */
+	private referenceTop = 0;
 
 	private readonly rebuildQueue: DeferredRebuildQueue;
 
@@ -162,6 +171,7 @@ export class RunPanel {
 		this.renderScopes = new RenderScopes(view);
 		this.textSize = this.view.plugin.ui.runTextSize ?? "md";
 		this.glancePane = new GlancePane(view, (path) => this.openInNewLeaf(path));
+		this.cards = new ReferenceCards(view, this.referenceSections, (path) => this.openInNewLeaf(path));
 
 		this.sections = new SectionSaver(view.app, this.pending);
 		this.rebuildQueue = new DeferredRebuildQueue(containerEl, () => void this.doFullRebuildNow(false), view.pointer);
@@ -228,6 +238,7 @@ export class RunPanel {
 
 		const campaignChanged = !this.campaign || this.campaign.path !== campaign.path;
 		this.campaign = campaign;
+		if (campaignChanged) this.referenceTop = 0;
 
 		const store = plugin.store;
 		const sessions = store ? store.sessionsOf(campaign.path) : [];
@@ -267,9 +278,8 @@ export class RunPanel {
 		// Only our own saves (a reveal can write several sessions), and what
 		// they changed is on screen already.
 		const onlyOwnSaves = changedPaths.size > 0 && [...changedPaths].every((path) => isSelfWrite(path));
-		// Another tab can have changed the campaign's system.
-		const is5eDrawn = this.dnd5eButtonEl !== null;
-		if (onlyOwnSaves && sameSession(shown, this.session) && this.shows5e(campaign) === is5eDrawn) {
+		// Another tab can have changed the campaign's system, or its packs.
+		if (onlyOwnSaves && sameSession(shown, this.session) && this.referenceNow(campaign) === this.drawnReference) {
 			this.updateTimerText();
 			void this.sections.isCurrent(nextSession.path).then((current) => {
 				if (!current) this.rebuildQueue.request();
@@ -360,8 +370,8 @@ export class RunPanel {
 		this.clockBtnEl = null;
 		this.scenesListEl = null;
 		this.secretsListEl = null;
-		this.dnd5eDrawerEl = null;
-		this.dnd5eButtonEl = null;
+		this.referenceDrawerEl = null;
+		this.referenceButtonEl = null;
 		this.bodyText = "";
 		this.bodyPath = null;
 		this.unreadable.clear();
@@ -460,10 +470,10 @@ export class RunPanel {
 
 		mountBottomPane(shell.createDiv(), this.bottomPaneHost(), session.path, this.bodyText);
 
-		this.renderDnd5eDrawer(shell, campaign);
+		const cards = this.renderReferenceDrawer(shell, campaign);
 
 		this.updateTimerText();
-		await Promise.all([strongStart, sceneDetails, glance]);
+		await Promise.all([strongStart, sceneDetails, glance, cards]);
 	}
 
 	private disposeDom(): void {
@@ -532,22 +542,20 @@ export class RunPanel {
 		setIcon(safetyBtn, "shield");
 		this.reg(safetyBtn, "click", () => this.openSafetyCard(campaign));
 
-		// 5e module (docs/plan.md M10) — zero UI when the feature is off.
-		if (this.shows5e(campaign)) {
-			const dnd5eBtn = container.createEl("button", {
+		this.referenceButtonEl = null;
+		if (this.hasReference(campaign)) {
+			const referenceBtn = container.createEl("button", {
 				cls: "strong-start-run-icon-button",
-				attr: { "aria-label": "5e reference", "aria-expanded": String(this.dnd5eOpen), type: "button" },
+				attr: { "aria-label": "Reference", "aria-expanded": String(this.referenceOpen), type: "button" },
 			});
-			setIcon(dnd5eBtn, "swords");
-			this.dnd5eButtonEl = dnd5eBtn;
-			this.reg(dnd5eBtn, "click", (evt) => {
+			setIcon(referenceBtn, "book-open");
+			this.referenceButtonEl = referenceBtn;
+			this.reg(referenceBtn, "click", (evt) => {
 				evt.stopPropagation();
-				this.setDnd5eOpen(!this.dnd5eOpen);
+				this.setReferenceOpen(!this.referenceOpen);
 				// By keyboard the drawer would be the last thing Tab gets to.
-				if (this.dnd5eOpen && evt.detail === 0) this.dnd5eDrawerEl?.querySelector("button")?.focus();
+				if (this.referenceOpen && evt.detail === 0) this.referenceDrawerEl?.querySelector("button")?.focus();
 			});
-		} else {
-			this.dnd5eButtonEl = null;
 		}
 
 		// One item, so that a narrow bar moves both to its second row: the menu
@@ -630,7 +638,7 @@ export class RunPanel {
 
 	private handleOutsideClick(evt: MouseEvent): void {
 		// The path as it was when the click began: one of our own controls may
-		// have replaced its element by now (the 5e drawer's party steppers, the
+		// have replaced its element by now (the drawer's party steppers, the
 		// clock's icon), and `contains()` would call that a click outside.
 		const path = evt.composedPath();
 		const isIn = (el: HTMLElement | null | undefined): boolean => el != null && path.includes(el);
@@ -639,7 +647,7 @@ export class RunPanel {
 		// The drawer is there to be used next to the board, so ticking a scene
 		// or opening an NPC, which redraw what was clicked, leaves it open.
 		const redrawn = !(evt.target as Node).isConnected;
-		if (this.dnd5eOpen && !redrawn && !isIn(this.dnd5eDrawerEl) && !isIn(this.dnd5eButtonEl)) this.setDnd5eOpen(false);
+		if (this.referenceOpen && !redrawn && !isIn(this.referenceDrawerEl) && !isIn(this.referenceButtonEl)) this.setReferenceOpen(false);
 	}
 
 	/** The GM is busy somewhere else now, with the mouse or the keyboard. */
@@ -651,7 +659,7 @@ export class RunPanel {
 	private handleEscape(): void {
 		this.closePopover();
 		this.hidePeeked();
-		if (this.dnd5eOpen) this.setDnd5eOpen(false);
+		if (this.referenceOpen) this.setReferenceOpen(false);
 	}
 
 	private buildDicePopover(el: HTMLElement): void {
@@ -1130,40 +1138,71 @@ export class RunPanel {
 		await leaf.openFile(file);
 	}
 
-	// ---- 5e drawer (docs/plan.md M10) --------------------------------------
+	// ---- Reference drawer ---------------------------------------------------
 
 	private shows5e(campaign: CampaignModel): boolean {
 		return featureShown(this.view.plugin.settings, "dnd5e", campaign);
 	}
 
-	/** Built once per `fullRebuild` (feature-gated, so absent entirely when
-	 * `dnd5e` is off or the campaign plays another game) and toggled open/closed via a CSS class rather than
-	 * rebuilt — the benchmark card's manual-override steppers live inside it,
-	 * and rebuilding on every toggle would reset them for no reason. */
-	private renderDnd5eDrawer(shell: HTMLElement, campaign: CampaignModel): void {
-		if (!this.shows5e(campaign)) {
-			this.dnd5eDrawerEl = null;
+	private cardsOf(campaign: CampaignModel): ShownCard[] {
+		return this.view.plugin.store?.cardsOf(campaign, "run") ?? [];
+	}
+
+	private hasReference(campaign: CampaignModel): boolean {
+		return this.shows5e(campaign) || this.cardsOf(campaign).length > 0;
+	}
+
+	/** What the drawer shows, but for the text of the cards. */
+	private referenceNow(campaign: CampaignModel): string {
+		return JSON.stringify([this.shows5e(campaign), this.cardsOf(campaign)]);
+	}
+
+	/** Built once per `fullRebuild`, if there is anything to show, and toggled
+	 * open/closed via a CSS class rather than rebuilt — the benchmark card's
+	 * manual-override steppers live inside it, and rebuilding on every toggle
+	 * would reset them for no reason. The notes of the cards are read when it is
+	 * first open. Resolves when their text is there, if it is open now. */
+	private async renderReferenceDrawer(shell: HTMLElement, campaign: CampaignModel): Promise<void> {
+		this.drawnReference = this.referenceNow(campaign);
+		this.referenceDrawerEl = null;
+		if (!this.hasReference(campaign)) {
+			this.referenceOpen = false;
+			this.referenceTop = 0;
 			return;
 		}
 
-		const drawer = shell.createDiv({ cls: "strong-start-run-dnd5e-drawer", attr: { "data-scroll": "run-5e" } });
-		this.dnd5eDrawerEl = drawer;
-		drawer.toggleClass("is-open", this.dnd5eOpen);
-		drawer.setAttribute("aria-hidden", this.dnd5eOpen ? "false" : "true");
+		const drawer = shell.createDiv({ cls: "strong-start-run-reference" });
+		this.referenceDrawerEl = drawer;
+		drawer.toggleClass("is-open", this.referenceOpen);
+		drawer.setAttribute("aria-hidden", this.referenceOpen ? "false" : "true");
 
-		const header = drawer.createDiv({ cls: "strong-start-run-dnd5e-drawer-header" });
-		header.createEl("h3", { text: "5e reference" });
+		const header = drawer.createDiv({ cls: "strong-start-run-reference-header" });
+		header.createEl("h3", { text: "Reference" });
 		const closeBtn = header.createEl("button", {
 			cls: "strong-start-run-icon-button",
-			attr: { "aria-label": "Close 5e reference", type: "button" },
+			attr: { "aria-label": "Close reference", type: "button" },
 		});
 		setIcon(closeBtn, "x");
-		this.reg(closeBtn, "click", () => this.setDnd5eOpen(false));
+		this.reg(closeBtn, "click", () => this.setReferenceOpen(false));
 
-		const body = drawer.createDiv({ cls: "strong-start-run-dnd5e-drawer-body" });
+		const body = drawer.createDiv({ cls: "strong-start-run-reference-body" });
+		const cardsEl = body.createDiv({ cls: "strong-start-run-reference-cards" });
+		const scope = this.domScope ?? this.view;
+		const drawCards = (): Promise<void> => {
+			this.drawCards = null;
+			// Not before: without the cards, its position means nothing.
+			drawer.setAttribute("data-scroll", "run-reference");
+			return this.cards.render(cardsEl, scope, this.cardsOf(campaign));
+		};
+		this.drawCards = drawCards;
+		if (this.shows5e(campaign)) this.render5eReference(body, campaign);
+		if (this.referenceOpen) await drawCards();
+	}
+
+	private render5eReference(body: HTMLElement, campaign: CampaignModel): void {
 		const pcs = this.view.plugin.store?.pcsOf(campaign.path) ?? [];
 
-		const buildRow = body.createDiv({ cls: "strong-start-run-dnd5e-build-row" });
+		const buildRow = body.createDiv({ cls: "strong-start-run-reference-build-row" });
 		const buildBtn = buildRow.createEl("button", { text: "Build a monster" });
 		this.reg(buildBtn, "click", () => {
 			void openMonsterBuilder(this.view.plugin.app, {
@@ -1172,42 +1211,44 @@ export class RunPanel {
 			});
 		});
 
-		renderCollapsibleSection(body, this.view, this.dnd5eSectionState, "benchmark", "Encounter benchmark", (sectionBody) =>
+		renderCollapsibleSection(body, this.view, this.referenceSections, "benchmark", "Encounter benchmark", (sectionBody) =>
 			renderBenchmarkCard(sectionBody, { owner: this.view, pcs })
 		);
-		renderCollapsibleSection(body, this.view, this.dnd5eSectionState, "dcs", "Improvised DCs", (sectionBody) =>
+		renderCollapsibleSection(body, this.view, this.referenceSections, "dcs", "Improvised DCs", (sectionBody) =>
 			renderImprovisedDcSection(sectionBody)
 		);
-		renderCollapsibleSection(body, this.view, this.dnd5eSectionState, "damage", "Improvised damage", (sectionBody) =>
+		renderCollapsibleSection(body, this.view, this.referenceSections, "damage", "Improvised damage", (sectionBody) =>
 			renderImprovisedDamageTable(sectionBody)
 		);
-		renderCollapsibleSection(body, this.view, this.dnd5eSectionState, "stats", "Monster stats by CR", (sectionBody) =>
+		renderCollapsibleSection(body, this.view, this.referenceSections, "stats", "Monster stats by CR", (sectionBody) =>
 			renderMonsterStatsByCrTable(sectionBody, this.view)
 		);
-		renderCollapsibleSection(body, this.view, this.dnd5eSectionState, "boss-minions", "Boss and minions", (sectionBody) =>
+		renderCollapsibleSection(body, this.view, this.referenceSections, "boss-minions", "Boss and minions", (sectionBody) =>
 			renderBossMinionTable(sectionBody, this.view)
 		);
-		renderCollapsibleSection(body, this.view, this.dnd5eSectionState, "location-monsters", "Monsters by location", (sectionBody) =>
+		renderCollapsibleSection(body, this.view, this.referenceSections, "location-monsters", "Monsters by location", (sectionBody) =>
 			renderLocationMonstersSection(sectionBody, this.view)
 		);
-		renderCollapsibleSection(body, this.view, this.dnd5eSectionState, "dials", "Difficulty dials", (sectionBody) =>
+		renderCollapsibleSection(body, this.view, this.referenceSections, "dials", "Difficulty dials", (sectionBody) =>
 			renderDifficultyDialsList(sectionBody)
 		);
-		renderCollapsibleSection(body, this.view, this.dnd5eSectionState, "travel", "Wilderness travel", (sectionBody) =>
+		renderCollapsibleSection(body, this.view, this.referenceSections, "travel", "Wilderness travel", (sectionBody) =>
 			renderWildernessTravelSection(sectionBody)
 		);
-		renderCollapsibleSection(body, this.view, this.dnd5eSectionState, "stress", "Stress effects", (sectionBody) =>
+		renderCollapsibleSection(body, this.view, this.referenceSections, "stress", "Stress effects", (sectionBody) =>
 			renderStressEffectsSection(sectionBody)
 		);
 	}
 
-	private setDnd5eOpen(open: boolean): void {
-		const drawer = this.dnd5eDrawerEl;
-		this.dnd5eOpen = open;
-		if (!open && drawer?.contains(drawer.doc.activeElement)) this.dnd5eButtonEl?.focus();
+	private setReferenceOpen(open: boolean): void {
+		const drawer = this.referenceDrawerEl;
+		if (this.referenceOpen && drawer) this.referenceTop = drawer.scrollTop;
+		this.referenceOpen = open;
+		if (!open && drawer?.contains(drawer.doc.activeElement)) this.referenceButtonEl?.focus();
 		drawer?.toggleClass("is-open", open);
 		drawer?.setAttribute("aria-hidden", open ? "false" : "true");
-		this.dnd5eButtonEl?.setAttribute("aria-expanded", String(open));
+		this.referenceButtonEl?.setAttribute("aria-expanded", String(open));
+		if (open && drawer && this.drawCards) preserveFocus(drawer, this.drawCards, new Map([["run-reference", this.referenceTop]]));
 	}
 
 	// ---- Safety card ------------------------------------------------------

@@ -4,7 +4,7 @@
 //
 // Deliberately NOT rollable tables: the section is procedure prose (travel
 // roles, group stealth, a journey-building framework), so it ships as
-// reference-card data for the run-mode 5e drawer instead — the same shape as
+// data for the 5e reference in Run's drawer instead — the same shape as
 // the improvised-DC guidance. It sits under the `dnd5e` toggle because the
 // roles are keyed to 5e skills and DCs.
 

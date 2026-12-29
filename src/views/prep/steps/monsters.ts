@@ -15,9 +15,10 @@ import type { StepContext } from "../step-context";
 
 /** Collapse state for the step's 5e reference sections — module-level so it
  * survives the prep board's full rebuilds (same idea as the panels' own
- * `SectionState` fields; this step has no class instance to hang it on). */
-const referenceSectionState = new SectionState();
-let referenceSectionsInitialized = false;
+ * `SectionState` fields; this step has no class instance to hang it on). They
+ * start collapsed: they're deep-dive material, and the prep board should stay
+ * scannable. */
+const referenceSectionState = new SectionState(true);
 
 export function renderMonstersStep(container: HTMLElement, ctx: StepContext): void {
 	container.createEl("h3", { text: "Choose relevant monsters" });
@@ -68,14 +69,6 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 		});
 	}
 
-	// Reference tables start collapsed — they're deep-dive material, and the
-	// prep board should stay scannable.
-	if (!referenceSectionsInitialized) {
-		referenceSectionsInitialized = true;
-		for (const key of ["stats", "boss-minions", "location-monsters"]) {
-			if (!referenceSectionState.isCollapsed(key)) referenceSectionState.toggle(key);
-		}
-	}
 	renderCollapsibleSection(container, ctx, referenceSectionState, "stats", "Monster stats by CR", (body) =>
 		renderMonsterStatsByCrTable(body, ctx)
 	);

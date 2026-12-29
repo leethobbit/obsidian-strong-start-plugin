@@ -1,7 +1,7 @@
 import type { App, TFile } from "obsidian";
 import { CORE_TABLES } from "../content";
 import { stripFrontmatter } from "../lib/body-split";
-import { asLazy, createLazyNote, patchLazyFrontmatter } from "../lib/frontmatter";
+import { createLazyNote, noteTypeOf, patchLazyFrontmatter } from "../lib/frontmatter";
 import { freeNotePath, whatIsAt } from "../lib/new-note";
 import { asciiSlug, slugify, toSafeFilename } from "../lib/slug";
 import { PACK_CODEC, packOf } from "./packs";
@@ -27,15 +27,12 @@ export interface FolderScan {
 	pack: string | undefined;
 	/** The notes that could become tables, by path. */
 	candidates: PackCandidate[];
-	/** How many notes in the folder are tables already. */
+	/** How many notes in the folder are tables already, and how many are
+	 * reference cards. */
 	tables: number;
+	cards: number;
 	/** Names of the notes that couldn't be read. */
 	unreadable: string[];
-}
-
-function typeOf(app: App, note: TFile): string | undefined {
-	const type = asLazy(app.metadataCache.getFileCache(note)?.frontmatter)?.type;
-	return typeof type === "string" ? type : undefined;
 }
 
 /** What is in `folder` and below, without the packs in there: they stand on
@@ -46,7 +43,7 @@ export async function scanFolder(app: App, packs: readonly string[], folder: str
 		.getMarkdownFiles()
 		.filter(({ path }) => path.startsWith(`${folder}/`) && packOf(packs, path) === pack)
 		.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
-	const plain = notes.filter((note) => typeOf(app, note) === undefined);
+	const plain = notes.filter((note) => noteTypeOf(app, note) === undefined);
 	const texts = await readAll(app, plain);
 
 	const candidates = plain.flatMap((note, i): PackCandidate[] => {
@@ -54,10 +51,12 @@ export async function scanFolder(app: App, packs: readonly string[], folder: str
 		const table = text === null ? null : tableInBody(stripFrontmatter(text));
 		return table ? [{ ...table, path: note.path, name: note.basename, replaces: builtInCalled(note.basename) }] : [];
 	});
+	const countOf = (type: string): number => notes.filter((note) => noteTypeOf(app, note) === type).length;
 	return {
 		pack,
 		candidates,
-		tables: notes.filter((note) => typeOf(app, note) === "table").length,
+		tables: countOf("table"),
+		cards: countOf("card"),
 		unreadable: plain.filter((_, i) => texts[i] === null).map((note) => note.basename),
 	};
 }
@@ -94,7 +93,7 @@ export function packNotePath(app: App, folder: string, name: string, tables: rea
 	const path = `${folder}/${safeName}.md`;
 	// Linux can have "dark.md" beside "Dark.md".
 	const own = app.vault.getFileByPath(path) ?? app.vault.getFileByPath(whatIsAt(app, path)?.path ?? path);
-	return own && typeOf(app, own) === undefined && !tables.includes(own.path)
+	return own && noteTypeOf(app, own) === undefined && !tables.includes(own.path)
 		? own.path
 		: freeNotePath(app, folder, safeName, `${safeName} pack`);
 }

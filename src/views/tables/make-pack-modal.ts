@@ -108,6 +108,10 @@ export class MakePackModal extends FormModal {
 		}
 
 		this.renderNotes(contentEl, scan);
+		contentEl.createEl("p", {
+			cls: "strong-start-hint",
+			text: "Notes with rules to look up can be reference cards of this pack instead. There is an entry for that in a note's own menu.",
+		});
 		if (scan.unreadable.length > 0) {
 			contentEl.createEl("p", { cls: "strong-start-hint", text: `Couldn't read ${nameList(scan.unreadable)}. Try again later to add what is in there.` });
 		}
@@ -124,10 +128,12 @@ export class MakePackModal extends FormModal {
 		this.renderButtons(contentEl, { ctaText: this.isOld ? "Add tables" : "Make pack", onSubmit: () => this.handleSubmit() });
 	}
 
-	/** What making this folder a pack does to the GM's own tables. */
-	private renderWarnings(contentEl: HTMLElement, { tables }: FolderScan): void {
-		if (tables > 0) {
-			const what = tables === 1 ? "1 note here is a table already. It" : `${tables} notes here are tables already. They`;
+	/** What making this folder a pack does to the GM's own tables and cards. */
+	private renderWarnings(contentEl: HTMLElement, { tables, cards }: FolderScan): void {
+		const count = tables + cards;
+		if (count > 0) {
+			const kind = cards === 0 ? "table" : tables === 0 ? "reference card" : "table or reference card";
+			const what = count === 1 ? `1 note here is a ${kind} already. It` : `${count} notes here are ${kind.replace(/table|card/g, "$&s")} already. They`;
 			contentEl.createEl("p", { cls: "strong-start-hint", text: `${what} will belong to this pack, and show only in the campaigns that use it.` });
 		}
 		if (`${ownTablesFolder(this.plugin.settings)}/`.startsWith(`${this.folder}/`)) {

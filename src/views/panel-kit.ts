@@ -133,18 +133,22 @@ export function renderEmptyStateAction(el: HTMLElement, owner: Component, option
  * Per-key collapsed/expanded state for a panel's collapsible sections, held
  * by the owning panel instance across re-renders. In-memory only — never
  * persisted to `data.json` (AGENTS.md: that's for settings/UI navigation
- * state, not per-note scratch state). Defaults every key to expanded.
+ * state, not per-note scratch state). Every section starts expanded, unless
+ * `startsCollapsed`.
  */
 export class SectionState {
-	private readonly collapsedKeys = new Set<string>();
+	/** The sections that aren't as they started. */
+	private readonly toggledKeys = new Set<string>();
+
+	constructor(private readonly startsCollapsed = false) {}
 
 	isCollapsed(key: string): boolean {
-		return this.collapsedKeys.has(key);
+		return this.toggledKeys.has(key) !== this.startsCollapsed;
 	}
 
 	toggle(key: string): void {
-		if (this.collapsedKeys.has(key)) this.collapsedKeys.delete(key);
-		else this.collapsedKeys.add(key);
+		if (this.toggledKeys.has(key)) this.toggledKeys.delete(key);
+		else this.toggledKeys.add(key);
 	}
 }
 
@@ -210,7 +214,8 @@ export function renderStepper(container: HTMLElement, owner: DomEventOwner, opti
  * A labeled, chevron-toggled collapsible section, its collapsed state tracked
  * in `state` under `key`. `buildBody` runs once, immediately — the body
  * element is only hidden/shown via a CSS class on toggle, never rebuilt, so
- * callers can safely hold onto references into it.
+ * callers can safely hold onto references into it. With `whenOpen` it waits
+ * until the section is first open.
  */
 export function renderCollapsibleSection(
 	container: HTMLElement,
@@ -218,7 +223,8 @@ export function renderCollapsibleSection(
 	state: SectionState,
 	key: string,
 	label: string,
-	buildBody: (bodyEl: HTMLElement) => void
+	buildBody: (bodyEl: HTMLElement) => void,
+	{ whenOpen = false } = {}
 ): void {
 	const collapsed = state.isCollapsed(key);
 	const section = container.createDiv({ cls: "strong-start-collapsible" });
@@ -232,7 +238,12 @@ export function renderCollapsibleSection(
 
 	const body = section.createDiv({ cls: "strong-start-collapsible-body" });
 	body.toggleClass("is-hidden", collapsed);
-	buildBody(body);
+	let isBuilt = false;
+	const build = (): void => {
+		if (!isBuilt) buildBody(body);
+		isBuilt = true;
+	};
+	if (!collapsed || !whenOpen) build();
 
 	owner.registerDomEvent(header, "click", () => {
 		state.toggle(key);
@@ -240,5 +251,6 @@ export function renderCollapsibleSection(
 		body.toggleClass("is-hidden", nowCollapsed);
 		setIcon(chevron, nowCollapsed ? "chevron-right" : "chevron-down");
 		header.setAttribute("aria-expanded", nowCollapsed ? "false" : "true");
+		if (!nowCollapsed) build();
 	});
 }

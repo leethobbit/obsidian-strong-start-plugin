@@ -1,6 +1,7 @@
 import { getFrontMatterInfo, parseYaml, stringifyYaml, type App, type TFile } from "obsidian";
 import { findNote } from "./find-note";
 import { patchList, pruneEmpty, pruneValue } from "./lazy-list";
+import { NoticeError } from "./notify";
 
 /**
  * Read the plugin's namespaced frontmatter object leniently from a
@@ -13,6 +14,12 @@ export function asLazy(frontmatter: unknown): Record<string, unknown> | null {
 	const value = (frontmatter as Record<string, unknown>).lazyCampaign;
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
 	return value as Record<string, unknown>;
+}
+
+/** What kind of note of the plugin's it is; undefined for an ordinary one. */
+export function noteTypeOf(app: App, note: TFile): string | undefined {
+	const type = asLazy(app.metadataCache.getFileCache(note)?.frontmatter)?.type;
+	return typeof type === "string" ? type : undefined;
 }
 
 /** `asLazy` for a note's text as just read: `metadataCache` can still be a
@@ -116,15 +123,63 @@ export async function patchLazyFrontmatter<T>(
 	change: (model: T) => T,
 	defaults?: Record<string, unknown>
 ): Promise<T> {
-	const file = findNote(app, path);
-	if (!file) throw new Error(`Note not found: ${path}`);
-
+	const file = await noteToPatch(app, path);
 	const result: { saved: T | null } = { saved: null };
 	await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 		result.saved = applyLazyPatch(frontmatter, codec, change, defaults);
 	});
 	if (result.saved === null) throw new Error(`No readable ${codec.type} data in ${file.path}`);
 	return result.saved;
+}
+
+/**
+ * `patchLazyFrontmatter` for a type that an ordinary note can take on and lose
+ * again. `change` gets null if the note isn't of this type now, and returns
+ * null if it shouldn't be: that takes out the fields the codec knows, and all
+ * of `lazyCampaign` if nothing else is in it.
+ */
+export async function patchOrDropLazyFrontmatter<T>(
+	app: App,
+	path: string,
+	codec: LazyCodec<T>,
+	change: (model: T | null) => T | null
+): Promise<T | null> {
+	const file = await noteToPatch(app, path);
+	const result: { saved: T | null } = { saved: null };
+	await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+		const unreadable = new Error(`No readable ${codec.type} data in ${file.path}`);
+		const current = asLazy(frontmatter);
+		const model = current?.type === codec.type ? codec.read(current) : null;
+		if (typeof current?.type === "string" && model === null) throw unreadable;
+		const next = change(model);
+		if (next !== null) {
+			result.saved = applyLazyPatch(frontmatter, codec, () => next);
+			if (result.saved === null) throw unreadable;
+		} else if (current && model !== null) {
+			const known = Object.keys(codec.write(model));
+			const rest = Object.entries(current).filter(([key]) => !known.includes(key));
+			if (rest.length > 0) frontmatter.lazyCampaign = Object.fromEntries(rest);
+			else delete frontmatter.lazyCampaign;
+		}
+	});
+	return result.saved;
+}
+
+/** The note at `path`, if its frontmatter can take the plugin's data. */
+async function noteToPatch(app: App, path: string): Promise<TFile> {
+	const file = findNote(app, path);
+	if (!file) throw new Error(`Note not found: ${path}`);
+	if (noteTypeOf(app, file) !== undefined) return file;
+
+	// Ordinary text between two "---" lines at the top is frontmatter to
+	// Obsidian. `processFrontMatter` keeps the properties in it and drops the
+	// rest: prose, a list, a "# Heading".
+	const info = getFrontMatterInfo(await app.vault.read(file));
+	if (!info.exists || info.frontmatter.trim().length === 0) return file;
+	const properties: unknown = parseYaml(info.frontmatter);
+	const isProperties = typeof properties === "object" && properties !== null && !Array.isArray(properties);
+	if (isProperties && !/^#/m.test(info.frontmatter)) return file;
+	throw new NoticeError(`${file.basename} has text between the "---" lines at its top that would get lost. Move it below them first.`);
 }
 
 /**

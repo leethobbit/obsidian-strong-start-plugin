@@ -75,7 +75,7 @@ export const STRESS_RESULTS: RollTable = {
 
 export const STRESS_TABLES: readonly RollTable[] = [STRESS_TRIGGERS, STRESS_RESULTS];
 
-/** The procedure around the tables, for the 5e drawer's reference section. */
+/** The procedure around the tables, for the 5e reference in Run's drawer. */
 export const STRESS_PROCEDURE: readonly { name: string; text: string }[] = [
 	{
 		name: "Consent first",

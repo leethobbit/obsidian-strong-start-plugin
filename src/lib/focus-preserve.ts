@@ -17,6 +17,8 @@ const DRAFT_ATTR = "data-draft";
 const SCROLL_ATTR = "data-scroll";
 /** On a list that grows at the end: while its end is in view, it stays there. */
 const SCROLL_END_ATTR = "data-scroll-end";
+/** On what scrolls while the rest of a redraw is on its way. */
+const FILLING_CLS = "strong-start-is-filling";
 
 /** Something to type in. A checkbox has nothing half-done to lose. */
 function isEditableElement(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
@@ -240,24 +242,43 @@ export function handBack(field: HTMLInputElement, text: string): void {
  *
  * Return a promise from `rebuild` if part of it comes later (rendered
  * Markdown): until then it can be too short to scroll as far as before.
+ *
+ * `scrolled` is where to scroll to, by `data-scroll`, if not to where it is now.
  */
-export function preserveFocus(container: HTMLElement, rebuild: () => unknown): void {
+export function preserveFocus(container: HTMLElement, rebuild: () => unknown, scrolled = scrollTops(container)): void {
 	const captured = captureFocus(container);
 	const drafts = captureDrafts(container);
-	const scrolled = scrollTops(container);
 	const rest = rebuild();
 	restoreDrafts(container, drafts);
 	restoreScroll(container, scrolled);
 	if (captured) restoreFocus(container, captured);
 	if (!(rest instanceof Promise)) return;
 
+	// The position is the one from before already. When text comes in above it,
+	// the browser would move it on, as if the text hadn't been there before.
+	// That is right again as soon as the GM scrolls.
 	const first = scrollTops(container);
-	void rest.then(() => {
+	const filling = scrollers(container);
+	const settled = new AbortController();
+	const release = (el: Element): void => {
+		if (restOf.get(el) === rest) el.removeClass(FILLING_CLS);
+	};
+	for (const [name, el] of filling) {
+		el.addClass(FILLING_CLS);
+		restOf.set(el, rest);
+		el.addEventListener("scroll", () => void (el.scrollTop !== first.get(name) && release(el)), { signal: settled.signal });
+	}
+	void rest.finally(() => {
 		// Not where the GM has scrolled in the meantime.
 		const now = scrollTops(container);
 		restoreScroll(container, new Map([...scrolled].filter(([name]) => now.get(name) === first.get(name))));
+		settled.abort();
+		filling.forEach(release);
 	});
 }
+
+/** What an element with `FILLING_CLS` waits for: the last redraw's rest. */
+const restOf = new WeakMap<Element, Promise<unknown>>();
 
 /**
  * Defers a rebuild while the user is mid-edit inside `container` instead of

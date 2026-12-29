@@ -30,7 +30,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 
 ## Architecture rules
 
-- **Discovery**: query `app.metadataCache` for `frontmatter.lazyCampaign?.type` (`campaign | session | session-zero | pc | npc | location | quest | monster | table | pack`). Never walk folders — folders are tidy defaults, a note dragged anywhere still works. The exception: a table belongs to the pack whose folder it is in (`packOf` in `src/tables/packs.ts`).
+- **Discovery**: query `app.metadataCache` for `frontmatter.lazyCampaign?.type` (`campaign | session | session-zero | pc | npc | location | quest | monster | table | card | pack`). Never walk folders — folders are tidy defaults, a note dragged anywhere still works. The exception: a table or reference card belongs to the pack whose folder it is in (`packOf` in `src/tables/packs.ts`).
 - **Frontmatter vs body**: state (ids, flags, link arrays, secrets) lives under the single `lazyCampaign` key; prose lives in the body under managed H2 sections (`src/lib/sections.ts`). "Cleared = deleted": prune falsey flags/empty fields.
 - **Every write to an existing note is an edit, never a copy.** Don't write a model a panel or `metadataCache` holds: pass a change to `patchLazyFrontmatter` (or its wrappers `patchSession`, `patchSessionZero`), which runs it on the note as it is at write time and writes only the fields that changed. The change must build its result from its argument and be safe to apply twice (add this row if it's missing, not "set the list to mine"). Lists are patched item by item (`src/lib/lazy-list.ts`), so what a codec skips survives. A codec reads hand-written lists with `readTextList`, and must read an item on its own the same as in its list. New notes: `createLazyNote`, in one write, so a failure leaves nothing half made. `tests/write-paths.test.ts` fails on any new write path.
 - **Section editors save through `SectionSaver`** (`src/lib/section-saver.ts`), which merges the typed text with the note line by line, going back to the text the editor was drawn from. So a panel must call `draw(path, body)` with every body it draws editors from, and `redrawn` after changing a section another way. Before drawing: `readSettled`, then `pointer.settle()`, and read again if `pending.busy`. Drawing over a save in progress loses other devices' lines. Save to the path given to `draw`, never one looked up again later: the base for the merge is stored under it.
@@ -60,6 +60,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | `SCHEMA.md` | Frontmatter contract — every codec change updates it in the same commit |
 | `src/sessions/` | Session codec, step registry, carry-over (pure) + session note ops |
 | `src/tables/` | Dice + weighted roll engine + `{{...}}` expansion, user-table parser, packs, registry (pure) + table store, making a pack from a folder |
+| `src/cards/` | Reference cards: which notes show where (pure), and making or undoing one |
 | `src/content/` | Vendored CC-BY tables/checklists + attribution |
 | `src/views/` | Host view, nav model, panels (home/, prep/, run, secrets, tables), phone shell |
 | `src/lib/sections.ts` | Managed H2 body sections: parse / replace-one / heal. New managed heading → add it to its note kind in `NOTE_KINDS` |
@@ -89,10 +90,13 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | New dialog | Extend `src/lib/form-modal.ts`, fields from `form-fields.ts`; set `guardsDraft` if closing it could lose real work. A submit handler that has saved calls `finish()`; if that returns false the GM left meanwhile, so show a notice and don't change the view |
 | Field for one line of a note | `createWrappingField` (`src/lib/wrapping-field.ts`): shows all of the text. Read it with `fieldLine`, not `value`: pasted line breaks stay in it, because setting `value` after a paste breaks undo. Set its text with `setFieldText`. With `renderAddButton` beside or below it if Enter adds something |
 | Button or command that starts a session | `view.startSession(campaign)`, or `plugin.createSessionAndOpen(campaign)` without a view: no second session from a double click, and it ends in Prep |
-| Surface an async vault-write failure | Wrap at the UI entry point with `tryFileOp` from `src/lib/notify.ts` |
+| Surface an async vault-write failure | Wrap at the UI entry point with `tryFileOp` from `src/lib/notify.ts`. If the GM can do something about it, throw a `NoticeError`: its message is shown |
 | Which packs a campaign uses | `CampaignStore.packsOf`; the open one: `plugin.packsInUse()`. Change it with `setPackUsed` (`src/campaigns/campaign-files.ts`) |
 | Turn notes into tables or a folder into a pack | `markAsTables`, `makePackNote` (`src/tables/make-pack.ts`); the dialog: `MakePackModal` |
 | A list of tables for the GM to pick from | `withoutHidden(tables.all(), plugin.hiddenBuiltIns())` (`src/tables/registry.ts`). `all()` itself keeps the categories a campaign hides: the treasure generator goes by it |
+| Which reference cards show in a place | `CampaignStore.cardsOf(campaign, place)`; draw them with `ReferenceCards` (`src/views/reference-cards.ts`). A new place: `CARD_PLACES` in `card-schema.ts`, plus SCHEMA.md |
+| Make an ordinary note something of the plugin's, or undo it | `patchOrDropLazyFrontmatter` (`src/lib/frontmatter.ts`); reference cards: `setCardPlaces`. Decide inside the write: another device can have changed the note since the dialog opened |
+| A section that is dear to build (reads a note) | `renderCollapsibleSection` with `{ whenOpen: true }`; closed at first: `new SectionState(true)` |
 | A checkbox with a line of explanation | `renderBoxRow` (`src/views/panel-kit.ts`) |
 | 5e-specific anything | Gate on `featureShown(settings, "dnd5e", campaign)` (`src/features.ts`); zero 5e UI when it is false. `featureEnabled` reads only the settings: for features that aren't about 5e |
 | A built-in table with one game's rules in it (CR, spells, DCs) | Give it a `feature`: it is listed only where that shows. `registry.get` still finds it, for a GM's own table that names it. A built-in generator that uses it leaves that line out (`generateTreasure`) |

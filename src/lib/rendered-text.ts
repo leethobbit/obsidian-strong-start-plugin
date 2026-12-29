@@ -31,5 +31,7 @@ export async function renderMarkdown(
 	};
 	component.registerDomEvent(el, "click", follow);
 	component.registerDomEvent(el, "auxclick", follow);
-	await MarkdownRenderer.render(app, markdown, el, sourcePath, component);
+	// The line break: Obsidian would take a text that starts with "---" for a
+	// note with properties, and hide what is above the next "---".
+	await MarkdownRenderer.render(app, `\n${markdown}`, el, sourcePath, component);
 }

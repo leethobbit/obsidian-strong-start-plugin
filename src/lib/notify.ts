@@ -1,5 +1,8 @@
 import { Notice } from "obsidian";
 
+/** An error that the GM can do something about: its message is for them. */
+export class NoticeError extends Error {}
+
 /**
  * Await a vault/file operation and surface a failure as a `Notice` instead of
  * an uncaught rejection. Wrap only at UI entry points (command callbacks,
@@ -14,7 +17,7 @@ export async function tryFileOp<T>(
 		return await (typeof op === "function" ? op() : op);
 	} catch (error) {
 		console.error(userMessage, error);
-		new Notice(userMessage);
+		new Notice(error instanceof NoticeError ? error.message : userMessage);
 		return null;
 	}
 }

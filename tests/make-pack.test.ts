@@ -38,6 +38,7 @@ describe("looking for tables in a folder", () => {
 			"P/Dark/Wilds/Gear.md": { body: "Take:\n- Rope\n- Torch" },
 			"P/Dark/Rules.md": { body: "No table." },
 			"P/Dark/Done.md": { lazy: { type: "table" }, ...list },
+			"P/Dark/Dying.md": { lazy: { type: "card" }, ...list },
 			"P/Dark/Ann.md": { lazy: { type: "npc", campaign: "[[Mill]]" }, ...list },
 			"P/Darker/Other.md": list,
 		});
@@ -47,7 +48,7 @@ describe("looking for tables in a folder", () => {
 			["P/Dark/Weather 10.md", true],
 			["P/Dark/Wilds/Gear.md", false],
 		]);
-		expect(found).toMatchObject({ pack: undefined, tables: 1, unreadable: [] });
+		expect(found).toMatchObject({ pack: undefined, tables: 1, cards: 1, unreadable: [] });
 	});
 
 	it("says which built-in a note's name would replace", async () => {

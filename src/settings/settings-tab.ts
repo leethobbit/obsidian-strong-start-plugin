@@ -124,7 +124,7 @@ export class LazyCampaignPluginSettingTab extends PluginSettingTab {
 			else disabled.add(id);
 			settings.disabledFeatures = [...disabled];
 			await this.plugin.persist();
-			// Feature-gated UI (5e drawer, solo tables, session-zero tab) must
+			// Feature-gated UI (5e reference, solo tables, session-zero tab) must
 			// follow the toggle while the view is open.
 			this.plugin.notifyFeaturesChanged();
 			return;

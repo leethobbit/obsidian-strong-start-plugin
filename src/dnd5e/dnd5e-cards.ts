@@ -1,7 +1,7 @@
 // Obsidian glue for the pure `src/dnd5e/{benchmark,improvise}.ts` modules —
 // mounted behind `featureEnabled(settings, "dnd5e")` in two places (docs/plan.md
 // M10): the prep board's Monsters step (`views/prep/steps/monsters.ts`) and the
-// run-mode 5e drawer (`views/run/run-panel.ts`). Every render function here is
+// run-mode reference drawer (`views/run/run-panel.ts`). Every render function here is
 // read-mostly reference material; only the benchmark card's manual override
 // steppers are interactive, and that state is in-memory only (never persisted
 // — AGENTS.md: data.json is for settings/UI state, not scratch state like this).
