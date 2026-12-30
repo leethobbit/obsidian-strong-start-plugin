@@ -14,6 +14,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - "Make a pack from a folder" turns a folder of ordinary notes into a pack, without writing any properties by hand. It's a command, a button on the Foundation tab, and an entry in a folder's menu in the file explorer. It shows which notes hold a table or a list, you tick the ones you want, and their text stays as it is. Run it again on the same folder to add notes that came later.
 - A pack can say what prep calls things in its campaigns: a name for monsters ("Adversaries"), a name for level ("Rank") and the highest level there is. It can also name two of its tables: one gives the Monsters step a "Roll an encounter" button, the other is what "Roll treasure" rolls on instead of the built-in generator. Set these with the pencil beside a pack on the Foundation tab, or with "Edit this pack" in the menu of the pack's note. Whatever a pack leaves empty stays as it was.
 - Reference cards: show a note with rules to look up in Run's Reference drawer, below the Monsters step or below the Rewards step, in any game. Choose "Make a reference card" in the note's menu, or run "Show this note as a reference card", and tick where it goes. A card in a pack's folder shows only in the campaigns that use the pack, any other card in all of them. The note itself stays as it is, and unticking everything makes it an ordinary note again.
+- Your own generators: a note that lists labels and tables (`- Weapon: {{weapons}}`) becomes a card in Tables → Generators, beside the built-in ones. Every line is rolled, and each can be rerolled by itself. "New generator" makes one without writing any properties: "Add a table…" puts in a line for a table you pick, and a table that isn't there is pointed out. Say what it makes (an NPC, a location, a quest or treasure) and "Save as note" and "Send to prep" follow that. Otherwise you choose the prep step each time, with secrets, monsters and the strong start among them. A generator in a pack's folder shows only in the campaigns that use the pack, and rolls on that pack's tables first.
 - Tables: "New table" beside a pack's name puts a table in that pack. Tables in a pack have a category field in the editor.
 - Tables: an open table shows what to write to roll on it from another table (`{{npc-names}}`), with a copy button. Search finds these ids too.
 - Tables: "Choose…" beside the built-in tables hides whole categories of them in this campaign. The roll buttons in prep and the generators still use them.
@@ -31,6 +32,8 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ### Fixed
 
+- Generators: rerolling the first line of a monument or quest left the old one in the title, and in the name of the note saved from it. The title follows now.
+- Generators: a second treasure saved as a note gets a number behind its name instead of a row of random characters.
 - Run, Foundation and session zero: while a note was slow to open or couldn't be read (held by a sync, still in the cloud), the previous session or campaign stayed on screen. In Run, the clock, scene ticks and "End session" already belonged to the new session. Now the old one goes at once, the view says when a note takes a while or can't be read, and keeps trying. The dashboard's fronts and the note preview in Run do the same. The editors and the "Copy…" commands say when a note can't be read.
 - Settings changed on another device are taken over as soon as they sync, without a restart, and each session keeps the clock that was used last, whichever device that was on. Before, the device that saved last undid the other one's changes.
 - Half-typed text in an add field is still there when you come back to that step, session or campaign.
@@ -42,6 +45,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - A campaign link written by hand without quotes (`campaign: [[Mill]]`) works. Such notes weren't listed.
 - Run: text between two `---` lines at the start of a strong start or an NPC's note was missing. Now it shows.
 - One table note that can't be read no longer hides the tables after it. You're told which one, or how many.
+- Tables: if a table's note was renamed or moved while you were editing the table, saving failed. Now it saves.
 - Tables: the die next to the number of entries counts their weights, so it's the die you would roll.
 - Tables: a built-in table that you had open no longer says "replaced by your table" after your table is gone.
 - Quick clicks on + or − of a character's level all count.

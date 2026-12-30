@@ -4,6 +4,9 @@ import { stripFrontmatter } from "../lib/body-split";
 import { lazyFromText, patchLazyFrontmatter } from "../lib/frontmatter";
 import { tryFileOp } from "../lib/notify";
 import { asciiSlug, slugify } from "../lib/slug";
+import { GENERATOR_CODEC, readGeneratorFm, type GeneratorFm } from "../generators/generator-schema";
+import { ownGenerator } from "../generators/own";
+import type { Generator } from "../generators/types";
 import { linkTargets } from "../sessions/link-list";
 import { parseDice } from "./dice";
 import { namedTable, packOf } from "./packs";
@@ -13,16 +16,21 @@ import { buildRegistry } from "./registry";
 import { placeholders } from "./roll";
 import { readTableFm, TABLE_CODEC } from "./table-schema";
 import type { CampaignStore } from "../campaigns/campaign-store";
-import type { RollTable } from "./types";
+import type { RollTable, TableRow } from "./types";
 
 const RETRY_MS = 5000;
 
 interface CacheEntry {
 	mtime: number;
 	table: RollTable;
+	/** It is a generator, not a table: what is in `table` is its name, place and
+	 * lines. */
+	generator?: GeneratorFm;
 }
 
 /**
+ * Reads the GM's own tables and generators, which are written the same way.
+ *
  * Builds the user half of the rolling registry from the campaign store's
  * indexed `type: table` notes (AGENTS.md "User tables shadow core tables by
  * id — that IS the customization mechanism"). Table bodies are read with
@@ -73,13 +81,13 @@ export class TableStore extends Component {
 
 	/**
 	 * A table goes by its note's name unless the note says otherwise, so a
-	 * rename would break every `{{old-name}}` in other tables, and a pack that
-	 * names it for a step. If there are any, write the old id into the note. Not
+	 * rename would break every `{{old-name}}` in other tables and in generators,
+	 * and a pack that names it for a step. If there are any, write the old id into the note. Not
 	 * for a built-in's id: renaming is how a GM gets the built-in back.
 	 */
 	private async keepId(file: TFile, oldPath: string): Promise<void> {
 		const oldName = oldPath.slice(oldPath.lastIndexOf("/") + 1).replace(/\.md$/, "");
-		const renamed = this.cache.get(oldPath)?.table;
+		const renamed = this.userTables().find(({ path }) => path === oldPath);
 		const id = renamed?.id;
 		if (id === undefined || id !== slugify(oldName) || id === slugify(file.basename)) return;
 		const names = new Set([id, asciiSlug(oldName)]);
@@ -87,7 +95,7 @@ export class TableStore extends Component {
 		// As in a campaign that uses its pack: two packs can both have that name.
 		const registry = buildRegistry(CORE_TABLES, this.userTables(), undefined, () => (renamed?.pack === undefined ? [] : [renamed.pack]));
 		// {{d20}} is dice and never meant this table; {{d20 1}} did.
-		const isInBraces = this.userTables().some((table) =>
+		const isInBraces = [...this.cache.values()].some(({ table }) =>
 			table.rows.some((row) => placeholders(row.text).some((name) => parseDice(name) === null && registry.get(name, table)?.path === oldPath))
 		);
 		const isForStep = this.campaignStore
@@ -98,7 +106,7 @@ export class TableStore extends Component {
 		if (calledSoFar === slugify(file.basename) || !(isInBraces || isForStep) || this.linksTo(file, [oldName, file.basename])) return;
 		await tryFileOp(
 			() => patchLazyFrontmatter(this.app, file.path, TABLE_CODEC, (fm) => ({ ...fm, tableId: fm.tableId ?? calledSoFar })),
-			`Couldn't save the old id of "${file.basename}": tables and packs that name {{${calledSoFar}}} won't find it.`
+			`Couldn't save the old id of "${file.basename}": tables, generators and packs that name {{${calledSoFar}}} won't find it.`
 		);
 	}
 
@@ -114,18 +122,31 @@ export class TableStore extends Component {
 	}
 
 	/** Fires after a `ensureFresh()` call whose result actually changed the
-	 * `userTables()` set (added/removed/edited) — never on a no-op reparse. */
+	 * tables or generators (added/removed/edited) — never on a no-op reparse. */
 	setOnRefresh(cb: () => void): void {
 		this.onRefresh = cb;
 	}
 
 	userTables(): RollTable[] {
-		return [...this.cache.values()].map((entry) => entry.table);
+		return [...this.cache.values()].filter(({ generator }) => !generator).map(({ table }) => table);
 	}
 
-	/** Re-read every currently-indexed table note whose mtime moved since the
-	 * last read (or that's new), and drop anything no longer indexed. Returns
-	 * true if the resulting `userTables()` set changed at all.
+	/** The GM's own generators and those of all packs, by name. */
+	generators(): Generator[] {
+		return [...this.cache.values()]
+			.flatMap(({ table, generator }) => (generator ? [ownGenerator(table, generator)] : []))
+			.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }) || (a.id < b.id ? -1 : 1));
+	}
+
+	/** What the editor of a generator starts with. */
+	generatorNote(path: string): (GeneratorFm & { path: string; name: string; rows: TableRow[] }) | null {
+		const { table, generator } = this.cache.get(path) ?? {};
+		return table && generator ? { path, name: table.name, rows: table.rows, ...generator } : null;
+	}
+
+	/** Re-read every currently-indexed table or generator note whose mtime moved
+	 * since the last read (or that's new), and drop anything no longer indexed.
+	 * Returns true if anything changed at all.
 	 *
 	 * Coalesced: the scan awaits `cachedRead` per note, so two overlapping
 	 * runs could interleave (run A re-inserting a cache entry for a path run
@@ -148,7 +169,7 @@ export class TableStore extends Component {
 	}
 
 	private async refreshNow(): Promise<boolean> {
-		const notes = this.campaignStore.tableNotes();
+		const notes = this.campaignStore.rollNotes();
 		const packsBefore = this.campaignStore.packs();
 		const seenPaths = new Set<string>();
 		const toldOf = new Set(this.unreadable);
@@ -162,11 +183,13 @@ export class TableStore extends Component {
 
 			const raw = await this.read(note.file);
 			if (raw === null) continue; // what it said before stands
-			const rows = parseUserTableBody(stripFrontmatter(raw));
 			// Not `note.fm`: the metadata cache can be a moment behind the text,
 			// and this entry is kept until the note changes again.
-			const fm = readTableFm(lazyFromText(raw) ?? note.fm);
+			const lazy = lazyFromText(raw) ?? note.fm;
+			const generator = lazy.type === GENERATOR_CODEC.type ? (readGeneratorFm(lazy) ?? undefined) : undefined;
+			const fm = generator ? null : readTableFm(lazy);
 			const id = fm?.tableId ?? slugify(note.file.basename);
+			const rows = parseUserTableBody(stripFrontmatter(raw), generator && "list");
 
 			const table: RollTable = {
 				id,
@@ -177,7 +200,7 @@ export class TableStore extends Component {
 				path: note.path,
 				pack: packOf(packsBefore, note.path),
 			};
-			this.cache.set(note.path, { mtime, table });
+			this.cache.set(note.path, { mtime, table, generator });
 			changed = true;
 		}
 
@@ -188,12 +211,12 @@ export class TableStore extends Component {
 			}
 		}
 
-		// Also the tables that weren't read again, and packs that came meanwhile.
+		// Also the notes that weren't read again, and packs that came meanwhile.
 		const packs = this.campaignStore.packs();
-		for (const [path, { mtime, table }] of [...this.cache]) {
+		for (const [path, entry] of [...this.cache]) {
 			const pack = packOf(packs, path);
-			if (pack === table.pack) continue;
-			this.cache.set(path, { mtime, table: { ...table, pack } });
+			if (pack === entry.table.pack) continue;
+			this.cache.set(path, { ...entry, table: { ...entry.table, pack } });
 			changed = true;
 		}
 
@@ -206,7 +229,7 @@ export class TableStore extends Component {
 		return changed;
 	}
 
-	/** Null if it can't be read: still in the cloud, or locked. The other tables
+	/** Null if it can't be read: still in the cloud, or locked. The other notes
 	 * don't wait for it. */
 	private async read(file: TFile): Promise<string | null> {
 		try {
@@ -221,11 +244,12 @@ export class TableStore extends Component {
 		}
 	}
 
-	/** Once per table, and one notice for all of them: a whole folder can be
+	/** Once per note, and one notice for all of them: a whole folder can be
 	 * still in the cloud. */
-	private report(notes: ReadonlyArray<{ file: TFile }>): void {
+	private report(notes: ReadonlyArray<{ file: TFile; type: string }>): void {
 		if (notes.length === 0) return;
-		const what = notes.length === 1 ? `the table "${notes[0].file.basename}"` : `${notes.length} tables`;
+		const kinds = [...new Set(notes.map(({ type }) => type))].sort().reverse(); // tables first
+		const what = notes.length === 1 ? `the ${kinds[0]} "${notes[0].file.basename}"` : `${notes.length} ${kinds.map((kind) => `${kind}s`).join(" and ")}`;
 		new Notice(`Couldn't read ${what}. Trying again every few seconds.`);
 	}
 

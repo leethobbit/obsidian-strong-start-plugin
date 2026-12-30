@@ -5,8 +5,8 @@ import type { PackFm } from "../src/tables/pack-schema";
 import type { RollTable } from "../src/tables/types";
 import type LazyCampaignPlugin from "../main";
 
-const choices = (packs: string[], tables: string[] = [], cards: string[] = []) =>
-	packChoices({ store: { packNotes: () => packs.map((path) => ({ path, says: {} })), cards: () => cards.map((pack) => ({ pack })) }, tableStore: { userTables: () => tables.map((pack) => ({ pack })) } } as unknown as LazyCampaignPlugin);
+const choices = (packs: string[], tables: string[] = [], cards: string[] = [], generators: string[] = []) =>
+	packChoices({ store: { packNotes: () => packs.map((path) => ({ path, says: {} })), cards: () => cards.map((pack) => ({ pack })) }, tableStore: { userTables: () => tables.map((pack) => ({ pack })), generators: () => generators.map((pack) => ({ pack })) } } as unknown as LazyCampaignPlugin);
 
 describe("the boxes for packs", () => {
 	it("say how many tables a pack has, and where it is if that isn't clear", () => {
@@ -14,6 +14,7 @@ describe("the boxes for packs", () => {
 		expect(choices(["P/A/Pack.md", "P/B/pack.md"], ["P/A/Pack.md", "P/B/pack.md"]).map((c) => c.hint)).toEqual(["1 table in P/A", "1 table in P/B"]);
 		expect(choices(["Dark.md"])[0].hint).toMatch(/^Not in a folder/);
 		expect(choices(["P/Dark/Dark.md"], ["P/Dark/Dark.md"], ["P/Dark/Dark.md", "P/Dark/Dark.md"])[0].hint).toBe("1 table, 2 reference cards");
+		expect(choices(["P/Dark/Dark.md"], [], ["P/Dark/Dark.md"], ["P/Dark/Dark.md"])[0].hint).toBe("1 generator, 1 reference card");
 		expect(choices(["P/Dark/Dark.md", "P/Sea/Sea.md"], ["P/Dark/Dark.md"], ["P/Sea/Sea.md"]).map((c) => c.hint)).toEqual(["1 table", "1 reference card"]);
 	});
 
@@ -27,7 +28,7 @@ describe("the boxes for packs", () => {
 		const hint = (says: PackFm) =>
 			packChoices({
 				store: { packNotes: () => [{ path: "P/Dark/Dark.md", says }], cards: () => [] },
-				tableStore: { userTables: () => user },
+				tableStore: { userTables: () => user, generators: () => [] },
 				tables: buildRegistry([], user),
 			} as unknown as LazyCampaignPlugin)[0].hint;
 		expect(hint({ encounterTable: "encounters" })).toBe("1 table");

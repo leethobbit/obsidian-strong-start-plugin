@@ -28,9 +28,10 @@ export interface FolderScan {
 	pack: string | undefined;
 	/** The notes that could become tables, by path. */
 	candidates: PackCandidate[];
-	/** How many notes in the folder are tables already, and how many are
-	 * reference cards. */
+	/** How many notes in the folder are tables already, generators or reference
+	 * cards. */
 	tables: number;
+	generators: number;
 	cards: number;
 	/** Names of the notes that couldn't be read. */
 	unreadable: string[];
@@ -57,6 +58,7 @@ export async function scanFolder(app: App, packs: readonly string[], folder: str
 		pack,
 		candidates,
 		tables: countOf("table"),
+		generators: countOf("generator"),
 		cards: countOf("card"),
 		unreadable: plain.filter((_, i) => texts[i] === null).map((note) => note.basename),
 	};

@@ -1,49 +1,57 @@
-import { Menu, Notice, setIcon } from "obsidian";
-import { GENERATORS, type GeneratorDef } from "../../generators";
-import { renderMarkdown, oneLiner, type GeneratedResult } from "../../generators/types";
-import { rollTable } from "../../tables/roll";
-import {
-	appendSessionBullet,
-	appendSessionLink,
-	saveGeneratorNote,
-	saveLocationGeneratorNote,
-	saveNpcGeneratorNote,
-	saveQuestGeneratorNote,
-} from "../../generators/insert";
+import { Menu, Notice, setIcon, type Component } from "obsidian";
+import { GENERATORS } from "../../generators/built-in";
+import { canReroll, caughtUp, generate, missingHint, rerollLine } from "../../generators/generate";
+import { saveAsNote, sendToStep, stepsFor } from "../../generators/insert";
+import { renderMarkdown, type GeneratedLine, type GeneratedResult, type Generator } from "../../generators/types";
 import { announce } from "../../lib/announce";
+import { currentPath } from "../../lib/find-note";
 import { preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
 import { renderHint } from "../../help/hint";
-import { renderEmptyState, showMenu } from "../panel-kit";
+import { packName } from "../../tables/packs";
+import { renderEmptyState, RenderScopes, showMenu } from "../panel-kit";
+import { GeneratorEditorModal } from "./generator-editor-modal";
+import { openNoteAt, renderGroupHeader, renderNewButton, renderUnusedPacks } from "./table-groups";
 import type { TableRegistry } from "../../tables/registry";
 import type { CampaignModel } from "../../campaigns/types";
 import type { SessionModel } from "../../sessions/types";
 import type { LazyCampaignView } from "../lazy-view";
 
-interface CardState {
-	result: GeneratedResult | null;
-}
+const spoken = ({ label, text }: GeneratedLine): string => (label.length > 0 ? `${label}: ${text}` : text);
 
 /**
- * Tables panel's Generators sub-tab (docs/plan.md M7): one card per
- * `GENERATORS` entry with a Generate button; once rolled, a composed result
+ * Tables panel's Generators sub-tab (docs/plan.md M7): the GM's own generators,
+ * those of each pack that the open campaign uses, and the built-in ones, one card
+ * each with a Generate button; once rolled, a composed result
  * card offers a per-line reroll die, Copy, Save as note, and a "Send to
  * prep ▾" menu targeting whichever session Prep currently has selected.
- * Keeps one `GeneratedResult | null` per generator id across re-renders
+ * Keeps one result per generator across re-renders
  * (mirrors `TablesPanel`'s own `stack` field) — session-only, never persisted.
  */
 export class GeneratorsPanel {
-	private readonly state = new Map<string, CardState>();
+	/** By the generator's id. */
+	private readonly results = new Map<string, GeneratedResult>();
 	private mountEl: HTMLElement | null = null;
+	private readonly renderScopes: RenderScopes;
+	private scope: Component;
 
-	constructor(private readonly view: LazyCampaignView) {}
+	constructor(private readonly view: LazyCampaignView) {
+		this.renderScopes = new RenderScopes(view);
+		this.scope = view;
+	}
+
+	private readonly onClick = (el: HTMLElement, cb: (evt: MouseEvent) => void): void => {
+		this.scope.registerDomEvent(el, "click", cb);
+	};
 
 	/** `containerEl` is a fresh mount every call (the parent `TablesPanel`
-	 * rebuilds its whole DOM on every `render()`) — only `this.state` persists
+	 * rebuilds its whole DOM on every `render()`) — only `this.results` persists
 	 * across calls, exactly like `TablesPanel`'s own `stack` field. */
 	render(containerEl: HTMLElement): void {
+		const { plugin } = this.view;
 		this.mountEl = containerEl;
-		const registry = this.view.plugin.tables;
+		this.scope = this.renderScopes.next("generators");
+		const registry = plugin.tables?.snapshot();
 		const shell = containerEl.createDiv({ cls: "strong-start-generators-shell" });
 
 		if (!registry) {
@@ -54,15 +62,45 @@ export class GeneratorsPanel {
 		renderHint(
 			shell,
 			this.view,
-			this.view.plugin,
+			plugin,
 			"generators",
 			"Every line of a result rerolls on its own — keep the good parts, reroll the rest."
 		);
 
-		const grid = shell.createDiv({ cls: "strong-start-generators-grid" });
-		for (const generator of GENERATORS) {
-			this.renderCard(grid, registry, generator);
+		this.followRenames();
+		const own = plugin.tableStore?.generators() ?? [];
+		this.renderGroup(shell, registry, own, undefined);
+		for (const pack of plugin.packsInUse()) this.renderGroup(shell, registry, own, pack);
+		const unused = plugin.unusedPacks().filter((pack) => own.some((generator) => generator.pack === pack));
+		renderUnusedPacks(shell, this.view, unused, this.onClick);
+
+		renderGroupHeader(shell, "Built-in generators");
+		this.renderCards(shell, registry, GENERATORS);
+	}
+
+	/** A result stays with its generator when the note gets another name or place. */
+	private followRenames(): void {
+		for (const [id, result] of [...this.results]) {
+			const now = currentPath(this.view.app, id);
+			if (now === id) continue;
+			this.results.delete(id);
+			this.results.set(now, result);
 		}
+	}
+
+	/** The generators of one pack, or the GM's own. */
+	private renderGroup(shell: HTMLElement, registry: TableRegistry, own: readonly Generator[], pack: string | undefined): void {
+		const { app, plugin } = this.view;
+		const header = renderGroupHeader(shell, pack === undefined ? "My generators" : packName(pack));
+		renderNewButton(header, "generator", pack, this.onClick, () => new GeneratorEditorModal(app, plugin, undefined, pack).open());
+		const generators = own.filter((generator) => generator.pack === pack);
+		if (generators.length > 0) this.renderCards(shell, registry, generators);
+		else renderEmptyState(shell, pack === undefined ? "Make your own from any tables, with a line for each." : "No generators in this pack's folder yet.");
+	}
+
+	private renderCards(shell: HTMLElement, registry: TableRegistry, generators: readonly Generator[]): void {
+		const grid = shell.createDiv({ cls: "strong-start-generators-grid" });
+		for (const generator of generators) this.renderCard(grid, registry, generator);
 	}
 
 	private rerender(): void {
@@ -78,145 +116,127 @@ export class GeneratorsPanel {
 		if (this.mountEl) announce(this.mountEl, text);
 	}
 
-	private renderCard(grid: HTMLElement, registry: TableRegistry, generator: GeneratorDef): void {
+	private renderCard(grid: HTMLElement, registry: TableRegistry, generator: Generator): void {
 		const card = grid.createDiv({ cls: "strong-start-generator-card", attr: { "data-key": `generator-${generator.id}` } });
 		const header = card.createDiv({ cls: "strong-start-generator-card-header" });
 		const iconEl = header.createSpan({ cls: "strong-start-generator-card-icon" });
 		setIcon(iconEl, generator.icon);
 		header.createSpan({ cls: "strong-start-generator-card-label", text: generator.label });
-
-		const generateBtn = header.createEl("button", { cls: "mod-cta", text: "Generate" });
-		this.view.registerDomEvent(generateBtn, "click", () => {
-			const result = generator.run(registry, this.view.plugin.rng);
-			this.state.set(generator.id, { result });
-			this.rerender();
-			this.say([result.title, ...result.lines.map((line) => `${line.label}: ${line.text}`)].join(". "));
-		});
+		if (generator.source === "user") this.renderNoteButtons(header, generator);
 
 		const resultEl = card.createDiv({ cls: "strong-start-generator-card-result" });
-		const state = this.state.get(generator.id);
-		if (!state?.result) {
-			renderEmptyState(resultEl, "Nothing generated yet.");
+		const missing = missingHint(generator, registry);
+		if (missing.length > 0) card.createDiv({ cls: "strong-start-hint", text: missing });
+
+		if (generator.lines.length === 0) {
+			renderEmptyState(resultEl, "No lines in its note yet.");
 			return;
 		}
-		this.renderResult(resultEl, registry, generator, state.result);
+		const generateBtn = header.createEl("button", { cls: "mod-cta", text: "Generate", attr: { "aria-label": `Generate ${generator.label}`, type: "button" } });
+		this.onClick(generateBtn, () => {
+			const tables = this.view.plugin.tables;
+			if (!tables) return;
+			const result = generate(generator, tables, this.view.plugin.rng);
+			this.results.set(generator.id, result);
+			this.rerender();
+			this.say([result.title, ...result.lines.map(spoken)].join(". "));
+		});
+
+		const result = this.results.get(generator.id);
+		if (result) this.renderResult(resultEl, generator, caughtUp(generator, result));
+		else renderEmptyState(resultEl, "Nothing generated yet.");
 	}
 
-	private renderResult(
-		resultEl: HTMLElement,
-		registry: TableRegistry,
-		generator: GeneratorDef,
-		result: GeneratedResult
-	): void {
+	private renderNoteButtons(header: HTMLElement, generator: Generator): void {
+		const { app, plugin } = this.view;
+		const add = (icon: string, label: string, run: () => void): void => {
+			const button = header.createEl("button", { cls: "strong-start-icon-button", attr: { "aria-label": label, type: "button" } });
+			setIcon(button, icon);
+			this.onClick(button, run);
+		};
+		add("pencil", `Edit ${generator.label}`, () => {
+			const note = plugin.tableStore?.generatorNote(generator.id);
+			if (note) new GeneratorEditorModal(app, plugin, note, generator.pack).open();
+		});
+		add("external-link", `Open the note of ${generator.label}`, () => void openNoteAt(app, generator.path));
+	}
+
+	private renderResult(resultEl: HTMLElement, generator: Generator, result: GeneratedResult): void {
 		resultEl.createEl("h4", { text: result.title });
 		const list = resultEl.createDiv({ cls: "strong-start-generator-lines" });
 
 		result.lines.forEach((line, index) => {
 			const row = list.createDiv({ cls: "strong-start-generator-line" });
-			row.createSpan({ cls: "strong-start-generator-line-label", text: `${line.label}:` });
+			if (line.label.length > 0) row.createSpan({ cls: "strong-start-generator-line-label", text: `${line.label}:` });
 			row.createSpan({ cls: "strong-start-generator-line-text", text: line.text });
 
-			const tableId = line.tableId;
-			if (!tableId) return;
+			if (!canReroll(line)) return;
 			const rerollBtn = row.createEl("button", {
 				cls: "strong-start-icon-button",
-				attr: { "aria-label": `Reroll ${line.label}`, type: "button" },
+				attr: { "aria-label": `Reroll ${line.label || `line ${index + 1}`}`, type: "button", "data-key": `reroll-${index}-${generator.id}` },
 			});
 			setIcon(rerollBtn, "dices");
-			this.view.registerDomEvent(rerollBtn, "click", () => {
-				const rolled = rollTable(tableId, registry, this.view.plugin.rng);
-				if (!rolled) return;
-				result.lines[index] = { ...line, text: rolled.text };
+			this.onClick(rerollBtn, () => {
+				const tables = this.view.plugin.tables;
+				if (!tables) return;
+				const next = rerollLine(generator, result, index, tables, this.view.plugin.rng);
+				this.results.set(generator.id, next);
 				this.rerender();
-				this.say(`${line.label}: ${rolled.text}`);
+				this.say(spoken(next.lines[index]));
 			});
 		});
 
 		const actions = resultEl.createDiv({ cls: "strong-start-generator-actions" });
 
-		const copyBtn = actions.createEl("button", { text: "Copy" });
-		this.view.registerDomEvent(copyBtn, "click", () =>
+		const addAction = (text: string, label: string): HTMLButtonElement =>
+			actions.createEl("button", { text, attr: { "aria-label": label, type: "button" } });
+
+		const copyBtn = addAction("Copy", `Copy ${generator.label}`);
+		this.onClick(copyBtn, () =>
 			void tryFileOp(() => navigator.clipboard.writeText(renderMarkdown(result)), "Couldn't copy that to the clipboard.")
 		);
 
-		const saveBtn = actions.createEl("button", { text: "Save as note" });
-		this.view.registerDomEvent(saveBtn, "click", () => void this.handleSave(generator, result));
+		const saveBtn = addAction("Save as note", `Save as note: ${generator.label}`);
+		this.onClick(saveBtn, () => void this.handleSave(generator, result));
 
-		const sendBtn = actions.createEl("button", { text: "Send to prep ▾" });
-		this.view.registerDomEvent(sendBtn, "click", (evt) => this.showSendMenu(evt, generator, result));
+		const sendBtn = addAction("Send to prep ▾", `Send to prep: ${generator.label}`);
+		this.onClick(sendBtn, (evt) => this.showSendMenu(evt, generator, result));
 	}
 
-	private async handleSave(generator: GeneratorDef, result: GeneratedResult): Promise<void> {
+	private async handleSave(generator: Generator, result: GeneratedResult): Promise<void> {
 		const campaign = this.view.plugin.activeCampaign();
 		if (!campaign) {
 			new Notice("Pick a campaign first.");
 			return;
 		}
-		const app = this.view.app;
-		const saved = await tryFileOp(() => {
-			if (generator.id === "npc") return saveNpcGeneratorNote(app, campaign, result);
-			if (generator.id === "trap") return saveLocationGeneratorNote(app, campaign, result.title, result.lines);
-			if (generator.id === "monument") {
-				// Drop the headline "Monument" line itself — the note's own name
-				// already carries it; the aspects are everything after it.
-				return saveLocationGeneratorNote(app, campaign, result.title, result.lines.slice(1));
-			}
-			// Quests become managed `type: quest` entities (M15) — linkable
-			// from scenes and chips, not just a loose file.
-			if (generator.id === "quest") return saveQuestGeneratorNote(app, campaign, result);
-			return saveGeneratorNote(app, campaign, result);
-		}, "Couldn't save that note — check the console for details.");
-		if (!saved) return;
-		new Notice(`Saved ${saved.basename}.`);
+		const saved = await tryFileOp(
+			() => saveAsNote(this.view.app, campaign, generator.makes, result),
+			"Couldn't save that note — check the console for details."
+		);
+		if (saved) new Notice(`Saved ${saved.basename}.`);
 	}
 
-	private showSendMenu(evt: MouseEvent, generator: GeneratorDef, result: GeneratedResult): void {
-		const campaign = this.view.plugin.activeCampaign();
+	private showSendMenu(evt: MouseEvent, generator: Generator, result: GeneratedResult): void {
+		const { app, plugin } = this.view;
+		const campaign = plugin.activeCampaign();
 		const session = campaign ? this.currentSessionOf(campaign) : null;
-		const app = this.view.app;
 
 		const menu = new Menu();
-		const addItem = (title: string, run: (target: SessionModel) => Promise<boolean>): void => {
+		for (const step of stepsFor(generator.makes, plugin.stepsOf(campaign))) {
 			menu.addItem((item) =>
-				item.setTitle(title).onClick(() => {
+				item.setTitle(`${step.shortLabel} step`).onClick(async () => {
 					if (!session) {
 						new Notice("Prep a session first.");
 						return;
 					}
-					void tryFileOp(() => run(session), "Couldn't send that to prep — check the console for details.").then(
-						(sent) => {
-							if (sent) new Notice("Sent to prep.");
-						}
+					const sent = await tryFileOp(
+						() => sendToStep(app, session, step, result).then(() => true),
+						"Couldn't send that to prep — check the console for details."
 					);
+					if (sent) new Notice("Sent to prep.");
 				})
 			);
-		};
-
-		if (generator.id === "npc") {
-			const name = result.lines.find((line) => line.label === "Name")?.text ?? result.title;
-			addItem("NPCs step", async (target) => {
-				await appendSessionLink(app, target, "npcs", name);
-				return true;
-			});
-		} else if (generator.id === "treasure") {
-			addItem("Rewards step", async (target) => {
-				const sent = await appendSessionBullet(app, target, "Rewards", oneLiner(result));
-				if (!sent) new Notice("Rewards was edited by hand — open the note to add it there.");
-				return sent;
-			});
-		} else if (generator.id === "quest") {
-			addItem("Scenes step", async (target) => {
-				const sent = await appendSessionBullet(app, target, "Scenes", oneLiner(result));
-				if (!sent) new Notice("Scenes was edited by hand — open the note to add it there.");
-				return sent;
-			});
-		} else {
-			addItem("Locations step", async (target) => {
-				await appendSessionLink(app, target, "locations", oneLiner(result));
-				return true;
-			});
 		}
-
 		showMenu(menu, evt);
 	}
 

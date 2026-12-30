@@ -9,7 +9,7 @@ import { canLinkByPath } from "../../lib/note-link";
 import { tryFileOp } from "../../lib/notify";
 import { isPhone } from "../../lib/platform";
 import { toSafeFilename } from "../../lib/slug";
-import { ownTablesFolder } from "../../settings/settings";
+import { ownGeneratorsFolder, ownTablesFolder } from "../../settings/settings";
 import { makePackNote, markAsTables, packNotePath, scanFolder, type FolderScan, type PackCandidate } from "../../tables/make-pack";
 import { packName, packOf } from "../../tables/packs";
 import { tableSize } from "../../tables/roll";
@@ -128,16 +128,27 @@ export class MakePackModal extends FormModal {
 		this.renderButtons(contentEl, { ctaText: this.isOld ? "Add tables" : "Make pack", onSubmit: () => this.handleSubmit() });
 	}
 
-	/** What making this folder a pack does to the GM's own tables and cards. */
-	private renderWarnings(contentEl: HTMLElement, { tables, cards }: FolderScan): void {
-		const count = tables + cards;
+	/** What making this folder a pack does to the GM's own notes in it. */
+	private renderWarnings(contentEl: HTMLElement, { tables, generators, cards }: FolderScan): void {
+		const kinds = [
+			{ kind: "table", count: tables },
+			{ kind: "generator", count: generators },
+			{ kind: "reference card", count: cards },
+		].filter(({ count }) => count > 0);
+		const count = kinds.reduce((sum, each) => sum + each.count, 0);
 		if (count > 0) {
-			const kind = cards === 0 ? "table" : tables === 0 ? "reference card" : "table or reference card";
-			const what = count === 1 ? `1 note here is a ${kind} already. It` : `${count} notes here are ${kind.replace(/table|card/g, "$&s")} already. They`;
+			const names = kinds.map(({ kind }) => (count === 1 ? `a ${kind}` : `${kind}s`)).join(" or ");
+			const what = count === 1 ? `1 note here is ${names} already. It` : `${count} notes here are ${names} already. They`;
 			contentEl.createEl("p", { cls: "strong-start-hint", text: `${what} will belong to this pack, and show only in the campaigns that use it.` });
 		}
-		if (`${ownTablesFolder(this.plugin.settings)}/`.startsWith(`${this.folder}/`)) {
-			const text = "Your own new tables are saved in this folder too, so they would all belong to this pack. Better pick a folder of its own.";
+		const { settings } = this.plugin;
+		const saved = [
+			{ what: "tables", folder: ownTablesFolder(settings) },
+			{ what: "generators", folder: ownGeneratorsFolder(settings) },
+		].filter(({ folder }) => `${folder}/`.startsWith(`${this.folder}/`));
+		if (saved.length > 0) {
+			const what = saved.map((each) => each.what).join(" and ");
+			const text = `Your own new ${what} are saved in this folder too, so they would all belong to this pack. Better pick a folder of its own.`;
 			contentEl.createEl("p", { cls: "strong-start-hint", text });
 		}
 	}

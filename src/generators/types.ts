@@ -1,51 +1,75 @@
-// Pure — no `obsidian` import. Shared shape every generator (`npc.ts`/
-// `treasure.ts`/`trap.ts`/`monument.ts`/`quest.ts`) returns, plus the
-// markdown/one-liner renderers the Generators subtab and prep-step hooks both
-// read from — never a bespoke shape per generator.
+// Pure — no `obsidian` import. What a generator is, the built-in ones and the
+// GM's own alike (SCHEMA.md "Generator"): a list of lines, all of them rolled
+// for one result. And the forms a result is copied, saved and sent in.
 
-export interface GeneratedLine {
-	/** Sentence-case label shown in the composed result card, e.g. "Ancestry". */
+import { placeholders } from "../tables/roll";
+import type { Makes } from "./generator-schema";
+
+export interface GeneratorLine {
+	/** Empty if the line has none. */
 	label: string;
+	/** What it says, with `{{…}}` for what is rolled, as in a table's entry. */
 	text: string;
-	/** The core (or user-shadowing) table id this line rolled from, when it
-	 * did — lets the UI reroll just this one line by rolling that table id
-	 * again, rather than regenerating the whole result. Absent for a line
-	 * that isn't table-sourced. */
-	tableId?: string;
+	/** The result is called what this line says. */
+	isName?: boolean;
+}
+
+export interface Generator {
+	/** Tells the cards apart. A built-in's is stable, never rename it; that of one
+	 * of the GM's own is the path of its note. */
+	id: string;
+	/** Sentence-case card label, or the note's name. */
+	label: string;
+	/** Lucide icon id, passed to `setIcon`. */
+	icon: string;
+	source: "core" | "user";
+	/** What a result is, for "Save as note" and "Send to prep". */
+	makes?: Makes;
+	lines: readonly GeneratorLine[];
+	/** The heading of a result, and the name of a note made of it. */
+	title: (lines: readonly GeneratedLine[]) => string;
+	/** Vault path of the note, for one of the GM's own. */
+	path?: string;
+	/** Vault path of the note of the pack it belongs to (`tables/packs.ts`). */
+	pack?: string;
+}
+
+export interface GeneratedLine extends GeneratorLine {
+	/** What `text` was rolled from: the text of the generator's line. */
+	from: string;
 }
 
 export interface GeneratedResult {
-	/** The generator id that produced this (`GeneratorDef.id` — "npc" etc.). */
-	kind: string;
-	/** Descriptive title — doubles as the default "Save as note" filename. */
 	title: string;
-	lines: GeneratedLine[];
+	lines: readonly GeneratedLine[];
 }
 
-/** "- **Label:** text" bullets for an arbitrary line list — the shared
- * primitive behind `renderMarkdown`/`renderBullets`, and usable directly on a
- * subset of a result's lines (e.g. the monument generator's aspect lines,
- * excluding its own headline "Monument" line — `generators/insert.ts`'s
- * "Save as note" flow for Monument/Trap). */
+/** What a line gives to a name. Nothing if something in it couldn't be rolled. */
+export function forName(line: GeneratedLine | undefined): string {
+	const text = line?.text.trim() ?? "";
+	return placeholders(text).length === 0 ? text : "";
+}
+
+/** What the thing is called, if one of its lines says so. */
+export function nameOf(lines: readonly GeneratedLine[]): string | undefined {
+	return forName(lines.find((line) => line.isName)) || undefined;
+}
+
+/** "- **Label:** text" bullets, for a note. */
 export function bulletsForLines(lines: readonly GeneratedLine[]): string[] {
-	return lines.map((line) => `- **${line.label}:** ${line.text}`);
+	return lines.map(({ label, text }) => (label.length > 0 ? `- **${label}:** ${text}` : `- ${text}`));
 }
 
-/** Compact markdown block: a bold title line, then one "- **Label:** text"
- * bullet per line — used by Copy and by every "Save as note" flow. */
+/** A bold title line, then one bullet per line: used by Copy and by every
+ * "Save as note". */
 export function renderMarkdown(result: GeneratedResult): string {
-	return [`**${result.title}**`, ...renderBullets(result)].join("\n");
+	return [`**${result.title}**`, ...bulletsForLines(result.lines)].join("\n");
 }
 
-/** Just the bullet lines (no title) — used when appending generated lines
- * into an existing note section (e.g. a location note's `## Aspects`). */
-export function renderBullets(result: GeneratedResult): string[] {
-	return bulletsForLines(result.lines);
-}
-
-/** Single-line summary joining every line's text with an em dash — the
- * "one-liner" a Rewards/Scenes bullet or a locations/npcs chip inserts
- * (docs/plan.md's Generators subtab + prep-step hooks). */
+/** All of it on one line, as a row or chip in a prep step. */
 export function oneLiner(result: GeneratedResult): string {
-	return result.lines.map((line) => line.text).join(" — ");
+	return result.lines
+		.map((line) => line.text)
+		.filter((text) => text.length > 0)
+		.join(" — ");
 }

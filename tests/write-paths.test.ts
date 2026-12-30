@@ -18,8 +18,8 @@ describe("write paths", () => {
 		expect(callers(/processFrontMatter\(/)).toEqual(["src/lib/frontmatter.ts"]);
 	});
 
-	it("only the section helper and the table editor touch note text", () => {
-		expect(callers(/\.(process|modify|append)\(/)).toEqual(["src/lib/note-sections.ts", "src/views/tables/table-editor-modal.ts"]);
+	it("only the section helper and the editor of tables and generators touch note text", () => {
+		expect(callers(/\.(process|modify|append)\(/)).toEqual(["src/lib/note-sections.ts", "src/views/tables/entries-modal.ts"]);
 	});
 
 	it("notes are renamed by the one function that keeps them in their campaign", () => {

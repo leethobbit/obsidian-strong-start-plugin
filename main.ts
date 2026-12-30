@@ -497,6 +497,11 @@ export default class LazyCampaignPlugin extends Plugin {
 		return (campaign ? this.store?.packsOf(campaign) : this.store?.packs()) ?? [];
 	}
 
+	unusedPacks(): string[] {
+		const inUse = this.packsInUse();
+		return (this.store?.packs() ?? []).filter((pack) => !inUse.includes(pack));
+	}
+
 	/** The table that the campaign's packs name for a roll button in Prep. */
 	stepTable(campaign: CampaignModel, what: StepTable): RollTable | undefined {
 		const { store, tables } = this;

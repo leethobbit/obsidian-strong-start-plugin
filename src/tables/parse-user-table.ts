@@ -125,6 +125,10 @@ function parseWeightPrefixedLine(raw: string): TableRow {
 	return { text: match[2].trim(), weight: Number(match[1]) };
 }
 
+/** Where a note's rows can be. A generator's are only in its list: a die range
+ * says to pick one of them, and a generator rolls all. */
+export type RowsIn = "die table or list" | "list";
+
 interface LocatedRows {
 	rows: TableRow[];
 	/** The line each row was read from. */
@@ -134,8 +138,8 @@ interface LocatedRows {
 
 /** The first die-range markdown table, else the top-level bullet list (each
  * `-`/`*` line, an optional leading `Nx ` prefix setting its weight). */
-function locateRows(lines: readonly string[]): LocatedRows {
-	for (const at of findTableBlocks(lines)) {
+function locateRows(lines: readonly string[], rowsIn: RowsIn = "die table or list"): LocatedRows {
+	for (const at of rowsIn === "list" ? [] : findTableBlocks(lines)) {
 		const rows = tryDieRangeTable(at.map((i) => splitTableRow(lines[i])));
 		if (rows) return { rows, at, dieTable: true };
 	}
@@ -152,8 +156,8 @@ function locateRows(lines: readonly string[]): LocatedRows {
 
 /** Parse a `type: table` note's body into weighted rows, first match wins per
  * SCHEMA.md. Bodies with neither shape produce no rows. */
-export function parseUserTableBody(body: string): TableRow[] {
-	return locateRows(body.split(/\r?\n/)).rows;
+export function parseUserTableBody(body: string, rowsIn?: RowsIn): TableRow[] {
+	return locateRows(body.split(/\r?\n/), rowsIn).rows;
 }
 
 /** "d20", "2d6", "d%", "W20", "Roll", "Result", "#", or nothing. */
@@ -369,9 +373,9 @@ function bulletLines(old: OldRows, edited: readonly EditedRow[]): string[] {
  * go with it (`notesLost`). Returns null when the note's die table can't hold
  * the rows (see `dieTableLines`).
  */
-export function replaceTableRows(body: string, newRows: readonly TableRow[]): string | null {
+export function replaceTableRows(body: string, newRows: readonly TableRow[], rowsIn?: RowsIn): string | null {
 	const lines = body.split(/\r?\n/);
-	const { rows: oldRows, at, dieTable } = locateRows(lines);
+	const { rows: oldRows, at, dieTable } = locateRows(lines, rowsIn);
 	const rows = newRows.map((row) => ({ ...row, text: row.text.trim() })).filter((row) => row.text.length > 0);
 	if (sameRows(oldRows.filter((row) => row.text.length > 0), rows)) return body;
 
@@ -421,9 +425,9 @@ export function replaceTableRows(body: string, newRows: readonly TableRow[]): st
 
 /** The entries `replaceTableRows` would delete along with indented notes under
  * them, which the table editor doesn't show. */
-export function notesLost(body: string, newRows: readonly TableRow[]): string[] {
+export function notesLost(body: string, newRows: readonly TableRow[], rowsIn?: RowsIn): string[] {
 	const lines = body.split(/\r?\n/);
-	const { rows, at, dieTable } = locateRows(lines);
+	const { rows, at, dieTable } = locateRows(lines, rowsIn);
 	if (dieTable) return [];
 	const kept = new Set(pairRows(rows, newRows, true).map(({ source }) => source));
 	return rows.filter((_, i) => !kept.has(i) && notesUnder(lines, at[i]).length > 0).map((row) => row.text);

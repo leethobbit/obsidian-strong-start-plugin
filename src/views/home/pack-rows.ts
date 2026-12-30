@@ -24,6 +24,7 @@ const TABLE_FOR: Record<StepTable, string> = { encounterTable: "encounter table"
 export function packChoices(plugin: LazyCampaignPlugin): PackChoice[] {
 	const registry = plugin.tables;
 	const tables = plugin.tableStore?.userTables() ?? [];
+	const generators = plugin.tableStore?.generators() ?? [];
 	const cards = plugin.store?.cards() ?? [];
 	const notes = plugin.store?.packNotes() ?? [];
 	const paths = notes.map(({ path }) => path);
@@ -32,6 +33,7 @@ export function packChoices(plugin: LazyCampaignPlugin): PackChoice[] {
 		const name = packName(path);
 		const contents = [
 			counted(tables.filter((table) => table.pack === path).length, "table"),
+			counted(generators.filter((generator) => generator.pack === path).length, "generator"),
 			counted(cards.filter((card) => card.pack === path).length, "reference card"),
 		].filter((part) => part !== null);
 		const isShared = paths.some((other) => other !== path && packName(other).toLowerCase() === name.toLowerCase());
@@ -68,7 +70,7 @@ function counted(count: number, what: string): string | null {
 
 export function renderPackIntro(container: HTMLElement): void {
 	container.createEl("h4", { cls: "strong-start-foundation-packs-title", text: "Packs" });
-	container.createEl("p", { cls: "strong-start-hint", text: "Tables and reference cards from a pack show only in the campaigns that use it." });
+	container.createEl("p", { cls: "strong-start-hint", text: "Tables, generators and reference cards from a pack show only in the campaigns that use it." });
 }
 
 export function renderPackRow(

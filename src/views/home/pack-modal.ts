@@ -5,7 +5,7 @@ import { asLazy, noteTypeOf, patchOrDropLazyFrontmatter, withEdits } from "../..
 import { NoticeError, tryFileOp } from "../../lib/notify";
 import { MAX_LEVEL, readLevel } from "../../roster/entity-schema";
 import { PACK_CODEC, readPackFm, type PackFm, type StepTable } from "../../tables/pack-schema";
-import { nameInPack } from "../../tables/packs";
+import { nameInPack, withLastingId } from "../../tables/packs";
 import type LazyCampaignPlugin from "../../../main";
 
 export function isPack(app: App, note: TFile): boolean {
@@ -68,10 +68,7 @@ export class PackModal extends FormModal {
 		const own = registry.all().filter((table) => table.pack === pack);
 		const named = this.form[field];
 		const current = named === "" ? undefined : registry.inPack(named, pack);
-		// Of two tables with one name the second goes by a number, which a third
-		// one would take over.
-		const inNotes = new Map(this.plugin.tableStore?.userTables().map(({ path, id }) => [path, id]));
-		const lasting = own.filter((table) => [table.name, inNotes.get(table.path)].some((id) => id !== undefined && registry.inPack(id, pack) === table));
+		const lasting = withLastingId(own, this.plugin.tableStore?.userTables() ?? []);
 		// The table it names keeps the words the note has for it.
 		const options = new Map([["", none]]);
 		for (const table of own) if (table === current || lasting.includes(table)) options.set(table === current ? named : table.id, nameInPack(table, own));

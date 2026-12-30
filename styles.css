@@ -1413,6 +1413,7 @@ body.is-tablet .strong-start-last-recap-toggle {
 
 .strong-start-table-editor-preview-result {
 	color: var(--text-normal);
+	white-space: pre-line; /* a generator has several lines */
 }
 
 .strong-start-tables-back {
@@ -1519,7 +1520,9 @@ body.is-tablet .strong-start-last-recap-toggle {
 }
 
 .strong-start-generator-card-label {
-	flex: 1 1 auto;
+	flex: 1 1 0;
+	min-width: 0;
+	overflow-wrap: break-word;
 	font-weight: var(--font-medium);
 }
 

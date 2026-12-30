@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setBuiltInsHidden, setPackUsed } from "../src/campaigns/campaign-files";
 import { CampaignStore } from "../src/campaigns/campaign-store";
 import { CORE_TABLES } from "../src/content";
-import { generateTreasure } from "../src/generators/treasure";
+import { TREASURE } from "../src/generators/built-in";
+import { generate } from "../src/generators/generate";
 import { makePackNote, markAsTables, scanFolder } from "../src/tables/make-pack";
 import { buildRegistry, withoutHidden } from "../src/tables/registry";
 import { rollTable } from "../src/tables/roll";
@@ -39,6 +40,7 @@ describe("looking for tables in a folder", () => {
 			"P/Dark/Rules.md": { body: "No table." },
 			"P/Dark/Done.md": { lazy: { type: "table" }, ...list },
 			"P/Dark/Dying.md": { lazy: { type: "card" }, ...list },
+			"P/Dark/Tavern.md": { lazy: { type: "generator" }, ...list },
 			"P/Dark/Ann.md": { lazy: { type: "npc", campaign: "[[Mill]]" }, ...list },
 			"P/Darker/Other.md": list,
 		});
@@ -48,7 +50,7 @@ describe("looking for tables in a folder", () => {
 			["P/Dark/Weather 10.md", true],
 			["P/Dark/Wilds/Gear.md", false],
 		]);
-		expect(found).toMatchObject({ pack: undefined, tables: 1, cards: 1, unreadable: [] });
+		expect(found).toMatchObject({ pack: undefined, tables: 1, generators: 1, cards: 1, unreadable: [] });
 	});
 
 	it("says which built-in a note's name would replace", async () => {
@@ -168,6 +170,6 @@ describe("hiding built-in tables", () => {
 		const listed = withoutHidden(registry.all(), new Set(["items"] as const));
 		expect(listed.filter((table) => table.category === "items")).toEqual([mine]);
 		expect(listed.length).toBeLessThan(registry.all().length);
-		expect(generateTreasure(registry, () => 0).lines).toHaveLength(5);
+		expect(generate(TREASURE, registry, () => 0).lines).toHaveLength(5);
 	});
 });

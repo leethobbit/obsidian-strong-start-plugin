@@ -1,4 +1,5 @@
-import { generateMonument } from "../../../generators/monument";
+import { MONUMENT } from "../../../generators/built-in";
+import { generate } from "../../../generators/generate";
 import { oneLiner } from "../../../generators/types";
 import { tryFileOp } from "../../../lib/notify";
 import { createLocationNote } from "../../../roster/entity-files";
@@ -34,7 +35,7 @@ export function renderLocationsStep(container: HTMLElement, ctx: StepContext): v
 		roll: () => {
 			const registry = ctx.plugin.tables;
 			if (!registry) return null;
-			return { text: oneLiner(generateMonument(registry, ctx.plugin.rng)), trace: [] };
+			return { text: oneLiner(generate(MONUMENT, registry, ctx.plugin.rng)), trace: [] };
 		},
 		onInsert: (text) => chip.setInputValue(text),
 		registerDomEvent: ctx.registerDomEvent,

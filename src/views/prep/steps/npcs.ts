@@ -2,8 +2,9 @@ import { setIcon } from "obsidian";
 import { tryFileOp } from "../../../lib/notify";
 import { createNpcNote } from "../../../roster/entity-files";
 import { rollTable } from "../../../tables/roll";
-import { generateNpc } from "../../../generators/npc";
-import type { GeneratedResult } from "../../../generators/types";
+import { NPC } from "../../../generators/built-in";
+import { generate } from "../../../generators/generate";
+import { nameOf, type GeneratedResult } from "../../../generators/types";
 import { renderInspireControl } from "../../roll-chip";
 import { openEntityEditor } from "../../home/entity-editor-modal";
 import { renderChipEditor } from "./chip-editor";
@@ -57,7 +58,7 @@ export function renderNpcsStep(container: HTMLElement, ctx: StepContext): void {
 	ctx.registerDomEvent(generateBtn, "click", () => {
 		const registry = ctx.plugin.tables;
 		if (!registry) return;
-		renderPreview(previewMount, ctx, generateNpc(registry, ctx.plugin.rng), chip);
+		renderPreview(previewMount, ctx, generate(NPC, registry, ctx.plugin.rng), chip);
 	});
 }
 
@@ -77,7 +78,7 @@ function renderPreview(
 	}
 
 	const buttons = card.createDiv({ cls: "strong-start-roll-chip-buttons" });
-	const name = result.lines.find((line) => line.label === "Name")?.text ?? "";
+	const name = nameOf(result.lines) ?? "";
 
 	const useBtn = buttons.createEl("button", { cls: "mod-cta", text: "Use this name" });
 	ctx.registerDomEvent(useBtn, "click", () => chip.setInputValue(name));
@@ -86,7 +87,7 @@ function renderPreview(
 	ctx.registerDomEvent(rerollBtn, "click", () => {
 		const registry = ctx.plugin.tables;
 		if (!registry) return;
-		renderPreview(mount, ctx, generateNpc(registry, ctx.plugin.rng), chip);
+		renderPreview(mount, ctx, generate(NPC, registry, ctx.plugin.rng), chip);
 	});
 
 	const dismissBtn = buttons.createEl("button", {

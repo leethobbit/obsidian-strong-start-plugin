@@ -15,7 +15,7 @@ import type { SessionModel } from "../sessions/types";
 import type { SessionZeroModel } from "../checklist/types";
 import type { LocationNoteModel, NpcNoteModel, PcModel, QuestNoteModel } from "../roster/types";
 
-type ManagedType = "campaign" | "session" | "session-zero" | "pc" | "npc" | "location" | "quest" | "monster" | "table" | "pack" | "card";
+type ManagedType = "campaign" | "session" | "session-zero" | "pc" | "npc" | "location" | "quest" | "monster" | "table" | "generator" | "pack" | "card";
 
 interface IndexedNote {
 	path: string;
@@ -347,17 +347,11 @@ export class CampaignStore extends Component {
 		return firstSaid(this.packNotes(this.packsOf(campaign)), what);
 	}
 
-	/** Table notes (`type: table`) anywhere in the vault: which campaigns show
-	 * them depends on the pack they are in (`tables/packs.ts`). Consumed
-	 * by `tables/table-store.ts` to build the user-table half of the rolling
-	 * registry. */
-	tableNotes(): { path: string; file: TFile; fm: Record<string, unknown> }[] {
-		const models: { path: string; file: TFile; fm: Record<string, unknown> }[] = [];
-		for (const note of this.index.values()) {
-			if (note.type !== "table") continue;
-			models.push({ path: note.path, file: note.file, fm: note.fm });
-		}
-		return models;
+	/** Table and generator notes anywhere in the vault: which campaigns show
+	 * them depends on the pack they are in (`tables/packs.ts`). For
+	 * `tables/table-store.ts`, which reads what is in them. */
+	rollNotes(): Pick<IndexedNote, "path" | "file" | "type" | "fm">[] {
+		return [...this.index.values()].filter(({ type }) => type === "table" || type === "generator");
 	}
 
 	/** Reference cards (`type: card`) anywhere in the vault, each with the pack

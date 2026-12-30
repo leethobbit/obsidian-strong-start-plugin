@@ -1,7 +1,7 @@
 import { Notice, SearchComponent, setIcon, type Component } from "obsidian";
 import { parseDice } from "../../tables/dice";
-import { rollTable, tableSize } from "../../tables/roll";
-import { packName, tableKey } from "../../tables/packs";
+import { nameInBraces, rollTable, tableSize } from "../../tables/roll";
+import { packName, tableKey, withLastingId } from "../../tables/packs";
 import { withoutHidden, type TableRegistry } from "../../tables/registry";
 import { CATEGORY_LABELS, TABLE_CATEGORIES, type RollResult, type RollTable } from "../../tables/types";
 import {
@@ -20,6 +20,7 @@ import { renderHint } from "../../help/hint";
 import { BuiltInsModal } from "./built-ins-modal";
 import { TableEditorModal } from "./table-editor-modal";
 import { GeneratorsPanel } from "./generators-panel";
+import { openNoteAt, renderGroupHeader, renderNewButton, renderUnusedPacks } from "./table-groups";
 import type { LazyCampaignView } from "../lazy-view";
 
 type TablesSubtab = "roll" | "generators";
@@ -240,7 +241,7 @@ export class TablesPanel {
 		this.coreIds = new Set(coreTables.map(({ id }) => id));
 		this.renderMyTables(listEl, registry);
 		for (const pack of this.view.plugin.packsInUse()) this.renderPack(listEl, registry, pack);
-		this.renderUnusedPacks(listEl);
+		if (this.search.trim().length === 0) renderUnusedPacks(listEl, this.view, this.view.plugin.unusedPacks(), this.onRowClick);
 
 		this.renderBuiltIns(listEl, registry, coreTables);
 
@@ -266,7 +267,7 @@ export class TablesPanel {
 		// Also when a search finds none of them: they may be among the hidden ones.
 		if (found.length === 0 && hidden.length === 0) return;
 
-		const header = this.renderGroupHeader(listEl, "Built-in tables");
+		const header = renderGroupHeader(listEl, "Built-in tables");
 		if (campaign) {
 			const choose = header.createEl("button", {
 				cls: "strong-start-tables-new-button",
@@ -286,27 +287,15 @@ export class TablesPanel {
 		}
 	}
 
-	/** The heading of a group of tables, with room for a button beside it. */
-	private renderGroupHeader(listEl: HTMLElement, text: string): HTMLElement {
-		const header = listEl.createDiv({ cls: "strong-start-tables-mytables-header" });
-		header.createEl("h4", { cls: "strong-start-tables-category", text });
-		return header;
-	}
-
 	/** `pack`: the one to put it in, or none for one of the GM's own. */
-	private renderNewButton(header: HTMLElement, pack?: string): void {
-		const newBtn = header.createEl("button", {
-			cls: "strong-start-tables-new-button",
-			text: "New table",
-			attr: { type: "button" },
-		});
-		if (pack !== undefined) newBtn.setAttribute("aria-label", `New table in ${packName(pack)}`);
-		this.onRowClick(newBtn, () => new TableEditorModal(this.view.app, this.view.plugin, undefined, pack).open());
+	private renderNewTable(header: HTMLElement, pack?: string): void {
+		const open = (): void => new TableEditorModal(this.view.app, this.view.plugin, undefined, pack).open();
+		renderNewButton(header, "table", pack, this.onRowClick, open);
 	}
 
-	private onRowClick(el: HTMLElement, cb: () => void): void {
+	private readonly onRowClick = (el: HTMLElement, cb: () => void): void => {
 		(this.rowScope ?? this.view).registerDomEvent(el, "click", cb);
-	}
+	};
 
 	private select(key: string, peekingShadowedCore = false): void {
 		const page = this.containerEl.closest(".strong-start-body");
@@ -367,7 +356,7 @@ export class TablesPanel {
 			.sort(byName);
 		if (userTables.length === 0 && this.search.trim().length > 0) return;
 
-		this.renderNewButton(this.renderGroupHeader(listEl, "My tables"));
+		this.renderNewTable(renderGroupHeader(listEl, "My tables"));
 
 		if (userTables.length === 0) {
 			renderEmptyState(listEl, "No custom tables yet.");
@@ -387,7 +376,7 @@ export class TablesPanel {
 			.sort(byName);
 		if (found.length === 0 && this.search.trim().length > 0) return;
 
-		this.renderNewButton(this.renderGroupHeader(listEl, packName(pack)), pack);
+		this.renderNewTable(renderGroupHeader(listEl, packName(pack)), pack);
 		if (inPack.length === 0) renderEmptyState(listEl, "No tables in this pack's folder yet.");
 		for (const category of [undefined, ...TABLE_CATEGORIES]) {
 			const tables = found.filter((table) => table.category === category);
@@ -395,19 +384,6 @@ export class TablesPanel {
 			if (category) listEl.createEl("h5", { cls: "strong-start-tables-pack-category", text: CATEGORY_LABELS[category] });
 			for (const table of tables) this.renderUserRow(listEl, registry, table);
 		}
-	}
-
-	/** A table that is in a pack goes from every campaign that doesn't use it:
-	 * say where it went. */
-	private renderUnusedPacks(listEl: HTMLElement): void {
-		if (this.search.trim().length > 0) return;
-		const inUse = new Set(this.view.plugin.packsInUse());
-		const unused = (this.view.plugin.store?.packs() ?? []).filter((pack) => !inUse.has(pack));
-		if (unused.length === 0) return;
-		const line = listEl.createDiv({ cls: "strong-start-hint strong-start-tables-unused-packs" });
-		line.createSpan({ text: unused.length === 1 ? `${packName(unused[0])} isn't used in this campaign.` : `${unused.length} packs aren't used in this campaign.` });
-		const choose = line.createEl("button", { text: "Choose packs", attr: { type: "button", "data-key": "tables-choose-packs" } });
-		this.onRowClick(choose, () => this.view.setMode("home", "foundation"));
 	}
 
 	private renderUserRow(listEl: HTMLElement, registry: TableRegistry, table: RollTable): void {
@@ -445,7 +421,7 @@ export class TablesPanel {
 			attr: { "aria-label": "Open note", type: "button" },
 		});
 		setIcon(openBtn, "external-link");
-		this.onRowClick(openBtn, () => void this.openNote(table.path));
+		this.onRowClick(openBtn, () => void openNoteAt(this.view.app, table.path));
 	}
 
 	private renderDetail(detailEl: HTMLElement, registry: TableRegistry): void {
@@ -473,7 +449,7 @@ export class TablesPanel {
 			cls: "strong-start-hint",
 			text: `${table.pack === undefined ? "" : `${packName(table.pack)} · `}${tableSize(table.rows)}`,
 		});
-		this.renderToken(detailEl, table, registry.get(table.id) === table);
+		this.renderToken(detailEl, table, registry);
 
 		const rollBtn = detailEl.createEl("button", {
 			cls: "mod-cta strong-start-tables-roll-button",
@@ -492,18 +468,23 @@ export class TablesPanel {
 		}
 	}
 
-	/** What to write in another table's entry to roll on this one there.
-	 * `everywhere`: not only in its own pack, where its id counts first. */
-	private renderToken(detailEl: HTMLElement, table: RollTable, everywhere: boolean): void {
+	/** What to write in a generator or another table's entry to roll on this one there. */
+	private renderToken(detailEl: HTMLElement, table: RollTable, registry: TableRegistry): void {
 		const line = detailEl.createDiv({ cls: "strong-start-hint strong-start-tables-token" });
-		// "d20 1" isn't dice, though its id "d20-1" is. A table is found by its name too.
-		const written = parseDice(table.id) !== null ? table.name : table.id;
+		const written = nameInBraces(table);
 		const token = `{{${written}}}`;
 		if (parseDice(written) !== null) {
-			line.setText(`In other tables ${token} is dice or a number, not this table. Rename its note to roll on it from there.`);
+			line.setText(`In other tables and generators ${token} is dice or a number, not this table. Rename its note to roll on it from there.`);
 			return;
 		}
-		line.createSpan({ text: everywhere ? "In other tables:" : `In other tables of ${packName(table.pack ?? "")}:` });
+		const inNotes = this.view.plugin.tableStore?.userTables() ?? [];
+		if (withLastingId([table], inNotes).length === 0 || registry.get(written, table) !== table) {
+			line.setText("In other tables and generators this name means another table. Rename its note to roll on it from there.");
+			return;
+		}
+		// Else only in its own pack, where its id counts first.
+		const everywhere = registry.get(table.id) === table;
+		line.createSpan({ text: everywhere ? "In other tables and generators:" : `In other tables and generators of ${packName(table.pack ?? "")}:` });
 		line.createEl("code", { text: token });
 		const copyBtn = line.createEl("button", {
 			cls: "strong-start-icon-button",
@@ -540,17 +521,6 @@ export class TablesPanel {
 		for (const row of core.rows) {
 			list.createEl("li", { text: row.text });
 		}
-	}
-
-	private async openNote(path?: string): Promise<void> {
-		if (!path) return;
-		const file = this.view.app.vault.getFileByPath(path);
-		if (!file) {
-			new Notice("That note couldn't be found — it may have been moved or deleted.");
-			return;
-		}
-		const leaf = this.view.app.workspace.getLeaf(true);
-		await leaf.openFile(file);
 	}
 
 	private renderStackEntry(stackEl: HTMLElement, entry: StackEntry): void {

@@ -11,12 +11,12 @@ const NAME_RE = /[\p{L}\p{N}]/u;
 
 export interface TableRegistry {
 	/** By id, or by the name of a user table: that is what a GM sees. `from` is
-	 * the table that asks: in a pack's table, a name means that pack's first.
+	 * what asks, a table or a generator: in a pack, a name means that pack's first.
 	 * Then come the GM's own tables, the open campaign's packs and the
 	 * built-ins. Also finds what isn't listed (a hidden built-in, a pack that
 	 * this campaign doesn't use): a GM's own table can name it in braces, and
 	 * their tables are shared by all campaigns. */
-	get(id: string, from?: RollTable): RollTable | undefined;
+	get(id: string, from?: Pick<RollTable, "pack">): RollTable | undefined;
 	/** What a pack's note means by it: the pack's own, the GM's or a built-in,
 	 * whichever campaign is open. Never another pack's. */
 	inPack(id: string, pack: string): RollTable | undefined;

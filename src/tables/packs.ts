@@ -1,6 +1,7 @@
 // Pure — no `obsidian` import. A pack is a folder with a pack note in it
 // (SCHEMA.md "Pack"): the tables in that folder and below are the pack's.
 
+import { asciiSlug, slugify } from "../lib/slug";
 import type { PackFm, StepTable } from "./pack-schema";
 import type { TableRegistry } from "./registry";
 import type { RollTable } from "./types";
@@ -64,6 +65,14 @@ export function nameInPack(table: RollTable, tables: readonly RollTable[]): stri
 	const folder = folderOf(path).slice(folderOf(pack).length, -1);
 	const isShared = tables.some((other) => other !== table && other.name.toLowerCase() === name.toLowerCase());
 	return isShared && folder.length > 0 ? `${name} (${folder})` : name;
+}
+
+/** Those of `tables` whose id is from their note or their name. Of two with one
+ * name the second goes by a number ("encounters-2"), which a third one would take
+ * over. `inNotes`: all user tables with the ids that their notes give them. */
+export function withLastingId(tables: readonly RollTable[], inNotes: readonly RollTable[]): RollTable[] {
+	const ids = new Map(inNotes.map(({ path, id }) => [path, id]));
+	return tables.filter(({ source, id, name, path }) => source === "core" || [ids.get(path), slugify(name), asciiSlug(name)].includes(id));
 }
 
 /** "Encounters (Shadowdark)" */

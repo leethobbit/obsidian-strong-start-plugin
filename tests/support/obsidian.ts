@@ -41,6 +41,10 @@ export class Modal {
 	close(): void {}
 }
 
+export class FuzzySuggestModal extends Modal {
+	setPlaceholder(): void {}
+}
+
 /** Every message shown, oldest first. */
 export const notices: string[] = [];
 

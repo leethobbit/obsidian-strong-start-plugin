@@ -11,8 +11,17 @@ export interface LazyCampaignPluginSettings {
 }
 
 /** Where "New table" puts the GM's own tables. */
-export function ownTablesFolder({ campaignRoot }: Pick<LazyCampaignPluginSettings, "campaignRoot">): string {
-	return [...campaignRoot.split("/"), "Tables"].filter((part) => part.length > 0).join("/");
+export function ownTablesFolder(settings: Pick<LazyCampaignPluginSettings, "campaignRoot">): string {
+	return inRoot(settings, "Tables");
+}
+
+/** And "New generator" their generators. */
+export function ownGeneratorsFolder(settings: Pick<LazyCampaignPluginSettings, "campaignRoot">): string {
+	return inRoot(settings, "Generators");
+}
+
+function inRoot({ campaignRoot }: Pick<LazyCampaignPluginSettings, "campaignRoot">, folder: string): string {
+	return [...campaignRoot.split("/"), folder].filter((part) => part.length > 0).join("/");
 }
 
 export const DEFAULT_SETTINGS: LazyCampaignPluginSettings = {

@@ -5,88 +5,88 @@
 // looks identical to a GM typing it in by hand. Kept separate from the pure
 // `generators/*.ts` modules per AGENTS.md's purity split.
 
-import { normalizePath, TFile, type App } from "obsidian";
-import { addLink } from "../sessions/link-list";
-import { appendTaskRows, parseTaskBulletSection } from "../sessions/bullet-list";
-import { parentPath } from "../lib/new-note";
+import type { App, TFile } from "obsidian";
+import { newId } from "../lib/id";
+import { NoticeError } from "../lib/notify";
+import { freeNotePath, parentPath } from "../lib/new-note";
 import { updateNoteSection } from "../lib/note-sections";
 import { replaceSection } from "../lib/sections";
-import { toSafeFilename } from "../lib/slug";
+import { noteNameFor } from "../lib/slug";
 import { createLocationNote, createNpcNote, createQuestNote } from "../roster/entity-files";
+import { appendTaskRows, parseTaskBulletSection } from "../sessions/bullet-list";
+import { addLink } from "../sessions/link-list";
+import { parseRewards } from "../sessions/rewards";
+import { addSecret } from "../sessions/secrets-ops";
 import { patchSession } from "../sessions/session-files";
-import { bulletsForLines, renderMarkdown } from "./types";
+import type { StepDef } from "../sessions/steps";
+import { bulletsForLines, nameOf, oneLiner, renderMarkdown, type GeneratedLine, type GeneratedResult } from "./types";
+import type { Makes } from "./generator-schema";
 import type { CampaignModel } from "../campaigns/types";
 import type { SessionModel } from "../sessions/types";
-import { parseRewards } from "../sessions/rewards";
-import type { LinkStepKey } from "../sessions/steps";
-import type { GeneratedResult } from "./types";
 
-/** Append `value` to one of the open session's link-chip arrays (npcs/
- * locations/monsters) — same shape as `chip-editor.ts`'s commit, standalone
- * so the Generators subtab can call it without a full `StepContext`. */
-export async function appendSessionLink(
-	app: App,
-	session: SessionModel,
-	fmKey: LinkStepKey,
-	value: string
-): Promise<void> {
-	await patchSession(app, session.path, (fm) => ({ ...fm, [fmKey]: addLink(fm[fmKey], value) }));
+const STEP_FOR: Record<Makes, string> = { npc: "npcs", location: "locations", quest: "scenes", treasure: "rewards" };
+
+/** The prep steps that a result can go to: the one for what it is, or any that
+ * the GM adds something to. */
+export function stepsFor(makes: Makes | undefined, steps: readonly StepDef[]): StepDef[] {
+	return steps.filter(({ id, storage }) => (makes ? id === STEP_FOR[makes] : storage !== "roster"));
 }
 
-/** Append one bullet row to a managed body section (Scenes/Rewards). Returns
- * false without writing if the section has been hand-edited into something
- * the row parser can't safely round-trip (mirrors `list-section-editor.ts`'s
- * malformed-section guard) — the caller shows an "open the note" notice. */
-export async function appendSessionBullet(app: App, session: SessionModel, heading: string, text: string): Promise<boolean> {
-	let appended = true;
-	await updateNoteSection(app, session.path, heading, (current) => {
-		if ((heading === "Rewards" ? parseRewards : parseTaskBulletSection)(current).malformed) {
-			appended = false;
-			return null;
-		}
-		return appendTaskRows(current, [{ text, done: false }]);
-	});
-	return appended;
+/** Add a result to one step of a session, behind what is there. Throws a
+ * `NoticeError` if the note doesn't allow it. */
+export async function sendToStep(app: App, session: SessionModel, step: StepDef, result: GeneratedResult): Promise<void> {
+	const text = oneLiner(result);
+	const { fmKey, sectionHeading } = step;
+	if (step.storage === "secrets") {
+		const id = newId("s");
+		await patchSession(app, session.path, (fm) => ({ ...fm, secrets: addSecret(fm.secrets, id, text) }));
+	} else if (fmKey !== undefined) {
+		const value = fmKey === "npcs" ? (nameOf(result.lines) ?? text) : text;
+		await patchSession(app, session.path, (fm) => ({ ...fm, [fmKey]: addLink(fm[fmKey], value) }));
+	} else if (sectionHeading !== undefined) {
+		const add = step.storage === "section" ? addParagraph : addRow;
+		await updateNoteSection(app, session.path, sectionHeading, (current) => add(current, text, sectionHeading));
+	}
 }
 
-/** NPC "Save as note": creates the NPC entity note with the generated lines
- * seeded under `## Generator notes` (SCHEMA.md: NPC body is freeform;
- * generators write archetype/connection lines into it). */
-export async function saveNpcGeneratorNote(app: App, campaign: CampaignModel, result: GeneratedResult): Promise<TFile> {
-	const name = result.lines.find((line) => line.label === "Name")?.text ?? result.title;
-	const body = replaceSection("", "Generator notes", renderMarkdown(result));
-	return createNpcNote(app, campaign, name, body);
+function addParagraph(current: string, text: string): string {
+	const before = current.trimEnd();
+	return before.length > 0 ? `${before}\n\n${text}` : text;
 }
 
-/** Monument/Trap "Save as note": creates a location note with `aspectLines`
- * seeded as `## Aspects` bullets (SCHEMA.md: location body carries the
- * fantastic aspects as bullets under that heading). */
-export async function saveLocationGeneratorNote(
+/** Not into a list that the row parser can't safely read back. */
+function addRow(current: string, text: string, heading: string): string {
+	if ((heading === "Rewards" ? parseRewards : parseTaskBulletSection)(current).malformed) {
+		throw new NoticeError(`${heading} was edited by hand — open the note to add it there.`);
+	}
+	return appendTaskRows(current, [{ text, done: false }]);
+}
+
+/** Whether a note's name says all that a line does: "Name: Old Mill" in the note
+ * "Old Mill", "Monument: Obelisk" in "Monument Obelisk". */
+function saysOnly(noteName: string, { label, text, isName }: GeneratedLine): boolean {
+	return isName === true && noteName === (label.toLowerCase() === "name" ? text : `${label} ${text}`).trim();
+}
+
+/** Make a note of a result: a managed one that shows in World and can be linked
+ * from the steps, for what has a type of its own (SCHEMA.md), else a plain one in
+ * the campaign's folder. */
+export async function saveAsNote(
 	app: App,
 	campaign: CampaignModel,
-	name: string,
-	aspectLines: GeneratedResult["lines"]
+	makes: Makes | undefined,
+	result: GeneratedResult
 ): Promise<TFile> {
-	const body = replaceSection("", "Aspects", bulletsForLines(aspectLines).join("\n"));
-	return createLocationNote(app, campaign, name, body);
-}
-
-/** Quest "Save as note" (M15): a managed `type: quest` entity note — linkable
- * from scenes/chips and discoverable by type, unlike the loose markdown file
- * it used to be. The generated outline seeds the freeform body. */
-export async function saveQuestGeneratorNote(app: App, campaign: CampaignModel, result: GeneratedResult): Promise<TFile> {
-	return createQuestNote(app, campaign, result.title, `${renderMarkdown(result)}\n`);
-}
-
-/** Treasure "Save as note": a plain markdown note (no managed frontmatter —
- * treasure isn't one of SCHEMA.md's entity types) under the active campaign's
- * own folder, named after the generator's title. */
-export async function saveGeneratorNote(app: App, campaign: CampaignModel, result: GeneratedResult): Promise<TFile> {
-	const folderPath = normalizePath(parentPath(campaign.path));
-	const safeName = toSafeFilename(result.title);
-	let filePath = normalizePath(`${folderPath}/${safeName}.md`);
-	if (app.vault.getFileByPath(filePath)) {
-		filePath = normalizePath(`${folderPath}/${safeName} ${Date.now().toString(36)}.md`);
+	const title = noteNameFor(result.title);
+	const text = `${renderMarkdown(result)}\n`;
+	if (makes === "npc") {
+		const name = nameOf(result.lines);
+		return createNpcNote(app, campaign, name ? noteNameFor(name) : title, replaceSection("", "Generator notes", renderMarkdown(result)));
 	}
-	return app.vault.create(filePath, `${renderMarkdown(result)}\n`);
+	if (makes === "location") {
+		const aspects = bulletsForLines(result.lines.filter((line) => !saysOnly(title, line)));
+		return createLocationNote(app, campaign, title, replaceSection("", "Aspects", aspects.join("\n")));
+	}
+	if (makes === "quest") return createQuestNote(app, campaign, title, text);
+	return app.vault.create(freeNotePath(app, parentPath(campaign.path), title), text);
 }

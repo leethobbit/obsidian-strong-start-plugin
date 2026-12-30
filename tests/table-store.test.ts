@@ -282,3 +282,83 @@ describe("renaming a table", () => {
 		expect(vault.state.writes).toBe(0);
 	});
 });
+
+describe("generator notes", () => {
+	const pack = { lazy: { type: "pack" } };
+	const generator = (body: string, more = {}) => ({ lazy: { type: "generator", ...more }, body });
+
+	it("are read like tables, but aren't any", async () => {
+		const { store, roll } = await setup({
+			"P/Dark/Dark.md": pack,
+			"P/Dark/Tavern.md": generator("Prose.\n\n- Name: {{names}}\n  - mine\n- 2x Drink: {{drinks}}"),
+			"G/Quest 10.md": generator("- What: {{names}}", { makes: "Quest", later: 1 }),
+			"G/Quest 2.md": generator("- What: {{names}}", { makes: "dungeon" }),
+			"T/Names.md": note("- Ann {{tavern}}"),
+		});
+		expect(store.userTables().map(({ name }) => name)).toEqual(["Names"]);
+		expect(roll("tavern")).toBeUndefined();
+		expect(roll("names")).toBe("Ann {{tavern}}");
+		expect(store.generators().map(({ label, makes, pack, path }) => [label, makes, pack, path])).toEqual([
+			["Quest 2", undefined, undefined, "G/Quest 2.md"],
+			["Quest 10", "quest", undefined, "G/Quest 10.md"],
+			["Tavern", undefined, "P/Dark/Dark.md", "P/Dark/Tavern.md"],
+		]);
+		expect(store.generators()[2].lines.map(({ label }) => label)).toEqual(["Name", "Drink", "Drink"]);
+		expect(store.generatorNote("G/Quest 10.md")).toEqual({ path: "G/Quest 10.md", name: "Quest 10", rows: [{ text: "What: {{names}}" }], makes: "quest" });
+		expect([store.generatorNote("T/Names.md"), store.generatorNote("gone.md")]).toEqual([null, null]);
+	});
+
+	it("are only their list, whatever table is in the note", async () => {
+		const { store } = await setup({ "G/Tavern.md": generator("| d2 | Idea |\n|---|---|\n| 1-2 | a fight |\n\n- Name: {{names}}") });
+		expect(store.generatorNote("G/Tavern.md")?.rows).toEqual([{ text: "Name: {{names}}" }]);
+	});
+
+	it("follow their note: into a pack, and into a table", async () => {
+		const { vault, store, rename } = await setup({ "P/Dark/Dark.md": pack, "G/Tavern.md": generator("- {{names}}") });
+		let refreshed = 0;
+		store.setOnRefresh(() => void refreshed++);
+		await rename("G/Tavern.md", "P/Dark/Tavern.md");
+		expect(store.generators()[0].pack).toBe("P/Dark/Dark.md");
+		await rename("P/Dark/Dark.md", "P/Dark.md");
+		expect(store.generators()[0]).toMatchObject({ pack: "P/Dark.md", label: "Tavern" });
+		expect(refreshed).toBe(2);
+		await vault.app.vault.process(vault.app.vault.getFileByPath("P/Dark/Tavern.md")!, (text) => text.replace('"generator"', '"table"'));
+		await store.ensureFresh();
+		expect([store.generators().length, store.userTables().length]).toEqual([0, 1]);
+	});
+
+	it("keep the id of a table they name when it's renamed, and have none themselves", async () => {
+		const { vault, store, rename } = await setup({
+			"G/Tavern.md": generator("- Name: {{names}}"),
+			"T/Names.md": note("- Ann"),
+			"T/Road.md": note("- {{tavern}}"),
+		});
+		await rename("T/Names.md", "T/People.md");
+		expect(vault.lazy("T/People.md")).toEqual({ type: "table", tableId: "names" });
+		await rename("G/Tavern.md", "G/Inn.md");
+		expect(vault.lazy("G/Inn.md")).toEqual({ type: "generator" });
+		expect(store.generators().map(({ label }) => label)).toEqual(["Inn"]);
+	});
+
+	it("that can't be read are named as what they are", async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal("window", globalThis);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const { vault, store } = await setup({ "G/Inn.md": generator("- a"), "T/A.md": note("- a"), "T/B.md": note("- b") });
+		const read = vault.app.vault.cachedRead;
+		const said = async (...paths: string[]) => {
+			notices.length = 0;
+			vault.app.vault.cachedRead = () => Promise.reject(new Error("in the cloud"));
+			for (const path of paths) vault.app.vault.getFileByPath(path)!.stat.mtime++;
+			await store.ensureFresh();
+			vault.app.vault.cachedRead = read;
+			await store.ensureFresh();
+			return [...notices];
+		};
+		expect(await said("G/Inn.md")).toEqual(['Couldn\'t read the generator "Inn". Trying again every few seconds.']);
+		expect(await said("G/Inn.md", "T/A.md", "T/B.md")).toEqual(["Couldn't read 3 tables and generators. Trying again every few seconds."]);
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+});

@@ -19,6 +19,7 @@ import {
 	type QuestFm,
 } from "../src/roster/entity-schema";
 import { readTableFm, writeTableFm, type TableFm } from "../src/tables/table-schema";
+import { MAKES, readGeneratorFm, writeGeneratorFm, type GeneratorFm } from "../src/generators/generator-schema";
 
 /**
  * `read(prune(write(model)))` round-trip, per codec — the shape a note
@@ -220,6 +221,18 @@ describe("codec write -> prune -> read round trips", () => {
 
 		it("edge model: no tableId", () => {
 			expect(roundTrip({ tableId: undefined })).toEqual({ tableId: undefined });
+		});
+	});
+
+	describe("generator", () => {
+		const roundTrip = (model: GeneratorFm) => readGeneratorFm(pruneEmpty(writeGeneratorFm(model)));
+
+		it("says what it makes, or nothing", () => {
+			for (const makes of [...MAKES, undefined]) expect(roundTrip({ makes })).toEqual({ makes });
+			expect(pruneEmpty(writeGeneratorFm({}))).toEqual({ type: "generator" });
+			expect(readGeneratorFm({ type: "generator", makes: " NPC " })).toEqual({ makes: "npc" });
+			expect(readGeneratorFm({ type: "generator", makes: ["npc"] })).toEqual({ makes: "npc" });
+			expect(readGeneratorFm({ type: "generator", makes: "dungeon" })).toEqual({ makes: undefined });
 		});
 	});
 });

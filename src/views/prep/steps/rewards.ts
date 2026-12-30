@@ -1,4 +1,5 @@
-import { generateTreasure } from "../../../generators/treasure";
+import { TREASURE } from "../../../generators/built-in";
+import { generate } from "../../../generators/generate";
 import { oneLiner } from "../../../generators/types";
 import { REWARD_LIST } from "../../../sessions/rewards";
 import { renderRollButton } from "../../roll-chip";
@@ -28,7 +29,7 @@ export function renderRewardsStep(container: HTMLElement, ctx: StepContext): voi
 			roll: () => {
 				const registry = ctx.plugin.tables;
 				if (!registry) return null;
-				return { text: oneLiner(generateTreasure(registry, ctx.plugin.rng)), trace: [] };
+				return { text: oneLiner(generate(TREASURE, registry, ctx.plugin.rng)), trace: [] };
 			},
 		}),
 		onInsert: (text) => handle.addRow(text),

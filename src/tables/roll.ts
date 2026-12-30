@@ -5,7 +5,7 @@
 // output rather than throwing — this module never surfaces an error, it
 // just fails soft (the GM sees `{{whatever}}` verbatim and can fix the table).
 
-import { rollDice } from "./dice";
+import { parseDice, rollDice } from "./dice";
 import type { TableRegistry } from "./registry";
 import type { RollResult, RollTable, TableRow } from "./types";
 
@@ -17,6 +17,12 @@ export function placeholders(text: string): string[] {
 	return [...text.matchAll(PLACEHOLDER_RE)].map((match) => match[1].trim());
 }
 
+/** What to write in braces to roll on this table. By its id "d20-1" would be
+ * dice, by its name "d20 1" it isn't. */
+export function nameInBraces({ id, name }: Pick<RollTable, "id" | "name">): string {
+	return parseDice(id) === null ? id : name;
+}
+
 /** Roll on a table: one of the registry's, or whatever has that id there. */
 export function rollTable(what: string | RollTable, registry: TableRegistry, rng: () => number): RollResult | null {
 	const table = typeof what === "string" ? registry.get(what) : what;
@@ -24,6 +30,21 @@ export function rollTable(what: string | RollTable, registry: TableRegistry, rng
 	const trace: RollResult["trace"] = [];
 	const text = expandTable(table, typeof what === "string" ? what : table.id, registry, rng, 0, new Set(), trace);
 	return text === null ? null : { text, trace };
+}
+
+/** Roll what is in the braces of a text that isn't a table's entry. `from`: the
+ * pack it is in, if any, whose tables count first. */
+export function rollText(text: string, registry: TableRegistry, rng: () => number, from: Pick<RollTable, "pack">): string {
+	return expandText(text, from, registry, rng, 0, new Set(), []);
+}
+
+/** The names in a text's braces that nothing can be rolled for: no such table,
+ * or one without entries. */
+export function unrollable(text: string, registry: TableRegistry, from: Pick<RollTable, "pack">): string[] {
+	return placeholders(text).filter((name) => {
+		const table = name.length > 0 && parseDice(name) === null ? registry.get(name, from) : null;
+		return table !== null && totalWeight(table?.rows ?? []) <= 0;
+	});
 }
 
 /** "d6 · 3 entries": the die that a table stands for, weights included. */
@@ -67,7 +88,19 @@ function expandTable(
 	if (picked === null) return null;
 
 	trace.push({ tableId: calledAs, result: picked });
-	return picked.replace(PLACEHOLDER_RE, (match, rawToken: string) => {
+	return expandText(picked, table, registry, rng, depth + 1, new Set([...stack, table]), trace);
+}
+
+function expandText(
+	text: string,
+	from: Pick<RollTable, "pack">,
+	registry: TableRegistry,
+	rng: () => number,
+	depth: number,
+	stack: ReadonlySet<RollTable>,
+	trace: RollResult["trace"]
+): string {
+	return text.replace(PLACEHOLDER_RE, (match, rawToken: string) => {
 		const token = rawToken.trim();
 		if (token.length === 0) return match;
 
@@ -80,7 +113,7 @@ function expandTable(
 		}
 
 		// No such table, no rows, a circle, or too deep: leave it as written.
-		const next = registry.get(token, table);
-		return (next && expandTable(next, token, registry, rng, depth + 1, new Set([...stack, table]), trace)) ?? match;
+		const next = registry.get(token, from);
+		return (next && expandTable(next, token, registry, rng, depth, stack, trace)) ?? match;
 	});
 }
