@@ -382,9 +382,12 @@ export class CampaignStore extends Component {
 	 * packs, each with the pack it is in. */
 	cards(): CardNote[] {
 		const packs = this.packs();
+		const copies = this.packNotes(packs).flatMap(({ path, says }) => (says.copyOf === undefined ? [] : path));
 		const inVault = [...this.index.values()].flatMap(({ type, path, fm }) => {
 			const card = type === "card" ? readCardFm(fm) : null;
-			return card ? [{ path, places: cardPlaces(card), pack: packOf(packs, path) }] : [];
+			if (!card) return [];
+			const pack = packOf(packs, path);
+			return [{ path, places: cardPlaces(card), pack, startsClosed: pack !== undefined && copies.includes(pack) }];
 		});
 		return [...inVault, ...this.builtIn.cards()];
 	}

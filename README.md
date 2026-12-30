@@ -71,6 +71,8 @@ This plugin includes content from the [Lazy GM's Resource Document](https://slyf
 
 This work includes material taken from the [Lazy GM's 5e Monster Builder Resource Document](https://slyflourish.com/lazy_5e_monster_building_resource_document.html) written by Teos Abadía of [Alphastream.org](https://alphastream.org), Scott Fitzgerald Gray of [Insaneangel.com](https://insaneangel.com), and Michael E. Shea of [SlyFlourish.com](https://slyflourish.com), available under a [Creative Commons Attribution 4.0 International License](http://creativecommons.org/licenses/by/4.0/). (That document powers the 5e module's monster builder and its reference tables, and likewise includes material from the SRD 5.1, CC-BY 4.0.)
 
+This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. (That is the "D&D 2024" pack: its rules, magic items and trinkets are from that document, shortened and rearranged. Its encounters are the plugin's own, made of monsters in it.)
+
 ## License
 
-MIT — see [LICENSE](LICENSE). Embedded content from the Lazy GM's Resource Document and the Lazy GM's 5e Monster Builder Resource Document remains CC-BY 4.0 as noted above.
+MIT — see [LICENSE](LICENSE). Embedded content from the Lazy GM's Resource Document, the Lazy GM's 5e Monster Builder Resource Document and the System Reference Document 5.2.1 remains CC-BY 4.0 as noted above.

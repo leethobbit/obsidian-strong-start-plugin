@@ -9,10 +9,12 @@ export interface CardNote {
 	places: readonly CardPlace[];
 	/** Path of the note of the pack it is in. */
 	pack?: string;
+	/** Of a built-in pack or a copy of one: the GM didn't choose this card by
+	 * itself, so it is a closed line until they open it. */
+	startsClosed?: boolean;
 }
 
-export interface ShownCard {
-	path: string;
+export interface ShownCard extends Pick<CardNote, "path" | "startsClosed"> {
 	label: string;
 }
 
@@ -34,7 +36,7 @@ export function cardsIn(place: CardPlace, cards: readonly CardNote[], packsInUse
 		const others = shown.filter((_, j) => j !== i && names[j] === names[i]);
 		const isPackShared = !isBuiltIn(card.path) && others.some((other) => packOfCard(other).toLowerCase() === packOfCard(card).toLowerCase());
 		const from = isPackShared ? card.path.slice(0, Math.max(0, card.path.lastIndexOf("/"))) : packOfCard(card);
-		return { path: card.path, label: others.length > 0 && from.length > 0 ? `${name} (${from})` : name };
+		return { path: card.path, label: others.length > 0 && from.length > 0 ? `${name} (${from})` : name, startsClosed: card.startsClosed };
 	});
 }
 

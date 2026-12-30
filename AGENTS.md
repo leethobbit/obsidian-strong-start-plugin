@@ -100,7 +100,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Make notes of a built-in pack | `planCopy`, `writeCopy` (`src/tables/copy-pack.ts`), then `usePackCopy`; the dialog: `CopyPackModal` |
 | Turn notes into tables or a folder into a pack | `markAsTables`, `makePackNote` (`src/tables/make-pack.ts`); the dialog: `MakePackModal` |
 | A list of tables for the GM to pick from | `withoutHidden(tables.all(), plugin.hiddenBuiltIns())` (`src/tables/registry.ts`). `all()` itself keeps the categories a campaign hides: the treasure generator goes by it |
-| Which reference cards show in a place | `CampaignStore.cardsOf(campaign, place)`; draw them with `ReferenceCards` (`src/views/reference-cards.ts`). A new place: `CARD_PLACES` in `card-schema.ts`, plus SCHEMA.md |
+| Which reference cards show in a place | `CampaignStore.cardsOf(campaign, place)`; draw them with `ReferenceCards` (`src/views/reference-cards.ts`). Those of a built-in pack, or of a copy of one, start closed. A new place: `CARD_PLACES` in `card-schema.ts`, plus SCHEMA.md |
 | Make an ordinary note something of the plugin's, or undo it | `patchOrDropLazyFrontmatter` (`src/lib/frontmatter.ts`); reference cards: `setCardPlaces`. Decide inside the write: another device can have changed the note since the dialog opened |
 | A section that is dear to build (reads a note) | `renderCollapsibleSection` with `{ whenOpen: true }`; closed at first: `new SectionState(true)` |
 | A checkbox with a line of explanation | `renderBoxRow` (`src/views/panel-kit.ts`) |

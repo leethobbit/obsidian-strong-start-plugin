@@ -1,5 +1,5 @@
 import { canLinkByPath } from "../../lib/note-link";
-import type { PackLicence } from "../../tables/built-in-packs";
+import { creditOf, type PackLicence } from "../../tables/built-in-packs";
 import { STEP_TABLES, type StepTable } from "../../tables/pack-schema";
 import { packName, packTitle, tablesSaid, type PackNote } from "../../tables/packs";
 import type { TableRegistry } from "../../tables/registry";
@@ -106,7 +106,7 @@ export function renderPackRow(
 	const why = nameEl.createDiv({ cls: "strong-start-hint" });
 	// Not in the label: a screen reader would read all of it out with the box.
 	if (licence) {
-		const noticeEl = container.createDiv({ cls: "strong-start-hint strong-start-foundation-pack-licence", text: `${licence.notice} ` });
+		const noticeEl = container.createDiv({ cls: "strong-start-hint strong-start-foundation-pack-licence", text: `${creditOf(licence)} ` });
 		noticeEl.createEl("a", { text: licence.title, href: licence.url, attr: { target: "_blank", rel: "noopener" } });
 	}
 	return { box, el, explain: (text) => why.setText(text) };

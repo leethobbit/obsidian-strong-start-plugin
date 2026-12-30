@@ -60,11 +60,15 @@ export class ReferenceCards {
 	async render(container: HTMLElement, scope: Component, cards: readonly ShownCard[]): Promise<void> {
 		this.unread.clear();
 		const texts: Promise<void>[] = [];
-		for (const { path, label } of cards) {
+		for (const { path, label, startsClosed } of cards) {
 			const source = findNote(this.view.app, path) ?? this.view.plugin.builtInPacks.noteAt(path);
 			if (!source) continue; // just deleted: a redraw is on its way
-			const key = this.keys.get(source) ?? `card-${++this.lastKey}`;
-			this.keys.set(source, key);
+			let key = this.keys.get(source);
+			if (key === undefined) {
+				key = `card-${++this.lastKey}`;
+				this.keys.set(source, key);
+				if (startsClosed && !this.sections.isCollapsed(key)) this.sections.toggle(key);
+			}
 			const build = (el: HTMLElement): void => {
 				el.addClass("strong-start-reference-card");
 				el.setAttribute("data-key", key);

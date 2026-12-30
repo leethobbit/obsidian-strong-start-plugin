@@ -1,4 +1,5 @@
 import { Notice, SearchComponent, setIcon, type Component } from "obsidian";
+import { creditOf } from "../../tables/built-in-packs";
 import { parseDice } from "../../tables/dice";
 import { nameInBraces, rollTable, tableSize } from "../../tables/roll";
 import { isBuiltIn, packName, packTitle, tableKey, withLastingId } from "../../tables/packs";
@@ -566,6 +567,11 @@ export class TablesPanel {
 			href: MONSTER_BUILDER_ATTRIBUTION_URL,
 			attr: { target: "_blank", rel: "noopener" },
 		});
+		const { plugin } = this.view;
+		for (const pack of plugin.packsInUse().flatMap((path) => plugin.builtInPacks.at(path) ?? [])) {
+			footer.createSpan({ text: ` The pack ${pack.name}: ${creditOf(pack.licence)} ` });
+			footer.createEl("a", { text: `Read the ${pack.licence.title}`, href: pack.licence.url, attr: { target: "_blank", rel: "noopener" } });
+		}
 	}
 
 	/** The table as it is by now: its note can have changed since it was drawn. */

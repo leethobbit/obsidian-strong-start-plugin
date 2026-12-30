@@ -39,7 +39,7 @@ lazyCampaign:
 
 `packs` names the packs whose tables, generators and reference cards the campaign shows (see "Pack"). The order counts: if two of them have a table with the same id, the first one's is used. Only pack notes count, so a link that also fits the campaign itself, or a location, means the pack. The plugin always writes the path (`[[Packs/Shadowdark/Shadowdark|Shadowdark]]`), unless there is one of `# ^ | [ ]` in it, which no link can have. A name alone, written by hand, works too; if it fits several packs, the one whose folder the campaign note is in counts, then the one that Obsidian leads to, then the first by path. A link that leads to no pack is kept and does nothing: unlike a campaign link, a path is never taken for a pack somewhere else that only has the same name (it is enough if the end of the pack's path is the same). The one exception is a path to a campaign, or to a note that belongs to one, such as a location: Obsidian itself writes it when it takes the name for that note, so the name at its end counts. No pack is matched by `system`, but it has a say in whether the 5e tools show, and a built-in pack for those is on where they do (see "Built-in packs").
 
-An entry `built-in:<id>` (`built-in:draw-steel`) names a pack that is in the plugin's code (see "Built-in packs"). The ids never change. An entry that this version of the plugin doesn't know is kept and does nothing.
+An entry `built-in:<id>` (`built-in:dnd-2024`) names a pack that is in the plugin's code (see "Built-in packs"). The ids never change. An entry that this version of the plugin doesn't know is kept and does nothing.
 
 `hiddenBuiltIns` lists categories (`characters | places | plots | items | monsters`) whose built-in tables the campaign's lists leave out. Entries that are none of these are skipped and kept. It is only about those lists: prep, the generators and `{{...}}` still find the tables, and the GM's own tables and those of packs are listed whatever their `category`.
 
@@ -253,7 +253,7 @@ lazyCampaign:
   encounterTables: [level-1, level-2]
                                 # the tables behind "Roll an encounter" on the monsters step
   treasureTable: treasure       # the table behind "Roll treasure" on the rewards step
-  copyOf: built-in:draw-steel   # written by "Copy to my vault": what it is a copy of
+  copyOf: built-in:dnd-2024     # written by "Copy to my vault": what it is a copy of
 ```
 
 A pack is a folder with a pack note in it. It is called what the note is called, and the body is the author's. Every `type: table`, `type: generator` and `type: card` note in that folder or below belongs to the pack, by its place alone, so that a folder copied into the vault works at once; if pack notes are nested, the nearest one counts, and the inner pack stands on its own: the outer one's tables aren't its own, and a campaign picks each by itself. Of two pack notes in one folder the one with the shorter name has the tables, so that a copy ("Dark 1", "Copy of Dark") doesn't take them from the original; if both are as long, the first by path. A table moved out of the folder is one of the GM's own again. A pack note in the vault's root has no folder of its own, and no tables.
@@ -268,7 +268,7 @@ If a campaign uses several packs, the first in `packs` that has a field counts, 
 
 A pack's tables show, and replace built-ins, only in campaigns that name the pack in `packs`. All other custom tables are the GM's own and show in every campaign.
 
-**Built-in packs** are in the plugin's code (`src/content/packs/`), not in the vault, and work like any other: the same tables, generators, cards and fields. A campaign names one as `built-in:<id>`. One that belongs to the 5e tools is also on without being named, wherever a campaign shows them, after the packs that the campaign names; where they are switched off in the settings it is neither listed nor used, though a campaign's entry for it stays. The GM's own tables find what is in a built-in pack only where it is used. "Copy to my vault" makes ordinary notes of a pack in a folder of its own, `Packs/<name>` in the campaigns folder, and only when asked. Nothing ties that copy to the original but `copyOf`: if a campaign names a pack with it, the pack it was copied from isn't on by itself there. Removing `copyOf` brings that one back beside the copy.
+**Built-in packs** are in the plugin's code (`src/content/packs/`), not in the vault, and work like any other: the same tables, generators, cards and fields. A campaign names one as `built-in:<id>`. One that belongs to the 5e tools is also on without being named, wherever a campaign shows them, after the packs that the campaign names; where they are switched off in the settings it is neither listed nor used, though a campaign's entry for it stays. The GM's own tables find what is in a built-in pack only where it is used. "Copy to my vault" makes ordinary notes of a pack in a folder of its own, `Packs/<name>` in the campaigns folder, and only when asked. Nothing ties that copy to the original but `copyOf`: if a campaign names a pack with it, the pack it was copied from isn't on by itself there. It also keeps the copy's reference cards closed until the GM opens them, as the built-in ones are. Removing `copyOf` brings the original back beside the copy.
 
 ## Secret carry-over semantics
 

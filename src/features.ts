@@ -28,7 +28,7 @@ export const FEATURES: readonly FeatureDescriptor[] = [
 		id: "dnd5e",
 		label: "5e module",
 		description:
-			"The encounter benchmark, improvised DCs and damage, the monster builder with its reference tables, difficulty dials, and the tables of 5e monsters, spells, magic items and stress effects. Campaigns whose system is another game don't show them; the foundation tab can change that.",
+			"The encounter benchmark, improvised DCs and damage, the monster builder with its reference tables, difficulty dials, the tables of 5e monsters, spells, magic items and stress effects, and the D&D 2024 pack. Campaigns whose system is another game don't show them; the foundation tab can change that.",
 		is5e: true,
 	},
 	{

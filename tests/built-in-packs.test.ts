@@ -30,7 +30,7 @@ const COPY = "Campaigns/Packs/Sea of Fire/Sea of Fire.md";
 const DARK = "Packs/Dark/Dark.md";
 const MILL = "C/Mill/Mill.md";
 const SETTINGS = { campaignRoot: "Campaigns" };
-/** As the D&D pack is going to be: on where 5e shows. */
+/** As the D&D pack is: on where 5e shows. */
 const FOR_5E: BuiltInPack = { ...SAMPLE_PACK, feature: "dnd5e", isSystem: undefined };
 
 const campaign = (packs?: unknown, more = {}) => ({ lazy: { type: "campaign", id: "c-1", ...(packs === undefined ? {} : { packs }), ...more }, body: "Text" });
@@ -83,7 +83,7 @@ describe("a pack in the plugin's code", () => {
 		const all = setup({ [MILL]: campaign(["[[Dark]]", "built-in:sea-of-fire"]) });
 		expect(all.packsOf()).toEqual([DARK, FIRE]);
 		expect(all.store().packSays(all.model(), "monstersName")).toBe("Adversaries");
-		expect(all.store().cardsOf(all.model(), "monsters")).toEqual([{ path: "built-in:sea-of-fire/Rules/Dying.md", label: "Dying" }]);
+		expect(all.store().cardsOf(all.model(), "monsters")).toEqual([{ path: "built-in:sea-of-fire/Rules/Dying.md", label: "Dying", startsClosed: true }]);
 
 		const { tables, generators, cards, forSteps } = await yields(all, FIRE);
 		expect(tables.map(({ name, id }) => [name, id])).toEqual([["Hoard", "hoard"], ["Precious stones", "gem"], ["Rank 1", "rank-1"], ["Rank 2", "rank-2"], ["Weather", "weather"]]);
@@ -201,6 +201,18 @@ describe("a copy of a built-in pack", () => {
 		expect(await yields(all, COPY)).toEqual(await yields(all, FIRE));
 	});
 
+	it("has its cards closed at first, like the original, and leaves the GM's own open", async () => {
+		const all = setup({ "P/Dark/Dark.md": { lazy: { type: "pack" } }, "P/Dark/Hex.md": { lazy: { type: "card" } }, "House rules.md": { lazy: { type: "card" } } });
+		await writeCopy(all.vault.app, planCopy(all.vault.app, SETTINGS, SAMPLE_PACK), new Set());
+		const shown = cardsIn("run", all.store().cards(), ["P/Dark/Dark.md", COPY, FIRE]);
+		expect(shown.map(({ label, startsClosed }) => [label, startsClosed === true])).toEqual([
+			["House rules", false],
+			["Hex", false],
+			["Dying (Sea of Fire)", true],
+			["Dying (Sea of Fire · built in)", true],
+		]);
+	});
+
 	it("never goes into a folder with something in it, whatever its case", async () => {
 		const { vault } = setup({ "campaigns/packs/sea of fire/Mine.md": { body: "Mine" } });
 		const second = planCopy(vault.app, SETTINGS, SAMPLE_PACK);
@@ -296,8 +308,7 @@ describe("a copy of a built-in pack", () => {
 	});
 });
 
-// The content itself. The made-up pack goes along, so that these checks are
-// tried out before there is a real one.
+// The content itself. The made-up pack goes along: it has some of everything.
 describe.each([SAMPLE_PACK, ...BUILT_IN_PACKS])("the pack $name", (pack) => {
 	const builtIn = new BuiltInPacks([pack]);
 	const path = [...builtIn.paths()][0];

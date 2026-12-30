@@ -21,7 +21,7 @@ export interface BuiltInPack {
 	id: string;
 	/** Also the name of a copy's folder and note. */
 	name: string;
-	/** What is in it, for the note of a copy. */
+	/** What is in it, and what was changed about the text, for the note of a copy. */
 	about: string;
 	licence: PackLicence;
 	/** What a pack's note says about the steps. */
@@ -36,6 +36,8 @@ export interface BuiltInPack {
 export interface PackLicence {
 	/** Word for word what the licence asks for. */
 	notice: string;
+	/** What was done to the text, if the licence wants that told. */
+	changes?: string;
 	/** What the link to it is called. */
 	title: string;
 	url: string;
@@ -49,6 +51,11 @@ export interface BuiltInNote {
 	fm: ({ type: "table" } & TableFm) | ({ type: "generator" } & GeneratorFm) | { type: "card"; showIn?: CardPlace[] };
 	/** Without links to other notes: they would lead nowhere outside a copy. */
 	body: string;
+}
+
+/** Wherever the plugin credits a pack. In a copy's note, `about` has to say what was changed. */
+export function creditOf({ notice, changes }: PackLicence): string {
+	return changes === undefined ? notice : `${notice} ${changes}`;
 }
 
 /** What says which features a campaign shows. */
@@ -130,7 +137,7 @@ export class BuiltInPacks {
 		return this.read().cards;
 	}
 
-	/** Once, when it is first asked for: not while Obsidian starts. */
+	/** Once, when it is first asked for: when the layout is ready, not before. */
 	private read(): Contents {
 		this.contents ??= contentsOf(this.packs);
 		return this.contents;
@@ -154,7 +161,7 @@ function contentsOf(all: readonly BuiltInPack[]): Contents {
 			notes.set(path, note);
 			const card = note.fm.type === "card" ? readCardFm(note.fm) : null;
 			if (card) {
-				cards.push({ path, places: cardPlaces(card), pack: packPath });
+				cards.push({ path, places: cardPlaces(card), pack: packPath, startsClosed: true });
 				continue;
 			}
 			const { table, generator } = readRollNote({ path, name: note.name, pack: packPath }, { ...note.fm }, note.body);

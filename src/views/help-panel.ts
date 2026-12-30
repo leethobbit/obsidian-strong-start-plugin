@@ -12,6 +12,7 @@ import {
 } from "../content/attribution";
 import { featureShown } from "../features";
 import { WelcomeModal } from "../help/welcome-modal";
+import { creditOf } from "../tables/built-in-packs";
 import type { LazyCampaignView } from "./lazy-view";
 
 /** One-liner per step, keyed by the frozen step id (SCHEMA.md) — presentational
@@ -130,6 +131,10 @@ export class HelpPanel {
 			href: MONSTER_BUILDER_ATTRIBUTION_URL,
 			attr: { target: "_blank", rel: "noopener" },
 		});
+		for (const { name, licence } of this.view.plugin.builtInPacks.all()) {
+			card.createEl("p", { text: `The pack ${name}: ${creditOf(licence)}` });
+			card.createEl("a", { text: `Read the ${licence.title}`, href: licence.url, attr: { target: "_blank", rel: "noopener" } });
+		}
 
 		const linksRow = card.createDiv({ cls: "strong-start-help-links-row" });
 

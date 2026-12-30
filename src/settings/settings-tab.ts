@@ -9,6 +9,7 @@ import {
 	MONSTER_BUILDER_ATTRIBUTION_TEXT,
 	MONSTER_BUILDER_ATTRIBUTION_URL,
 } from "../content/attribution";
+import { creditOf } from "../tables/built-in-packs";
 
 /** Prefix of a feature toggle's control key; the rest is the feature's id. */
 const FEATURE_KEY = "feature:";
@@ -99,7 +100,7 @@ export class LazyCampaignPluginSettingTab extends PluginSettingTab {
 					// Also those whose feature is off: they are in the plugin all the same.
 					...this.plugin.builtInPacks.all().map(({ name, licence }) => ({
 						name: `${name} pack`,
-						desc: attribution(licence.notice, licence.title, licence.url),
+						desc: attribution(creditOf(licence), licence.title, licence.url),
 					})),
 				],
 			},
