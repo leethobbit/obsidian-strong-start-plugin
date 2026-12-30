@@ -73,6 +73,8 @@ This work includes material taken from the [Lazy GM's 5e Monster Builder Resourc
 
 This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. (That is the "D&D 2024" pack: its rules, magic items and trinkets are from that document, shortened and rearranged. Its encounters are the plugin's own, made of monsters in it.)
 
+Strong Start is an independent product published under the DRAW STEEL Creator License and is not affiliated with MCDM Productions, LLC. DRAW STEEL © 2026 MCDM Productions, LLC. The license is at https://mcdm.gg/DS-license. (That is for the "Draw Steel" pack: its rules and treasures are from *Draw Steel: Heroes* and *Draw Steel: Monsters*, shortened and rearranged. Its encounters are the plugin's own, made of monsters from the second book.)
+
 ## License
 
-MIT — see [LICENSE](LICENSE). Embedded content from the Lazy GM's Resource Document, the Lazy GM's 5e Monster Builder Resource Document and the System Reference Document 5.2.1 remains CC-BY 4.0 as noted above.
+MIT — see [LICENSE](LICENSE). Embedded content from the Lazy GM's Resource Document, the Lazy GM's 5e Monster Builder Resource Document and the System Reference Document 5.2.1 remains CC-BY 4.0 as noted above. The text from Draw Steel (`src/content/packs/draw-steel.ts`, also in `main.js`, and `tests/support/draw-steel-monsters.ts`) stays under the DRAW STEEL Creator License, not MIT.

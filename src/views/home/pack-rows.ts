@@ -21,7 +21,7 @@ export interface PackChoice {
 	licence?: PackLicence;
 }
 
-const TABLE_FOR: Record<StepTable, string> = { encounterTables: "encounter table", treasureTable: "treasure table" };
+const TABLE_FOR: Record<StepTable, string> = { encounterTables: "encounter table", treasureTables: "treasure table" };
 
 /** The packs to pick from: those in the vault by name, then the built-in ones. */
 export function packChoices(plugin: LazyCampaignPlugin): PackChoice[] {

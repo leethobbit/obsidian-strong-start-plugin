@@ -6,5 +6,6 @@
 
 import type { BuiltInPack } from "../../tables/built-in-packs";
 import { DND_2024 } from "./dnd-2024";
+import { DRAW_STEEL } from "./draw-steel";
 
-export const BUILT_IN_PACKS: readonly BuiltInPack[] = [DND_2024];
+export const BUILT_IN_PACKS: readonly BuiltInPack[] = [DND_2024, DRAW_STEEL];

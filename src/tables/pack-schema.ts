@@ -14,16 +14,16 @@ export interface PackFm {
 	/** What it calls a character's level, and how far that goes. */
 	levelName?: string;
 	maxLevel?: number;
-	/** What "Roll an encounter" and "Roll treasure" roll on: the id or name of a
-	 * table (`TableRegistry.inPack`). Of several for encounters the GM picks one:
-	 * no table is right for characters of every level. */
+	/** What "Roll an encounter" and "Roll treasure" roll on: the ids or names of
+	 * tables (`TableRegistry.inPack`). Of several the GM picks one: no table is
+	 * right for characters of every level. */
 	encounterTables?: string[];
-	treasureTable?: string;
+	treasureTables?: string[];
 	/** The built-in pack that it was copied from ("built-in:draw-steel"). */
 	copyOf?: string;
 }
 
-export const STEP_TABLES = ["encounterTables", "treasureTable"] as const;
+export const STEP_TABLES = ["encounterTables", "treasureTables"] as const;
 export type StepTable = (typeof STEP_TABLES)[number];
 
 export function readPackFm(fm: unknown): PackFm | null {
@@ -34,7 +34,7 @@ export function readPackFm(fm: unknown): PackFm | null {
 		levelName: readName(source.levelName),
 		maxLevel: readLevel(source.maxLevel) || undefined, // up to 0 says nothing
 		encounterTables: readTables(source.encounterTables),
-		treasureTable: readTable(source.treasureTable),
+		treasureTables: readTables(source.treasureTables),
 		copyOf: readCopyOf(source.copyOf),
 	};
 }
@@ -72,7 +72,7 @@ export function writePackFm(model: PackFm): Record<string, unknown> {
 		levelName: model.levelName ?? "",
 		maxLevel: model.maxLevel ?? "",
 		encounterTables: model.encounterTables ?? [],
-		treasureTable: model.treasureTable ?? "",
+		treasureTables: model.treasureTables ?? [],
 		copyOf: model.copyOf ?? "",
 	};
 }

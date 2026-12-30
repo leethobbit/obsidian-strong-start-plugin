@@ -53,9 +53,10 @@ interface PersistedData {
 		runBottomTab?: "log" | "notes";
 		/** Run mode's session clocks — see `lib/run-clock.ts`. */
 		runClocks?: readonly RunClock[];
-		/** By campaign id: the encounter table that Prep rolls on, of several that
-		 * its pack names. As the pack's note has it. */
+		/** By campaign id: the encounter and the treasure table that Prep rolls on,
+		 * of several that its pack names. As the pack's note has it. */
 		encounterTables?: Record<string, string>;
+		treasureTables?: Record<string, string>;
 	};
 	hints: {
 		dismissed: string[];
@@ -518,15 +519,15 @@ export default class LazyCampaignPlugin extends Plugin {
 		return store && tables ? namedTables(store.packNotes(store.packsOf(campaign)), what, tables) : [];
 	}
 
-	/** Of several encounter tables, the one that was picked last in this campaign;
-	 * the first one until then. */
-	encounterTable(campaign: CampaignModel): NamedTable | undefined {
-		const tables = this.stepTables(campaign, "encounterTables");
-		return tables.find(({ name }) => name === this.ui.encounterTables?.[campaign.id]) ?? tables[0];
+	/** Of several of those, the one that was picked last in this campaign; the first
+	 * one until then. */
+	stepTable(campaign: CampaignModel, what: StepTable): NamedTable | undefined {
+		const tables = this.stepTables(campaign, what);
+		return tables.find(({ name }) => name === this.ui[what]?.[campaign.id]) ?? tables[0];
 	}
 
-	pickEncounterTable(campaign: CampaignModel, name: string): void {
-		this.ui.encounterTables = { ...this.ui.encounterTables, [campaign.id]: name };
+	pickStepTable(campaign: CampaignModel, what: StepTable, name: string): void {
+		this.ui[what] = { ...this.ui[what], [campaign.id]: name };
 		void this.persist();
 	}
 

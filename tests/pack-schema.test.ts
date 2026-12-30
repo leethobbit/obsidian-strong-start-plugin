@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CampaignStore } from "../src/campaigns/campaign-store";
 import { applyLazyPatch, withEdits } from "../src/lib/frontmatter";
 import { pruneEmpty } from "../src/lib/lazy-list";
-import { PACK_CODEC, readPackFm, writePackFm, type PackFm, type StepTable } from "../src/tables/pack-schema";
-import { firstSaid, namedTables, nameInPack, tableLabel, type PackNote } from "../src/tables/packs";
+import { PACK_CODEC, readPackFm, STEP_TABLES, writePackFm, type PackFm, type StepTable } from "../src/tables/pack-schema";
+import { firstSaid, namedTables, nameInPack, tableLabel, withTicked, type PackNote } from "../src/tables/packs";
 import { buildRegistry } from "../src/tables/registry";
 import type { RollTable } from "../src/tables/types";
 import { fakeVault } from "./support/fake-vault";
@@ -21,7 +21,7 @@ describe("what a pack note says", () => {
 	});
 
 	it("comes back as it was written", () => {
-		const says: PackFm = { monstersName: "Adversaries", levelName: "Rank", maxLevel: 10, encounterTables: ["encounters", "Level 2"], treasureTable: "treasure", copyOf: "built-in:draw-steel" };
+		const says: PackFm = { monstersName: "Adversaries", levelName: "Rank", maxLevel: 10, encounterTables: ["encounters", "Level 2"], treasureTables: ["treasure"], copyOf: "built-in:draw-steel" };
 		expect(readPackFm(pruneEmpty(writePackFm(says)))).toEqual(says);
 	});
 
@@ -33,16 +33,16 @@ describe("what a pack note says", () => {
 		expect([10, "10", 1, 99, 0, -3, 100, "ten", null, undefined].map(reading("maxLevel"))).toEqual([10, 10, 1, 99, ...Array(6).fill(undefined)]);
 	});
 
-	it("reads a table's name as it is written elsewhere too", () => {
-		const read = reading("treasureTable");
-		expect(["encounters", "Encounters", "{{encounters}}", "{{ encounters }}"].map(read)).toEqual(["encounters", "Encounters", "encounters", "encounters"]);
+	it.each(STEP_TABLES)("reads a table's name in %s as it is written elsewhere too", (what) => {
+		const read = reading(what);
+		expect(["encounters", "Encounters", "{{encounters}}", "{{ encounters }}"].map(read)).toEqual([["encounters"], ["Encounters"], ["encounters"], ["encounters"]]);
 		// Without quotes, YAML makes a list in a list of a link.
-		for (const link of ["[[Encounters]]", [["Encounters"]], "[[Packs/Dark/Encounters|here]]", "[[Packs/Dark/Encounters.md]]"]) expect(read(link)).toBe("Encounters");
+		for (const link of ["[[Encounters]]", [["Encounters"]], "[[Packs/Dark/Encounters|here]]", "[[Packs/Dark/Encounters.md]]"]) expect(read(link)).toEqual(["Encounters"]);
 		expect(["", null, [], {}].map(read)).toEqual(Array(4).fill(undefined));
 	});
 
-	it("reads one encounter table or several, each written in any of those ways", () => {
-		const read = reading("encounterTables");
+	it.each(STEP_TABLES)("reads one table or several in %s, each written in any of those ways", (what) => {
+		const read = reading(what);
 		expect(["encounters", ["encounters"], ["{{level-1}}", "[[P/Level 2]]", [["Level 3"]], "", null, 4]].map(read)).toEqual([["encounters"], ["encounters"], ["level-1", "Level 2", "Level 3", "4"]]);
 		expect(["", [], [""], null, undefined].map(read)).toEqual(Array(5).fill(undefined));
 	});
@@ -86,7 +86,7 @@ describe("a campaign with several packs", () => {
 		const says = { encounterTables: ["encounters"] };
 		expect(named([pack(SEA, says), pack(DARK, says)], "encounterTables", registry)?.path).toBe(sea.path);
 		expect(named([pack(DARK, says)], "encounterTables", registry)?.path).toBe(dark.path);
-		expect(named([pack(DARK, says)], "treasureTable", registry)).toBeUndefined();
+		expect(named([pack(DARK, says)], "treasureTables", registry)).toBeUndefined();
 	});
 
 	it("has all the encounter tables of the first pack that names any that are there, each once", () => {
@@ -144,5 +144,35 @@ describe("the store", () => {
 		expect([store.packSays(both, "monstersName"), store.packSays(both, "levelName")]).toEqual(["Fish", "Depth"]);
 		expect(store.packSays(none, "monstersName")).toBeUndefined();
 		expect(store.packNotes().map(({ path }) => path)).toEqual([DARK, SEA]);
+	});
+});
+
+describe("ticking tables in the dialog", () => {
+	const names = ["One", "Two", "Three"];
+	const after = (said: string[], ...changed: [string, boolean][]) => withTicked(said, names, new Map(changed));
+
+	it("leaves a list alone without a click, whatever its order", () => {
+		for (const said of [[], ["Two"], ["Three", "One"], ["Two", "of another device"]]) expect(after(said)).toEqual(said);
+	});
+
+	it("puts a table back in its place", () => {
+		expect(after(["Two", "Three"], ["One", true])).toEqual(["One", "Two", "Three"]);
+		expect(after(["One", "Two", "Three"], ["Two", false])).toEqual(["One", "Three"]);
+		expect(after([], ["Three", true], ["One", true])).toEqual(["One", "Three"]);
+	});
+
+	it("keeps an order of the GM's own, and what another device added", () => {
+		expect(after(["Three", "Two"], ["One", true])).toEqual(["Three", "Two", "One"]);
+		expect(after(["One", "of another device"], ["Two", true])).toEqual(["One", "of another device", "Two"]);
+		expect(after(["One", "of another device"], ["One", false])).toEqual(["of another device"]);
+		expect(after(["of another device"], ["One", true])).toEqual(["of another device", "One"]);
+	});
+
+	it("goes by the order from before the clicks", () => {
+		expect(after(["Three", "One"], ["One", false], ["Two", true])).toEqual(["Three", "Two"]);
+	});
+
+	it("doesn't name one twice", () => {
+		expect(after(["One"], ["One", true])).toEqual(["One"]);
 	});
 });

@@ -1013,12 +1013,14 @@ export class FoundationPanel {
 			const used = store.packsOf(now);
 			const picked = now.packs.map((link) => store.linkedPack(link, campaign.path));
 			const copied = store.copiedIn(used);
+			const forSystem = this.view.plugin.builtInPacks.forSystem(now.system ?? "");
 			for (const { box, explain, choice } of rows) {
 				const { path, cannotLink } = choice;
 				box.checked = used.includes(path);
 				const isOnItself = box.checked && !picked.includes(path);
 				box.disabled = isOnItself || (cannotLink && !box.checked);
-				explain(isOnItself ? "On with the 5e tools." : !box.checked && copied.includes(path) ? "Your copy of it is used instead." : "");
+				const whyNot = copied.includes(path) ? "Your copy of it is used instead." : forSystem.includes(path) ? "Made for this system. Tick it to use it." : "";
+				explain(isOnItself ? "On with the 5e tools." : box.checked ? "" : whyNot);
 			}
 			for (const box of goneBoxes) box.checked = true;
 			if (JSON.stringify(this.goneLinks(campaign)) !== JSON.stringify(gone)) this.rebuildQueue?.request();

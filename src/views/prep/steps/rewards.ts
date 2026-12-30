@@ -2,10 +2,9 @@ import { TREASURE } from "../../../generators/built-in";
 import { generate } from "../../../generators/generate";
 import { oneLiner } from "../../../generators/types";
 import { REWARD_LIST } from "../../../sessions/rewards";
-import { renderRollButton } from "../../roll-chip";
 import { renderListSectionEditor } from "./list-section-editor";
 import { sectionEditorCtxFrom } from "./section-editor-ctx";
-import { treasureRoll } from "./step-table";
+import { renderTreasureRoll } from "./step-table";
 import type { StepContext } from "../step-context";
 
 export function renderRewardsStep(container: HTMLElement, ctx: StepContext): void {
@@ -21,18 +20,15 @@ export function renderRewardsStep(container: HTMLElement, ctx: StepContext): voi
 		doneToggle: { done: "Handed out — mark not handed out", notDone: "Mark handed out" },
 	});
 
-	// The pack's treasure table, or the treasure generator's lines as one
+	// A pack's treasure table, or the treasure generator's lines as one
 	// (docs/plan.md M7).
-	renderRollButton(container, "Roll treasure", {
-		...treasureRoll(ctx, {
-			sourceLabel: "Treasure generator",
-			roll: () => {
-				const registry = ctx.plugin.tables;
-				if (!registry) return null;
-				return { text: oneLiner(generate(TREASURE, registry, ctx.plugin.rng)), trace: [] };
-			},
-		}),
+	renderTreasureRoll(container, ctx, {
+		sourceLabel: () => "Treasure generator",
+		roll: () => {
+			const registry = ctx.plugin.tables;
+			if (!registry) return null;
+			return { text: oneLiner(generate(TREASURE, registry, ctx.plugin.rng)), trace: [] };
+		},
 		onInsert: (text) => handle.addRow(text),
-		registerDomEvent: ctx.registerDomEvent,
 	});
 }

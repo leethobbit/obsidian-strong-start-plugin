@@ -1386,12 +1386,19 @@ body.is-tablet .strong-start-last-recap-toggle {
 /* ---- Make a pack from a folder ------------------------------------------------ */
 
 .strong-start-make-pack-list {
+	flex-shrink: 0; /* a dialog on a phone is a flex column, and would leave a line of it */
 	max-height: 40vh;
 	padding-inline: var(--size-4-2);
 	overflow-y: auto;
 	overflow-wrap: anywhere;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
+}
+
+/* Two of these, in a dialog that scrolls itself. A long one keeps its limit, or Save
+   would be far away. */
+body.is-phone .strong-start-step-tables {
+	max-height: none;
 }
 
 .strong-start-make-pack-list + .setting-item {

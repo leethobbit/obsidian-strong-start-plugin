@@ -206,7 +206,7 @@ describe("a table that a pack names for a step", () => {
 
 	it("isn't another pack's table of that name", async () => {
 		const { vault, rename } = await setup({
-			"P/Dark/Dark.md": naming({ treasureTable: "loot" }),
+			"P/Dark/Dark.md": naming({ treasureTables: "loot" }),
 			"P/Dark/Loot.md": note("- a skull"),
 			"P/Sea/Sea.md": naming({}),
 			"P/Sea/Loot.md": note("- a pearl"),

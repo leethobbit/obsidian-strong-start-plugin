@@ -6,7 +6,7 @@ export const SAMPLE_PACK: BuiltInPack = {
 	name: "Sea of Fire",
 	about: "Tables for a game that doesn't exist.",
 	licence: { notice: "Sea of Fire is © nobody.", title: "The Fire Licence", url: "https://example.com/fire" },
-	says: { monstersName: "Adversaries", levelName: "Rank", maxLevel: 10, encounterTables: ["Rank 1", "Rank 2"], treasureTable: "hoard" },
+	says: { monstersName: "Adversaries", levelName: "Rank", maxLevel: 10, encounterTables: ["Rank 1", "Rank 2"], treasureTables: ["hoard"] },
 	isSystem: (system) => /\bsea of fire\b/i.test(system),
 	notes: [
 		{ name: "Rank 1", folder: "Encounters", fm: { type: "table", category: "monsters" }, body: "- {{1d4+1}} imps in {{Weather}}\n- 3x {{1d6}} salamanders\n" },

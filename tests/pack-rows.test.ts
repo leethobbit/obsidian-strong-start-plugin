@@ -37,7 +37,7 @@ describe("the boxes for packs", () => {
 				tables: buildRegistry([], user),
 			} as unknown as LazyCampaignPlugin)[0].hint;
 		expect(hint({ encounterTables: ["encounters"] })).toBe("1 table");
-		expect(hint({ encounterTables: ["encounters"], treasureTable: "loot" })).toBe("1 table. Its treasure table, loot, isn't there");
+		expect(hint({ encounterTables: ["encounters"], treasureTables: ["loot"] })).toBe("1 table. Its treasure table, loot, isn't there");
 		expect(hint({ encounterTables: ["encounters", "tier-2", "tier-3"] })).toBe("1 table. 2 of its encounter tables aren't there: tier-2, tier-3");
 	});
 

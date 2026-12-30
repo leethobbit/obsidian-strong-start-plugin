@@ -79,7 +79,18 @@ export function firstSaid<K extends keyof PackFm>(packs: readonly PackNote[], wh
 
 /** The names that a pack has for the tables of a step. */
 export function tablesSaid(says: PackFm, what: StepTable): string[] {
-	return [says[what] ?? []].flat();
+	return says[what] ?? [];
+}
+
+/** Such a list after boxes were ticked (`true`) or unticked. `names` has the pack's own
+ * tables in the order of the boxes. The first of the list is the one to start with, so a
+ * list in that order stays in it; in any other, what is new goes to the end. */
+export function withTicked(said: readonly string[], names: readonly string[], changed: ReadonlyMap<string, boolean>): string[] {
+	const kept = said.filter((name) => changed.get(name) !== false);
+	const all = [...kept, ...names.filter((name) => changed.get(name) === true && !kept.includes(name))];
+	const places = said.map((name) => names.indexOf(name));
+	const isInOrder = places.every((place, i) => place > (places[i - 1] ?? -1));
+	return isInOrder ? all.sort((a, b) => names.indexOf(a) - names.indexOf(b)) : all;
 }
 
 export interface NamedTable {

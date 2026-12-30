@@ -6,80 +6,74 @@
 // encounters are the plugin's own, made of monsters in that document and checked
 // against its XP budget (`tests/dnd-2024-pack.test.ts`): add one there as well.
 //
-// It names no `treasureTable`: "Roll treasure" was there before this pack was. The
+// It names no `treasureTables`: "Roll treasure" was there before this pack was. The
 // rules have "2024" in their names because a 5e campaign can play by those of 2014.
 
 import type { BuiltInNote, BuiltInPack } from "../../tables/built-in-packs";
-
-const table = (folder: string, category: "items" | "monsters", name: string, rows: readonly string[]): BuiltInNote => ({
-	name,
-	folder,
-	fm: { type: "table", category },
-	body: rows.map((row) => `- ${row}\n`).join(""),
-});
+import { tableNote } from "./table-note";
 
 /** For four characters, by XP. Not in there: what brings more of its kind (a
  * treant's trees are worth their XP too), or kills too fast at that level. */
 const ENCOUNTERS: readonly BuiltInNote[] = [
-	table("Encounters", "monsters", "Level 1 encounters", [
+	tableNote("Encounters", "monsters", "Level 1 encounters", [
 		"{{1d2+4}} giant rats", "{{1d2+4}} stirges", "{{1d3+2}} kobold warriors and a giant lizard", "{{1d4+3}} cultists and a priest acolyte",
 		"{{1d3+2}} bandits and a tough", "{{1d3+2}} skeletons", "{{1d3+2}} zombies", "{{1d3+2}} wolves",
 		"{{1d3+1}} goblin minions and {{1d2+1}} goblin warriors", "A giant spider", "A bugbear warrior", "{{1d2+1}} giant wasps",
 	]),
-	table("Encounters", "monsters", "Level 2 encounters", [
+	tableNote("Encounters", "monsters", "Level 2 encounters", [
 		"{{1d4+4}} skeletons", "{{1d2+2}} hobgoblin warriors", "An ankheg", "A gelatinous cube", "A goblin boss and {{1d4+3}} goblin warriors",
 		"{{1d3+1}} gnoll warriors and a giant hyena", "{{1d2+1}} harpies", "{{1d2+1}} dire wolves", "{{1d2+1}} giant spiders",
 		"An ogre and {{1d4+1}} goblin minions", "A cultist fanatic and {{1d4+1}} cultists", "A bandit captain and {{1d3+2}} bandits",
 	]),
-	table("Encounters", "monsters", "Level 3 encounters", [
+	tableNote("Encounters", "monsters", "Level 3 encounters", [
 		"A mimic", "An ettercap and a giant spider", "{{1d2+2}} ghouls", "An owlbear", "A manticore", "A doppelganger and {{1d3+2}} bandits",
 		"A bugbear stalker and {{1d3+1}} goblin warriors", "A wight and {{1d3+1}} skeletons", "A werewolf and {{1d4+1}} wolves",
 		"A hobgoblin captain and {{1d2+1}} hobgoblin warriors", "{{1d2+1}} ogres", "A green hag and an ogre",
 	]),
-	table("Encounters", "monsters", "Level 4 encounters", [
+	tableNote("Encounters", "monsters", "Level 4 encounters", [
 		"A knight and {{1d4+2}} guards", "2 gricks", "A mummy and {{1d4+2}} skeletons", "An ettin", "A ghost", "A black pudding",
 		"A red dragon wyrmling and {{1d4+4}} kobold warriors", "A wereboar and {{1d4+1}} boars", "A tough boss and {{1d3+1}} toughs",
 		"A bearded devil and {{1d4+1}} imps", "2 minotaurs of Baphomet", "{{1d2+2}} gargoyles",
 	]),
-	table("Encounters", "monsters", "Level 5-6 encounters", [
+	tableNote("Encounters", "monsters", "Level 5-6 encounters", [
 		"An otyugh and {{1d4+1}} swarms of rats", "A vampire spawn and {{1d4+2}} zombies", "A salamander and {{1d4+2}} magma mephits",
 		"A night hag and a nightmare", "A bulette and 2 ankhegs", "A young black dragon", "A wraith and {{1d4+3}} specters",
 		"A hill giant and {{1d2+1}} ogres", "A drider and a phase spider", "A mage and {{1d2+2}} suits of animated armor", "2 trolls",
 		"A gladiator and {{1d3+2}} berserkers",
 	]),
-	table("Encounters", "monsters", "Level 7-8 encounters", [
+	tableNote("Encounters", "monsters", "Level 7-8 encounters", [
 		"A stone giant", "A pirate captain and {{1d4+4}} pirates", "A tyrannosaurus rex", "A hydra", "2 invisible stalkers",
 		"A chain devil and a hell hound", "An oni and {{1d2+1}} doppelgangers", "2 shambling mounds and {{1d2+1}} awakened trees",
 		"An assassin and {{1d4+2}} spies", "A spirit naga and {{1d2+1}} cultist fanatics", "A young green dragon and {{1d4+1}} ettercaps",
 		"A frost giant and {{1d2+1}} winter wolves",
 	]),
-	table("Encounters", "monsters", "Level 9-10 encounters", [
+	tableNote("Encounters", "monsters", "Level 9-10 encounters", [
 		"2 chimeras", "2 wraiths and {{1d4+1}} wights", "A bone devil and a barbed devil", "An aboleth and a chuul in a flooded cavern",
 		"A cloud giant and {{1d4+2}} griffons", "A roc", "A behir", "A medusa and a clay golem", "A fire giant and {{1d3+2}} hell hounds",
 		"An efreeti and a fire elemental", "A young red dragon and 2 half-dragons", "A glabrezu and 2 vrocks",
 	]),
-	table("Encounters", "monsters", "Level 11-12 encounters", [
+	tableNote("Encounters", "monsters", "Level 11-12 encounters", [
 		"A remorhaz", "A horned devil and {{1d2+1}} bearded devils", "{{1d2+1}} frost giants", "An adult white dragon", "An erinyes and a barbed devil",
 		"A stone golem and a clay golem", "A rakshasa and {{1d4+2}} spies", "An archmage and a shield guardian", "{{1d2+1}} fire giants",
 		"A nalfeshnee and a hezrou", "2 efreet", "A vampire and {{1d2+1}} vampire spawn",
 	]),
-	table("Encounters", "monsters", "Level 13-14 encounters", [
+	tableNote("Encounters", "monsters", "Level 13-14 encounters", [
 		"2 young blue dragons", "A purple worm", "An adult green dragon", "An archmage and 2 invisible stalkers", "2 cloud giants and 2 wyverns",
 		"An adult black dragon and a hydra", "A mummy lord and {{1d4+1}} mummies", "A rakshasa and 2 oni", "An ice devil and a bone devil", "2 erinyes",
 		"3 fire giants and {{1d3+2}} hell hounds", "2 vampires",
 	]),
-	table("Encounters", "monsters", "Level 15-16 encounters", [
+	tableNote("Encounters", "monsters", "Level 15-16 encounters", [
 		"An ice devil", "A dragon turtle at sea", "{{1d2+1}} behirs", "{{1d2+1}} horned devils", "A marilith and a hezrou",
 		"A vampire and {{1d4+3}} vampire spawn", "An adult blue dragon and a young blue dragon", "2 adult white dragons",
 		"An adult green dragon and 2 spirit nagas", "A mummy lord and {{1d4+2}} wraiths", "An archmage and an iron golem",
 		"An adult red dragon and 2 fire giants",
 	]),
-	table("Encounters", "monsters", "Level 17-18 encounters", [
+	tableNote("Encounters", "monsters", "Level 17-18 encounters", [
 		"An adult red dragon", "2 rakshasas", "2 adult black dragons", "A dragon turtle and {{1d4+1}} water elementals at sea", "A storm giant and 2 rocs",
 		"A marilith and {{1d2+1}} hezrous", "{{1d2+1}} vampires", "A balor and {{1d2+1}} vrocks", "2 erinyes and an ice devil", "2 adult blue dragons",
 		"{{1d2+1}} purple worms", "{{1d2+1}} iron golems",
 	]),
-	table("Encounters", "monsters", "Level 19-20 encounters", [
+	tableNote("Encounters", "monsters", "Level 19-20 encounters", [
 		"A balor", "2 mariliths", "An ancient black dragon", "An ancient white dragon and an adult white dragon", "A rakshasa and 3 erinyes",
 		"2 adult red dragons", "A lich and {{1d4+1}} wraiths", "A pit fiend and 2 horned devils", "An ancient green dragon", "A kraken at sea",
 		"An ancient blue dragon", "A balor and 2 mariliths",
@@ -87,10 +81,10 @@ const ENCOUNTERS: readonly BuiltInNote[] = [
 ];
 
 const TREASURE: readonly BuiltInNote[] = [
-	table("Treasure", "items", "Common magic items", [
+	tableNote("Treasure", "items", "Common magic items", [
 		"Bead of Nourishment", "Potion of Climbing", "Potion of Healing", "Spell Scroll (cantrip)", "Spell Scroll (level 1)",
 	]),
-	table("Treasure", "items", "Uncommon magic items", [
+	tableNote("Treasure", "items", "Uncommon magic items", [
 		"Adamantine Armor", "+1 Ammunition", "Amulet of Proof against Detection and Location", "Bag of Holding", "Bag of Tricks", "Boots of Elvenkind",
 		"Boots of Striding and Springing", "Boots of the Winterlands", "Bracers of Archery", "Brooch of Shielding", "Broom of Flying",
 		"Circlet of Blasting", "Cloak of Elvenkind", "Cloak of Protection", "Cloak of the Manta Ray", "Decanter of Endless Water", "Deck of Illusions",
@@ -107,7 +101,7 @@ const TREASURE: readonly BuiltInNote[] = [
 		"Staff of the Python", "Stone of Good Luck (Luckstone)", "Trident of Fish Command", "Wand of Magic Detection", "Wand of Magic Missiles",
 		"Wand of Secrets", "+1 Wand of the War Mage", "Wand of Web", "Weapon of Warning", "+1 Weapon", "Wind Fan", "Winged Boots",
 	]),
-	table("Treasure", "items", "Rare magic items", [
+	tableNote("Treasure", "items", "Rare magic items", [
 		"+2 Ammunition", "Amulet of Health", "Armor of Resistance", "Armor of Vulnerability", "+1 Armor", "Arrow-Catching Shield", "Bag of Beans",
 		"Bead of Force", "Belt of Dwarvenkind", "Belt of Giant Strength (hill)", "Berserker Axe", "Boots of Levitation", "Boots of Speed",
 		"Bowl of Commanding Water Elementals", "Bracers of Defense", "Brazier of Commanding Fire Elementals", "Cape of the Mountebank",
@@ -130,7 +124,7 @@ const TREASURE: readonly BuiltInNote[] = [
 		"Wand of Enemy Detection", "Wand of Fear", "Wand of Fireballs", "Wand of Lightning Bolts", "Wand of Paralysis", "+2 Wand of the War Mage",
 		"Wand of Wonder", "+2 Weapon", "Wings of Flying",
 	]),
-	table("Treasure", "items", "Very rare magic items", [
+	tableNote("Treasure", "items", "Very rare magic items", [
 		"Ammunition of Slaying", "+3 Ammunition", "Amulet of the Planes", "Animated Shield", "+2 Armor", "Bag of Devouring",
 		"Belt of Giant Strength (fire)", "Belt of Giant Strength (frost or stone)", "Candle of Invocation", "Carpet of Flying", "Cloak of Arachnida",
 		"Crystal Ball", "Dancing Sword", "Demon Armor", "Dragon Scale Mail", "Dwarven Plate", "Dwarven Thrower", "Efreeti Bottle", "Energy Bow",
@@ -146,7 +140,7 @@ const TREASURE: readonly BuiltInNote[] = [
 		"Thunderous Greatclub", "Tome of Clear Thought", "Tome of Leadership and Influence", "Tome of Understanding", "Wand of Polymorph",
 		"+3 Wand of the War Mage", "+3 Weapon",
 	]),
-	table("Treasure", "items", "Legendary magic items", [
+	tableNote("Treasure", "items", "Legendary magic items", [
 		"Apparatus of the Crab", "Armor of Invulnerability", "+3 Armor", "Belt of Giant Strength (cloud)", "Belt of Giant Strength (storm)",
 		"Cloak of Invisibility", "Crystal Ball of Mind Reading", "Crystal Ball of Telepathy", "Crystal Ball of True Seeing", "Cubic Gate", "Defender",
 		"Hammer of Thunderbolts", "Holy Avenger", "Horn of Valhalla (iron)", "Ioun Stone (greater absorption)", "Ioun Stone (mastery)",
@@ -156,7 +150,7 @@ const TREASURE: readonly BuiltInNote[] = [
 		"Sphere of Annihilation", "Staff of the Magi", "Talisman of Pure Good", "Talisman of the Sphere", "Talisman of Ultimate Evil", "Universal Solvent",
 		"Vorpal Sword", "Well of Many Worlds",
 	]),
-	table("Treasure", "items", "Trinkets", [
+	tableNote("Treasure", "items", "Trinkets", [
 		"A mummified goblin hand", "A crystal that faintly glows in moonlight", "A gold coin minted in an unknown land",
 		"A diary written in a language you don't know", "A brass ring that never tarnishes", "An old chess piece made from glass",
 		"A pair of knucklebone dice, each with a skull symbol on the side that would normally show six pips",

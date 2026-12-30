@@ -1,6 +1,7 @@
 import { rollTable } from "../../../tables/roll";
-import { nameInPack, tableLabel, type NamedTable } from "../../../tables/packs";
-import { renderRollButton, type RollChipOptions } from "../../roll-chip";
+import { nameInPack, tableLabel } from "../../../tables/packs";
+import type { StepTable } from "../../../tables/pack-schema";
+import { renderRollButton, type RollChipOptions, type RollChoice } from "../../roll-chip";
 import type { RollResult } from "../../../tables/types";
 import type { StepContext } from "../step-context";
 
@@ -8,56 +9,54 @@ import type { StepContext } from "../step-context";
 // table is looked up at each roll: it can have been edited since the button was
 // drawn.
 
-type Roll = Pick<RollChipOptions, "sourceLabel" | "roll">;
+interface Roll {
+	sourceLabel: () => string;
+	roll: () => RollResult | null;
+}
 
-/** Rolls on the packs' treasure table, or does `otherwise`. */
-export function treasureRoll(ctx: StepContext, otherwise: Roll): Roll {
-	const named = (): NamedTable | undefined => ctx.plugin.stepTables(ctx.campaign, "treasureTable")[0];
+const CHOICE: Record<StepTable, Pick<RollChoice, "label" | "key">> = {
+	encounterTables: { label: "Encounter table", key: "encounter-table" },
+	treasureTables: { label: "Treasure table", key: "treasure-table" },
+};
+
+/** Rolls on the table that the packs name, or does `otherwise`. If they name
+ * several, the GM picks one, and it stays picked in this campaign. */
+function stepRoll({ plugin, campaign }: StepContext, what: StepTable, otherwise: Roll): Roll & { choice?: RollChoice } {
+	const picked = plugin.stepTable(campaign, what);
+	const named = plugin.stepTables(campaign, what);
+	const tables = named.map(({ table }) => table);
 	return {
 		sourceLabel: () => {
-			const now = named();
-			if (now) return tableLabel(now.table);
-			return typeof otherwise.sourceLabel === "string" ? otherwise.sourceLabel : otherwise.sourceLabel();
+			const now = plugin.stepTable(campaign, what);
+			return now ? tableLabel(now.table) : otherwise.sourceLabel();
 		},
 		roll: () => {
-			const now = named();
-			return now ? rollOn(ctx, now) : otherwise.roll();
+			const now = plugin.stepTable(campaign, what);
+			if (!now) return otherwise.roll();
+			return plugin.tables ? rollTable(now.table, plugin.tables, plugin.rng) : null;
 		},
+		choice:
+			picked && named.length > 1
+				? {
+						...CHOICE[what],
+						options: new Map(named.map(({ name, table }) => [name, nameInPack(table, tables)])),
+						value: picked.name,
+						onChange: (name) => plugin.pickStepTable(campaign, what, name),
+					}
+				: undefined,
 	};
 }
 
-/** "Roll an encounter", if the packs have a table for it. If there are several,
- * the GM picks one, and it stays picked in this campaign. */
-export function renderEncounterRoll(container: HTMLElement, ctx: StepContext, onInsert: (text: string) => void): void {
-	const { plugin, campaign } = ctx;
-	const named = plugin.stepTables(campaign, "encounterTables");
-	const picked = plugin.encounterTable(campaign);
-	if (!picked) return;
-	const tables = named.map(({ table }) => table);
-	renderRollButton(container, "Roll an encounter", {
-		sourceLabel: () => {
-			const now = plugin.encounterTable(campaign);
-			return now ? tableLabel(now.table) : "";
-		},
-		roll: () => {
-			const now = plugin.encounterTable(campaign);
-			return now ? rollOn(ctx, now) : null;
-		},
-		onInsert,
-		registerDomEvent: ctx.registerDomEvent,
-		choice:
-			named.length > 1
-				? {
-						label: "Encounter table",
-						key: "encounter-table",
-						options: new Map(named.map(({ name, table }) => [name, nameInPack(table, tables)])),
-						value: picked.name,
-						onChange: (name) => plugin.pickEncounterTable(campaign, name),
-					}
-				: undefined,
-	});
+type Insert = Pick<RollChipOptions, "onInsert">;
+
+/** "Roll treasure": the packs' tables, or `otherwise`. */
+export function renderTreasureRoll(container: HTMLElement, ctx: StepContext, { onInsert, ...otherwise }: Roll & Insert): void {
+	renderRollButton(container, "Roll treasure", { ...stepRoll(ctx, "treasureTables", otherwise), onInsert, registerDomEvent: ctx.registerDomEvent });
 }
 
-function rollOn({ plugin }: StepContext, { table }: NamedTable): RollResult | null {
-	return plugin.tables ? rollTable(table, plugin.tables, plugin.rng) : null;
+/** "Roll an encounter", if the packs have a table for it. */
+export function renderEncounterRoll(container: HTMLElement, ctx: StepContext, onInsert: Insert["onInsert"]): void {
+	if (!ctx.plugin.stepTable(ctx.campaign, "encounterTables")) return;
+	const nothing: Roll = { sourceLabel: () => "", roll: () => null };
+	renderRollButton(container, "Roll an encounter", { ...stepRoll(ctx, "encounterTables", nothing), onInsert, registerDomEvent: ctx.registerDomEvent });
 }

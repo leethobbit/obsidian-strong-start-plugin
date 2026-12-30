@@ -252,13 +252,14 @@ lazyCampaign:
   maxLevel: 10                  # the highest one, 1-99
   encounterTables: [level-1, level-2]
                                 # the tables behind "Roll an encounter" on the monsters step
-  treasureTable: treasure       # the table behind "Roll treasure" on the rewards step
-  copyOf: built-in:dnd-2024     # written by "Copy to my vault": what it is a copy of
+  treasureTables: [tier-1-loot, tier-2-loot]
+                                # those behind "Roll treasure" on the rewards step
+  copyOf: built-in:draw-steel   # written by "Copy to my vault": what it is a copy of
 ```
 
 A pack is a folder with a pack note in it. It is called what the note is called, and the body is the author's. Every `type: table`, `type: generator` and `type: card` note in that folder or below belongs to the pack, by its place alone, so that a folder copied into the vault works at once; if pack notes are nested, the nearest one counts, and the inner pack stands on its own: the outer one's tables aren't its own, and a campaign picks each by itself. Of two pack notes in one folder the one with the shorter name has the tables, so that a copy ("Dark 1", "Copy of Dark") doesn't take them from the original; if both are as long, the first by path. A table moved out of the folder is one of the GM's own again. A pack note in the vault's root has no folder of its own, and no tables.
 
-`monstersName` stands wherever the plugin shows the monsters step or a session's list of monsters. The field in the session note stays `monsters`, and the 5e tools keep their own words. If the pack has a `levelName` or a `maxLevel`, the characters step shows a level for everyone; a character's `level` can still be higher than `maxLevel`. `encounterTables` can be a single name too. If several of them are there, the GM picks one beside the button, and the plugin remembers it for the campaign on that device (`data.json`, not a note); until then it is the first. Without any the monsters step has no roll button, and without a `treasureTable` "Roll treasure" uses the built-in generator.
+`monstersName` stands wherever the plugin shows the monsters step or a session's list of monsters. The field in the session note stays `monsters`, and the 5e tools keep their own words. If the pack has a `levelName` or a `maxLevel`, the characters step shows a level for everyone; a character's `level` can still be higher than `maxLevel`. `encounterTables` and `treasureTables` can be a single name too. If several of them are there, the GM picks one beside the button, and the plugin remembers it for the campaign on that device (`data.json`, not a note); until then it is the first. Without any the monsters step has no roll button, and without `treasureTables` "Roll treasure" uses the built-in generator.
 
 A table is named as in `{{...}}`, by its id or its name. It is looked up among the pack's own tables, then the GM's own, then the built-ins, and never in another pack. A link to its note works too, but only the note's name in it counts, so of several tables with one name only the first by path can be named, unless the others have a `tableId`. When a table without a `tableId` is renamed while a pack names it, the plugin writes the old id into it, as it does for `{{...}}`.
 
