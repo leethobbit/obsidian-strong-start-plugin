@@ -195,6 +195,19 @@ describe("a line of a GM's own generator", () => {
 		expect([foe("P/Sea/Sea.md"), foe("P/Dark/Dark.md"), foe()]).toEqual(["shark", "ghoul", "ghoul"]);
 	});
 
+	it("in a pack, doesn't roll on a pack that isn't used here, and says so", () => {
+		// Its own pack has no table at all.
+		const dark = own("- Foe: {{foes}}", undefined, { pack: "P/Dark/Dark.md" });
+		const sea = table("Foes", "shark", { path: "P/Sea/Foes.md", pack: "P/Sea/Sea.md" });
+		const packs = ["P/Dark/Dark.md"];
+		const tables = buildRegistry([], [sea], undefined, () => packs);
+		const foe = (generator: Generator) => generate(generator, tables, () => 0).lines[0].text;
+		expect([foe(dark), foe(own("- Foe: {{foes}}"))]).toEqual(["{{foes}}", "shark"]);
+		expect(missingHint(dark, tables)).toBe("Can't roll {{foes}}: no such table, or an empty one.");
+		packs.push("P/Sea/Sea.md");
+		expect([foe(dark), missingHint(dark, tables)]).toEqual(["shark", ""]);
+	});
+
 	it("says what can't be rolled: no such table, or an empty one", () => {
 		const tables = buildRegistry(CORE_TABLES, [table("Empty", "", { rows: [] }), table("Off", "x", { rows: [{ text: "x", weight: 0 }] })]);
 		expect(missingHint(own("- {{wepons}} {{empty}}\n- {{npc-names}} {{d6}} {{}} {{wepons}}\n- {{off}}"), tables)).toBe(

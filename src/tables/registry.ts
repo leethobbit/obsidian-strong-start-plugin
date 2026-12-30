@@ -13,9 +13,10 @@ export interface TableRegistry {
 	/** By id, or by the name of a user table: that is what a GM sees. `from` is
 	 * what asks, a table or a generator: in a pack, a name means that pack's first.
 	 * Then come the GM's own tables, the open campaign's packs and the
-	 * built-ins. Also finds what isn't listed (a hidden built-in, a pack that
-	 * this campaign doesn't use): a GM's own table can name it in braces, and
-	 * their tables are shared by all campaigns. */
+	 * built-ins. Also finds what isn't listed: a hidden built-in and, last, a pack
+	 * that this campaign doesn't use. A GM's own table can name either in braces,
+	 * and their tables are shared by all campaigns. What is in a pack doesn't find
+	 * such a pack: it would work only for a GM who happens to have both. */
 	get(id: string, from?: Pick<RollTable, "pack">): RollTable | undefined;
 	/** What a pack's note means by it: the pack's own, the GM's or a built-in,
 	 * whichever campaign is open. Never another pack's. */
@@ -48,7 +49,9 @@ export function buildRegistry(
 	const registry = (used: () => readonly Shelf[], hiddenNow: () => ReadonlySet<string>): TableRegistry => ({
 		get: (id, from) => {
 			const asking = from?.pack === undefined ? undefined : packs.get(from.pack);
-			return asking?.find(id) ?? own.find(id) ?? firstFound(used(), id) ?? builtIn.get(id) ?? firstFound([...packs.values()], id);
+			// Not by `asking`: a pack with nothing but generators has no shelf.
+			const unused = from?.pack === undefined ? [...packs.values()] : [];
+			return asking?.find(id) ?? own.find(id) ?? firstFound(used(), id) ?? builtIn.get(id) ?? firstFound(unused, id);
 		},
 		inPack: (id, pack) => packs.get(pack)?.find(id) ?? own.find(id) ?? builtIn.get(id),
 		all: () => {

@@ -138,9 +138,32 @@ describe("a name in braces", () => {
 		const { registry, find } = setup(
 			[],
 			[packed(DARK, "road", "{{harbour}}"), packed(DARK, "fish", "blind fish"), packed(SEA, "harbour", "smells of {{fish}}"), packed(SEA, "fish", "cod")],
-			[DARK]
+			[DARK, SEA]
 		);
 		expect(rollTable(find("Packs/Dark/road.md"), registry, () => 0)?.text).toBe("smells of cod");
+	});
+
+	// Else a pack that lacks a table works for its author, who has the other
+	// pack too, and not for those it is passed on to.
+	it("in a pack, never means a pack that isn't used here", () => {
+		const { registry, find, roll, open } = setup(
+			[core("names", "Tilly")],
+			[
+				own("mine", "my {{pearls}}"),
+				own("chest", "{{loot}}"),
+				packed(DARK, "loot", "{{pearls}} for {{names}}, {{mine}}"),
+				packed(SEA, "pearls", "a pearl"),
+			],
+			[DARK]
+		);
+		const loot = (): string | undefined => rollTable(find("Packs/Dark/loot.md"), registry, () => 0)?.text;
+		// A table of the GM's own still finds it, whatever asked for that one.
+		expect(loot()).toBe("{{pearls}} for Tilly, my a pearl");
+		expect(roll("chest")).toBe(loot());
+		open(DARK, SEA);
+		expect(loot()).toBe("a pearl for Tilly, my a pearl");
+		open(); // the GM's own table still finds the pack, but the pack no other
+		expect(roll("chest")).toBe("{{pearls}} for Tilly, my a pearl");
 	});
 
 	it("isn't a circle if the other table only has the same id", () => {
