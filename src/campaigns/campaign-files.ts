@@ -1,7 +1,7 @@
 import { TFile, type App } from "obsidian";
-import { currentPath, findNote } from "../lib/find-note";
+import { currentPath } from "../lib/find-note";
 import { patchLazyFrontmatter } from "../lib/frontmatter";
-import { packLink } from "../lib/note-link";
+import { packEntry } from "../lib/note-link";
 import { CAMPAIGN_CODEC, type CampaignFm } from "./campaign-schema";
 import type { CampaignStore } from "./campaign-store";
 import type { TableCategory } from "../tables/types";
@@ -27,16 +27,30 @@ export async function setPackUsed(
 	pack: string,
 	use: boolean
 ): Promise<CampaignFm> {
-	const note = findNote(app, pack);
-	if (use && !note) throw new Error(`Pack note not found: ${pack}`);
+	if (use && packEntry(app, pack) === null) throw new Error(`Pack note not found: ${pack}`);
 	const leadsThere = (link: string): boolean => store.linkedPack(link, currentPath(app, campaign.path)) === currentPath(app, pack);
 	return patchLazyFrontmatter(app, campaign.path, CAMPAIGN_CODEC, (fm) => {
 		if (!use) return { ...fm, packs: fm.packs.filter((link) => !leadsThere(link)) };
-		if (!note) return fm;
 		// The store doesn't know a pack made a moment ago: its link can be there from
 		// one that was in its place before.
-		const link = packLink(app, note);
-		return fm.packs.some((entry) => entry === link || leadsThere(entry)) ? fm : { ...fm, packs: [...fm.packs, link] };
+		const added = packEntry(app, pack);
+		return added === null || fm.packs.some((entry) => entry === added || leadsThere(entry)) ? fm : { ...fm, packs: [...fm.packs, added] };
+	});
+}
+
+/** Have a campaign use `copy` (path) in the place of the built-in pack that it is
+ * a copy of. One that was on by itself has no place in the list: its copy comes
+ * last, as it did. */
+export async function usePackCopy(app: App, store: CampaignStore, campaign: CampaignModel, builtIn: string, copy: string): Promise<CampaignFm> {
+	if (packEntry(app, copy) === null) throw new Error(`Pack note not found: ${copy}`);
+	const isOriginal = (entry: string): boolean => store.builtIn.named(entry) === builtIn;
+	return patchLazyFrontmatter(app, campaign.path, CAMPAIGN_CODEC, (fm) => {
+		const added = packEntry(app, copy);
+		if (added === null) return fm;
+		const others = fm.packs.filter((entry) => entry !== added);
+		const at = others.findIndex(isOriginal);
+		if (at === -1) return { ...fm, packs: fm.packs.includes(added) ? fm.packs : [...fm.packs, added] };
+		return { ...fm, packs: others.flatMap((entry, i) => (i === at ? [added] : isOriginal(entry) ? [] : [entry])) };
 	});
 }
 
@@ -50,7 +64,7 @@ export function setBuiltInsHidden(app: App, campaign: CampaignModel, choices: Re
 	});
 }
 
-/** Take out an entry that leads to no pack (any more). */
+/** Take out an entry that names no pack (any more). */
 export function dropPackLink(app: App, campaign: CampaignModel, link: string): Promise<CampaignFm> {
 	return patchLazyFrontmatter(app, campaign.path, CAMPAIGN_CODEC, (fm) => ({ ...fm, packs: fm.packs.filter((entry) => entry !== link) }));
 }

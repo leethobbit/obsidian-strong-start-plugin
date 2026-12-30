@@ -49,7 +49,8 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 - **View model**: one host `ItemView` (`src/views/lazy-view.ts`); every surface is a panel swapped inside it, driven by the declarative `src/views/nav-model.ts` (desktop rail + phone bottom bar from the same model). Never add a second view type.
 - **Purity split**: `src/{sessions,tables,generators,dnd5e,content}/` core modules and `src/lib/{id,slug,rng,sections}.ts` must stay free of `obsidian` imports. Obsidian glue sits beside them (`*-files.ts`, `*-store.ts`, panels). vitest maps `obsidian` to a small stub (`tests/support/obsidian.ts`), only so the write paths can be tested against `tests/support/fake-vault.ts`; panels are checked in the live app.
 - **Rolls never auto-insert** — every inspiration roll renders a suggestion chip with Insert/Reroll/Dismiss; the GM stays the author.
-- **Built-in content** is vendored TS in `src/content/` (CC-BY 4.0, attribution in `attribution.ts`, settings About, README). Never ship markdown into the vault. User tables shadow core tables by id — that IS the customization mechanism.
+- **Built-in content** is vendored TS in `src/content/` (CC-BY 4.0, attribution in `attribution.ts`, settings About, README). Never ship markdown into the vault; the one exception is a built-in pack's "Copy to my vault", when asked and after saying how many notes and where. User tables shadow core tables by id — that IS the customization mechanism.
+- **A built-in pack is a folder of notes that isn't on disk** (`src/tables/built-in-packs.ts`, content in `src/content/packs/`). What is in it has a `path` and a `pack` too (`built-in:<id>/…`), and the vault's readers read it, so everything works by path as for a pack in the vault. But no note is there: before opening, editing or linking what a `path` or `pack` names, ask `isBuiltIn` (`src/tables/packs.ts`). In a campaign's `packs` it is `packEntry(app, path)`, never a link. `tests/built-in-packs.test.ts` checks the content of every one, and its notice in the README.
 - **Table ids aren't unique**: two packs, or a pack and the GM, can have the same one. Tell listed tables apart by `tableKey` (`src/tables/packs.ts`). What an id means depends on the open campaign's packs and on the table that asks: `registry.get(id, from)`, order in SCHEMA.md. Ask `plugin.tables` each time, never keep a table; to ask a lot at once (a list, a search), take one `snapshot()` first, or a big vault gets slow. To roll one that is on screen, pass the table to `rollTable`, not its id.
 
 ## Key files
@@ -59,7 +60,7 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | `main.ts` | Plugin entry: settings load, view/command registration only; rest in `onLayoutReady` |
 | `SCHEMA.md` | Frontmatter contract — every codec change updates it in the same commit |
 | `src/sessions/` | Session codec, step registry, carry-over (pure) + session note ops |
-| `src/tables/` | Dice + weighted roll engine + `{{...}}` expansion, user-table parser, packs, registry (pure) + table store, making a pack from a folder |
+| `src/tables/` | Dice + weighted roll engine + `{{...}}` expansion, user-table parser, packs, built-in packs, registry (pure) + table store, making a pack from a folder, copying a built-in one |
 | `src/generators/` | Generators: the built-in ones as data (`built-in.ts`), the GM's own from their notes (`own.ts`), rolling either (`generate.ts`), sending and saving a result (`insert.ts`, not pure) |
 | `src/cards/` | Reference cards: which notes show where (pure), and making or undoing one |
 | `src/content/` | Vendored CC-BY tables/checklists + attribution |
@@ -94,7 +95,9 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Button or command that starts a session | `view.startSession(campaign)`, or `plugin.createSessionAndOpen(campaign)` without a view: no second session from a double click, and it ends in Prep |
 | Surface an async vault-write failure | Wrap at the UI entry point with `tryFileOp` from `src/lib/notify.ts`. If the GM can do something about it, throw a `NoticeError`: its message is shown |
 | Which packs a campaign uses | `CampaignStore.packsOf`; the open one: `plugin.packsInUse()`. Change it with `setPackUsed` (`src/campaigns/campaign-files.ts`) |
-| What the campaign's packs say about the steps | `CampaignStore.packSays(campaign, field)`; their tables: `plugin.stepTable`, looked up at each roll (`stepTableRoll`) with `registry.inPack`, not `get`, which also finds other packs'. A step's name on screen: `plugin.stepsOf(campaign)`, not `STEPS`. A new field: `pack-schema.ts`, `PackModal`, SCHEMA.md |
+| What the campaign's packs say about the steps | `CampaignStore.packSays(campaign, field)`; their tables: `plugin.stepTables`, looked up at each roll (`step-table.ts`) with `registry.inPack`, not `get`, which also finds other packs'. A step's name on screen: `plugin.stepsOf(campaign)`, not `STEPS`. A new field: `pack-schema.ts`, `PackModal`, SCHEMA.md |
+| Add a built-in pack | A module in `src/content/packs/`, listed in its `index.ts`; its notice into the README. A pack for 5e: `feature: "dnd5e"`, on where the 5e tools show. For another game: `isSystem`, for the wizard's tick |
+| Make notes of a built-in pack | `planCopy`, `writeCopy` (`src/tables/copy-pack.ts`), then `usePackCopy`; the dialog: `CopyPackModal` |
 | Turn notes into tables or a folder into a pack | `markAsTables`, `makePackNote` (`src/tables/make-pack.ts`); the dialog: `MakePackModal` |
 | A list of tables for the GM to pick from | `withoutHidden(tables.all(), plugin.hiddenBuiltIns())` (`src/tables/registry.ts`). `all()` itself keeps the categories a campaign hides: the treasure generator goes by it |
 | Which reference cards show in a place | `CampaignStore.cardsOf(campaign, place)`; draw them with `ReferenceCards` (`src/views/reference-cards.ts`). A new place: `CARD_PLACES` in `card-schema.ts`, plus SCHEMA.md |

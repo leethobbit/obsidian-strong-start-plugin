@@ -37,7 +37,8 @@ export interface RollTable {
 	rows: TableRow[];
 	/** Vault path of the backing note — only set for `source: "user"` tables
 	 * (core tables are vendored TS, not notes). Powers the tables panel's
-	 * Edit/Open note affordances. */
+	 * Edit/Open note affordances. No note is there for one of a built-in pack
+	 * (`isBuiltIn` in `packs.ts`). */
 	path?: string;
 	/** Vault path of the note of the pack it belongs to (`packs.ts`). Absent for
 	 * built-ins and the GM's own tables. */

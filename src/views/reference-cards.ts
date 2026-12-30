@@ -4,6 +4,7 @@ import { stripFrontmatter } from "../lib/body-split";
 import { findNote } from "../lib/find-note";
 import { focusRegion } from "../lib/focus-preserve";
 import { renderMarkdown } from "../lib/rendered-text";
+import type { BuiltInNote } from "../tables/built-in-packs";
 import { renderCollapsibleSection, renderEmptyState, renderOpening, type SectionState } from "./panel-kit";
 import type { LazyCampaignView } from "./lazy-view";
 
@@ -16,6 +17,9 @@ interface UnreadCard {
 	file: TFile;
 	draw: () => Promise<void>;
 }
+
+/** Where a card's text is from: a note in the vault, or one of a built-in pack. */
+type CardSource = TFile | BuiltInNote;
 
 /** A note's text, without its frontmatter. */
 interface KnownText {
@@ -39,7 +43,7 @@ export class ReferenceCards {
 	private readonly unread = new Map<HTMLElement, UnreadCard>();
 	/** What each note's section goes by. Not by its path: a renamed note keeps
 	 * its number, so its section stays open, or closed, and keeps the focus. */
-	private readonly keys = new WeakMap<TFile, string>();
+	private readonly keys = new WeakMap<CardSource, string>();
 	private lastKey = 0;
 
 	constructor(
@@ -57,14 +61,14 @@ export class ReferenceCards {
 		this.unread.clear();
 		const texts: Promise<void>[] = [];
 		for (const { path, label } of cards) {
-			const file = findNote(this.view.app, path);
-			if (!file) continue; // just deleted: a redraw is on its way
-			const key = this.keys.get(file) ?? `card-${++this.lastKey}`;
-			this.keys.set(file, key);
+			const source = findNote(this.view.app, path) ?? this.view.plugin.builtInPacks.noteAt(path);
+			if (!source) continue; // just deleted: a redraw is on its way
+			const key = this.keys.get(source) ?? `card-${++this.lastKey}`;
+			this.keys.set(source, key);
 			const build = (el: HTMLElement): void => {
 				el.addClass("strong-start-reference-card");
 				el.setAttribute("data-key", key);
-				texts.push(this.draw(el, scope, file));
+				texts.push("body" in source ? this.show(el, scope, source, source.body) : this.draw(el, scope, source));
 			};
 			renderCollapsibleSection(container, scope, this.sections, key, label, build, { whenOpen: true });
 		}
@@ -108,9 +112,11 @@ export class ReferenceCards {
 		if (el.isConnected && this.shown.get(el) !== text) await this.show(el, scope, file, text);
 	}
 
-	private async show(el: HTMLElement, scope: Component, file: TFile, raw: string): Promise<void> {
+	private async show(el: HTMLElement, scope: Component, source: CardSource, raw: string): Promise<void> {
 		this.shown.set(el, raw);
-		const text = cardText(raw, file.basename);
+		const file = "body" in source ? null : source;
+		const name = "body" in source ? source.name : source.basename;
+		const text = cardText(raw, name);
 		const before = el.querySelector(":scope > .strong-start-reference-card-text");
 		if (!before) el.empty();
 		// Obsidian's own class, for the lines of a table and the like.
@@ -119,11 +125,11 @@ export class ReferenceCards {
 			// The button stays, and the focus with it.
 			if (before.contains(el.doc.activeElement)) focusRegion(el);
 			before.replaceWith(textEl);
-		} else {
+		} else if (file) {
 			const openBtn = el.createEl("button", {
 				cls: "strong-start-reference-card-open",
 				text: "Open note",
-				attr: { type: "button", "aria-label": `Open the note ${file.basename}` },
+				attr: { type: "button", "aria-label": `Open the note ${name}` },
 			});
 			scope.registerDomEvent(openBtn, "click", () => void this.openNote(file.path));
 		}
@@ -131,14 +137,14 @@ export class ReferenceCards {
 			renderEmptyState(textEl, "Nothing on this note yet.");
 			return;
 		}
-		const rendered = renderMarkdown(this.view.app, text, textEl, file.path, scope);
+		const rendered = renderMarkdown(this.view.app, text, textEl, file?.path ?? "", scope);
 		// Now, and again for embedded notes: other plugins that have a part in
 		// this can take long, or fail.
 		lockBoxes(textEl);
 		try {
 			await rendered;
 		} catch (error) {
-			console.error(`Strong Start: couldn't show all of ${file.path}`, error);
+			console.error(`Strong Start: couldn't show all of ${file?.path ?? name}`, error);
 		}
 		lockBoxes(textEl);
 	}

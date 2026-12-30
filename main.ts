@@ -17,13 +17,15 @@ import { currentPath, noteRenamed } from "./src/lib/find-note";
 import { tryFileOp } from "./src/lib/notify";
 import { readRunClocks, RunClocks, type RunClock } from "./src/lib/run-clock";
 import { createRng } from "./src/lib/rng";
+import { BuiltInPacks } from "./src/tables/built-in-packs";
 import type { StepTable } from "./src/tables/pack-schema";
-import { namedTable } from "./src/tables/packs";
+import { namedTables, type NamedTable } from "./src/tables/packs";
 import { buildRegistry, listed, type LiveRegistry } from "./src/tables/registry";
 import { TableStore } from "./src/tables/table-store";
 import type { RollTable, TableCategory } from "./src/tables/types";
 import { CORE_TABLES } from "./src/content";
-import { hiddenFeatures } from "./src/features";
+import { BUILT_IN_PACKS } from "./src/content/packs";
+import { featureShown, hiddenFeatures } from "./src/features";
 import { canBeCard, CardModal, isCard } from "./src/views/card-modal";
 import { isPack, PackModal } from "./src/views/home/pack-modal";
 import { MakePackModal, PackFolderModal } from "./src/views/tables/make-pack-modal";
@@ -51,6 +53,9 @@ interface PersistedData {
 		runBottomTab?: "log" | "notes";
 		/** Run mode's session clocks — see `lib/run-clock.ts`. */
 		runClocks?: readonly RunClock[];
+		/** By campaign id: the encounter table that Prep rolls on, of several that
+		 * its pack names. As the pack's note has it. */
+		encounterTables?: Record<string, string>;
 	};
 	hints: {
 		dismissed: string[];
@@ -74,6 +79,7 @@ export default class LazyCampaignPlugin extends Plugin {
 	private isUnloaded = false;
 	/** How long each session has been played, across restarts. */
 	runClocks = new RunClocks([], () => undefined);
+	readonly builtInPacks = new BuiltInPacks(BUILT_IN_PACKS, (feature, campaign) => featureShown(this.settings, feature, campaign));
 	store: CampaignStore | null = null;
 	/** Parses/caches `type: table` notes into the user half of the rolling
 	 * registry (M5) — `refreshRegistry()` folds it into `tables` alongside
@@ -279,7 +285,7 @@ export default class LazyCampaignPlugin extends Plugin {
 					void this.persist();
 				})
 			);
-			const store = this.addChild(new CampaignStore(this.app));
+			const store = this.addChild(new CampaignStore(this.app, this.builtInPacks));
 			this.store = store;
 			// Ahead of any view, so none of them waits for a note that is here.
 			store.subscribe(() => {
@@ -491,21 +497,37 @@ export default class LazyCampaignPlugin extends Plugin {
 	}
 
 	/** Paths of the open campaign's packs. Without a campaign there is nothing
-	 * to go by, so all of them. */
+	 * to go by, so all of the vault's, and the built-in ones that are on by
+	 * themselves. */
 	packsInUse(): string[] {
+		const { store } = this;
 		const campaign = this.activeCampaign();
-		return (campaign ? this.store?.packsOf(campaign) : this.store?.packs()) ?? [];
+		if (!store) return [];
+		return campaign ? store.packsOf(campaign) : store.withThoseOn(store.packs(), {});
 	}
 
+	/** Those of the vault: nobody misses a built-in pack that they never picked. */
 	unusedPacks(): string[] {
 		const inUse = this.packsInUse();
 		return (this.store?.packs() ?? []).filter((pack) => !inUse.includes(pack));
 	}
 
-	/** The table that the campaign's packs name for a roll button in Prep. */
-	stepTable(campaign: CampaignModel, what: StepTable): RollTable | undefined {
+	/** The tables that the campaign's packs name for a roll button in Prep. */
+	stepTables(campaign: CampaignModel, what: StepTable): NamedTable[] {
 		const { store, tables } = this;
-		return store && tables ? namedTable(store.packNotes(store.packsOf(campaign)), what, tables) : undefined;
+		return store && tables ? namedTables(store.packNotes(store.packsOf(campaign)), what, tables) : [];
+	}
+
+	/** Of several encounter tables, the one that was picked last in this campaign;
+	 * the first one until then. */
+	encounterTable(campaign: CampaignModel): NamedTable | undefined {
+		const tables = this.stepTables(campaign, "encounterTables");
+		return tables.find(({ name }) => name === this.ui.encounterTables?.[campaign.id]) ?? tables[0];
+	}
+
+	pickEncounterTable(campaign: CampaignModel, name: string): void {
+		this.ui.encounterTables = { ...this.ui.encounterTables, [campaign.id]: name };
+		void this.persist();
 	}
 
 	/** The eight steps as this campaign calls them. */

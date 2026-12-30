@@ -20,6 +20,11 @@ export function ownGeneratorsFolder(settings: Pick<LazyCampaignPluginSettings, "
 	return inRoot(settings, "Generators");
 }
 
+/** And where the copy of a built-in pack goes, in a folder of its own. */
+export function ownPacksFolder(settings: Pick<LazyCampaignPluginSettings, "campaignRoot">): string {
+	return inRoot(settings, "Packs");
+}
+
 function inRoot({ campaignRoot }: Pick<LazyCampaignPluginSettings, "campaignRoot">, folder: string): string {
 	return [...campaignRoot.split("/"), folder].filter((part) => part.length > 0).join("/");
 }

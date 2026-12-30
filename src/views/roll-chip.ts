@@ -85,12 +85,30 @@ export function mountRollChip(options: RollChipOptions): void {
 	}
 }
 
+/** What a roll button can roll on. */
+export interface RollChoice {
+	label: string;
+	key: string;
+	/** Value and what it is called, in this order. */
+	options: ReadonlyMap<string, string>;
+	value: string;
+	onChange: (value: string) => void;
+}
+
 /** A labeled button that rolls, and the place for its chip above it. For what
- * isn't a table known by its id (`renderInspireControl`). */
-export function renderRollButton(container: HTMLElement, text: string, options: Omit<RollChipOptions, "container">): void {
+ * isn't a table known by its id (`renderInspireControl`). With a `choice`, a list
+ * beside it says what it rolls on. */
+export function renderRollButton(container: HTMLElement, text: string, options: Omit<RollChipOptions, "container"> & { choice?: RollChoice }): void {
+	const { choice } = options;
 	const chipMount = container.createDiv({ cls: "strong-start-roll-chip-mount" });
-	const button = container.createEl("button", { cls: "strong-start-inspire-button", text, attr: { type: "button" } });
+	const row = choice ? container.createDiv({ cls: "strong-start-roll-choice" }) : container;
+	const button = row.createEl("button", { cls: "strong-start-inspire-button", text, attr: { type: "button" } });
 	options.registerDomEvent(button, "click", () => mountRollChip({ ...options, container: chipMount }));
+	if (!choice) return;
+	const select = row.createEl("select", { cls: "dropdown", attr: { "aria-label": choice.label, "data-key": choice.key } });
+	for (const [value, name] of choice.options) select.createEl("option", { value, text: name });
+	select.value = choice.value;
+	options.registerDomEvent(select, "change", () => choice.onChange(select.value));
 }
 
 export interface InspireControlOptions {

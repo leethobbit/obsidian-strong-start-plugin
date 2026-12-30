@@ -4,9 +4,13 @@ import { buildRegistry } from "../src/tables/registry";
 import type { PackFm } from "../src/tables/pack-schema";
 import type { RollTable } from "../src/tables/types";
 import type LazyCampaignPlugin from "../main";
+import { BuiltInPacks } from "../src/tables/built-in-packs";
+import { SAMPLE_PACK } from "./support/sample-pack";
+
+const builtInPacks = new BuiltInPacks();
 
 const choices = (packs: string[], tables: string[] = [], cards: string[] = [], generators: string[] = []) =>
-	packChoices({ store: { packNotes: () => packs.map((path) => ({ path, says: {} })), cards: () => cards.map((pack) => ({ pack })) }, tableStore: { userTables: () => tables.map((pack) => ({ pack })), generators: () => generators.map((pack) => ({ pack })) } } as unknown as LazyCampaignPlugin);
+	packChoices({ builtInPacks, store: { packNotes: () => packs.map((path) => ({ path, says: {} })), cards: () => cards.map((pack) => ({ pack })) }, tableStore: { userTables: () => tables.map((pack) => ({ pack })), generators: () => generators.map((pack) => ({ pack })) } } as unknown as LazyCampaignPlugin);
 
 describe("the boxes for packs", () => {
 	it("say how many tables a pack has, and where it is if that isn't clear", () => {
@@ -27,12 +31,28 @@ describe("the boxes for packs", () => {
 		const user: RollTable[] = [{ id: "encounters", name: "Encounters", source: "user", pack: "P/Dark/Dark.md", path: "P/Dark/Encounters.md", rows: [] }];
 		const hint = (says: PackFm) =>
 			packChoices({
+				builtInPacks,
 				store: { packNotes: () => [{ path: "P/Dark/Dark.md", says }], cards: () => [] },
 				tableStore: { userTables: () => user, generators: () => [] },
 				tables: buildRegistry([], user),
 			} as unknown as LazyCampaignPlugin)[0].hint;
-		expect(hint({ encounterTable: "encounters" })).toBe("1 table");
-		expect(hint({ encounterTable: "encounters", treasureTable: "loot" })).toBe("1 table. Its treasure table, loot, isn't there");
+		expect(hint({ encounterTables: ["encounters"] })).toBe("1 table");
+		expect(hint({ encounterTables: ["encounters"], treasureTable: "loot" })).toBe("1 table. Its treasure table, loot, isn't there");
+		expect(hint({ encounterTables: ["encounters", "tier-2", "tier-3"] })).toBe("1 table. 2 of its encounter tables aren't there: tier-2, tier-3");
+	});
+
+	it("list the built-in packs last, with their licence", () => {
+		const packs = new BuiltInPacks([SAMPLE_PACK]);
+		const copy = "Packs/Sea of Fire/Sea of Fire.md";
+		const plugin = {
+			builtInPacks: packs,
+			store: { packNotes: () => [{ path: copy, says: {} }], cards: () => packs.cards() },
+			tableStore: { userTables: () => [{ pack: copy }, ...packs.tables()], generators: () => packs.generators() },
+		} as unknown as LazyCampaignPlugin;
+		expect(packChoices(plugin).map(({ fullName, hint, licence }) => [fullName, hint, licence?.title])).toEqual([
+			["Sea of Fire", "1 table", undefined],
+			["Sea of Fire · built in", "5 tables, 1 generator, 1 reference card", "The Fire Licence"],
+		]);
 	});
 
 	it("can't be ticked if no link can tell the pack from another", () => {

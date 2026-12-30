@@ -4,6 +4,7 @@
 // GM's own tables, so that two packs can both have an "Encounters".
 
 import { asciiSlug, slugify } from "../lib/slug";
+import { byPlace, isBuiltIn } from "./packs";
 import type { RollTable, TableCategory } from "./types";
 
 /** Has a letter or digit; without one, every name makes the same slug. */
@@ -43,14 +44,16 @@ export function buildRegistry(
 	const builtIn = new Map(core.map((table) => [table.id, table]));
 	const shelfOf = (pack: string | undefined): Shelf => new Shelf(user.filter((table) => table.pack === pack), builtIn);
 	const own = shelfOf(undefined);
-	const packs = new Map([...new Set(user.flatMap(({ pack }) => pack ?? []))].sort().map((pack) => [pack, shelfOf(pack)]));
+	const packs = new Map([...new Set(user.flatMap(({ pack }) => pack ?? []))].sort(byPlace).map((pack) => [pack, shelfOf(pack)]));
+	/** The GM didn't put the built-in ones there: one that isn't used is no help. */
+	const inVault = [...packs].flatMap(([pack, shelf]) => (isBuiltIn(pack) ? [] : [shelf]));
 	const inUse = (): Shelf[] => (packs.size === 0 ? [] : packsInUse().flatMap((pack) => packs.get(pack) ?? []));
 
 	const registry = (used: () => readonly Shelf[], hiddenNow: () => ReadonlySet<string>): TableRegistry => ({
 		get: (id, from) => {
 			const asking = from?.pack === undefined ? undefined : packs.get(from.pack);
 			// Not by `asking`: a pack with nothing but generators has no shelf.
-			const unused = from?.pack === undefined ? [...packs.values()] : [];
+			const unused = from?.pack === undefined ? inVault : [];
 			return asking?.find(id) ?? own.find(id) ?? firstFound(used(), id) ?? builtIn.get(id) ?? firstFound(unused, id);
 		},
 		inPack: (id, pack) => packs.get(pack)?.find(id) ?? own.find(id) ?? builtIn.get(id),

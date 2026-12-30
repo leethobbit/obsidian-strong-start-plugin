@@ -12,8 +12,39 @@ export interface PackNote {
 	says: PackFm;
 }
 
+/** Ahead of the id of a pack that is in the plugin's code (`built-in-packs.ts`),
+ * in a campaign's `packs` and in the paths of what is in the pack. */
+const BUILT_IN = "built-in:";
+/** Also as someone would write it by hand, or as a link. */
+const BUILT_IN_RE = /^(?:\[\[)?\s*built-in:\s*([a-z0-9-]+)\s*(?:\|[^\]]*)?(?:\]\])?$/i;
+
+/** The id in an entry that names a built-in pack; undefined for any other. */
+export function builtInId(entry: string): string | undefined {
+	return BUILT_IN_RE.exec(entry.trim())?.[1].toLowerCase();
+}
+
+/** "built-in:draw-steel" */
+export function builtInEntry(id: string): string {
+	return BUILT_IN + id;
+}
+
+/** Whether there is no note at this path, because it is one of a built-in pack. */
+export function isBuiltIn(path: string): boolean {
+	return path.startsWith(BUILT_IN);
+}
+
+/** What a campaign's `packs` says for the built-in pack whose note is at `path`. */
+export function builtInEntryAt(path: string): string {
+	return path.slice(0, path.indexOf("/"));
+}
+
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/") + 1);
 const byPath = (a: string, b: string): number => (a < b ? -1 : 1);
+
+/** Packs by path, those in the vault first: the GM put them there. */
+export function byPlace(a: string, b: string): number {
+	return Number(isBuiltIn(a)) - Number(isBuiltIn(b)) || byPath(a, b);
+}
 
 /** The pack that the note at `path` belongs to, by the paths of all pack notes:
  * the nearest at or above it. Of two in one folder the one with the shorter
@@ -36,20 +67,39 @@ export function packName(pack: string): string {
 	return pack.slice(pack.lastIndexOf("/") + 1).replace(/\.md$/, "");
 }
 
+/** For a heading or a list of packs: a copy has the name of the built-in one. */
+export function packTitle(pack: string): string {
+	return isBuiltIn(pack) ? `${packName(pack)} · built in` : packName(pack);
+}
+
 /** What the first of these packs to say anything about it says. */
 export function firstSaid<K extends keyof PackFm>(packs: readonly PackNote[], what: K): PackFm[K] {
 	return packs.find(({ says }) => says[what] !== undefined)?.says[what];
 }
 
-/** The table that the first of these packs names for it. One that names a table
- * that isn't there is passed over. */
-export function namedTable(packs: readonly PackNote[], what: StepTable, registry: Pick<TableRegistry, "inPack">): RollTable | undefined {
+/** The names that a pack has for the tables of a step. */
+export function tablesSaid(says: PackFm, what: StepTable): string[] {
+	return [says[what] ?? []].flat();
+}
+
+export interface NamedTable {
+	/** As the pack's note has it. */
+	name: string;
+	table: RollTable;
+}
+
+/** The tables that the first of these packs names for it, each once. What isn't
+ * there is left out, and a pack of which nothing is left is passed over. */
+export function namedTables(packs: readonly PackNote[], what: StepTable, registry: Pick<TableRegistry, "inPack">): NamedTable[] {
 	for (const { path, says } of packs) {
-		const name = says[what];
-		const table = name === undefined ? undefined : registry.inPack(name, path);
-		if (table) return table;
+		const found = new Map<RollTable, NamedTable>();
+		for (const name of tablesSaid(says, what)) {
+			const table = registry.inPack(name, path);
+			if (table && !found.has(table)) found.set(table, { name, table });
+		}
+		if (found.size > 0) return [...found.values()];
 	}
-	return undefined;
+	return [];
 }
 
 /** Tells the listed tables apart. Their ids don't: a pack can have an id that
@@ -75,7 +125,8 @@ export function withLastingId(tables: readonly RollTable[], inNotes: readonly Ro
 	return tables.filter(({ source, id, name, path }) => source === "core" || [ids.get(path), slugify(name), asciiSlug(name)].includes(id));
 }
 
-/** "Encounters (Shadowdark)" */
+/** "Encounters (Shadowdark)", or "… (Shadowdark · built in)": a copy that was
+ * changed gives other results than the original. */
 export function tableLabel({ name, pack }: RollTable): string {
-	return pack === undefined ? name : `${name} (${packName(pack)})`;
+	return pack === undefined ? name : `${name} (${packTitle(pack)})`;
 }

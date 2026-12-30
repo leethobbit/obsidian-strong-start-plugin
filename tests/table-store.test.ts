@@ -184,8 +184,8 @@ describe("a table that a pack names for a step", () => {
 	const naming = (says: object) => ({ lazy: { type: "pack", ...says } });
 
 	it("keeps its old id when it is renamed", async () => {
-		for (const encounterTable of ["encounters", "Encounters", "[[Encounters]]"]) {
-			const { vault, rename } = await setup({ "P/Dark/Dark.md": naming({ encounterTable }), "P/Dark/Encounters.md": note("- ghoul") });
+		for (const encounterTables of ["encounters", "Encounters", "[[Encounters]]", ["Loot", "[[Encounters]]"]]) {
+			const { vault, rename } = await setup({ "P/Dark/Dark.md": naming({ encounterTables }), "P/Dark/Encounters.md": note("- ghoul") });
 			await rename("P/Dark/Encounters.md", "P/Dark/Foes.md");
 			expect(vault.lazy("P/Dark/Foes.md")).toEqual({ type: "table", tableId: "encounters" });
 		}
@@ -193,7 +193,7 @@ describe("a table that a pack names for a step", () => {
 
 	it("keeps the id it goes by, if another in the pack has its name", async () => {
 		const { vault, store, rename } = await setup({
-			"P/Dark/Dark.md": naming({ encounterTable: "encounters-2" }),
+			"P/Dark/Dark.md": naming({ encounterTables: ["encounters-2"] }),
 			"P/Dark/Tier 1/Encounters.md": note("- rat"),
 			"P/Dark/Tier 2/Encounters.md": note("- dragon"),
 		});

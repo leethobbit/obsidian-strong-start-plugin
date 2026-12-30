@@ -96,6 +96,11 @@ export class LazyCampaignPluginSettingTab extends PluginSettingTab {
 							MONSTER_BUILDER_ATTRIBUTION_URL
 						),
 					},
+					// Also those whose feature is off: they are in the plugin all the same.
+					...this.plugin.builtInPacks.all().map(({ name, licence }) => ({
+						name: `${name} pack`,
+						desc: attribution(licence.notice, licence.title, licence.url),
+					})),
 				],
 			},
 		];

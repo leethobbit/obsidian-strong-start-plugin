@@ -5,6 +5,7 @@ import { frontFromWizardInput, renderFronts, type WizardFrontInput } from "./fro
 import type { CampaignModel, CampaignStatus, Dnd5eChoice } from "./types";
 import type { LazyCodec } from "../lib/frontmatter";
 import { asText, readTextList } from "../lib/lazy-list";
+import { builtInEntry, builtInId } from "../tables/packs";
 import { readCategory } from "../tables/table-schema";
 import type { TableCategory } from "../tables/types";
 
@@ -12,7 +13,8 @@ export interface CampaignFm {
 	id: string;
 	system?: string;
 	dnd5e?: Dnd5eChoice;
-	/** Links to pack notes, the first one ahead. */
+	/** Links to pack notes, and `built-in:<id>` for those in the plugin's code. The
+	 * first one counts first. */
 	packs: string[];
 	hiddenBuiltIns: TableCategory[];
 	status: CampaignStatus;
@@ -37,7 +39,7 @@ export function readCampaignFm(fm: unknown): CampaignFm | null {
 		status,
 		system: readSystem(source.system),
 		dnd5e: readChoice(source.dnd5e),
-		packs: readTextList(source.packs).map(asLink),
+		packs: readTextList(source.packs).map(readPack),
 		hiddenBuiltIns: readTextList(source.hiddenBuiltIns).flatMap((text) => readCategory(text) ?? []),
 	};
 }
@@ -50,7 +52,9 @@ function readSystem(value: unknown): string | undefined {
 }
 
 /** `[[Packs/Dark/Dark|Dark]]` without quotes is a list to YAML, brackets gone. */
-function asLink(text: string): string {
+function readPack(text: string): string {
+	const id = builtInId(text);
+	if (id !== undefined) return builtInEntry(id);
 	return text.includes("[[") ? text : `[[${text}]]`;
 }
 

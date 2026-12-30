@@ -12,6 +12,14 @@ export function whatIsAt(app: App, path: string): TAbstractFile | null {
 	return folder?.children.find((child) => child.name.toLowerCase() === name) ?? null;
 }
 
+/** `path` with the names of the folders that are there as they are written. */
+export function asWritten(app: App, path: string): string {
+	return path.split("/").reduce((parent, name) => {
+		const next = parent.length > 0 ? `${parent}/${name}` : name;
+		return whatIsAt(app, next)?.path ?? next;
+	}, "");
+}
+
 /** Make sure there is a folder at `path`. Returns its path as it is written. */
 export async function ensureFolder(app: App, path: string): Promise<string> {
 	const existing = whatIsAt(app, path);

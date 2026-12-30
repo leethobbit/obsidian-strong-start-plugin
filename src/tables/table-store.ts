@@ -4,32 +4,29 @@ import { stripFrontmatter } from "../lib/body-split";
 import { lazyFromText, patchLazyFrontmatter } from "../lib/frontmatter";
 import { tryFileOp } from "../lib/notify";
 import { asciiSlug, slugify } from "../lib/slug";
-import { GENERATOR_CODEC, readGeneratorFm, type GeneratorFm } from "../generators/generator-schema";
+import type { GeneratorFm } from "../generators/generator-schema";
 import { ownGenerator } from "../generators/own";
 import type { Generator } from "../generators/types";
 import { linkTargets } from "../sessions/link-list";
 import { parseDice } from "./dice";
-import { namedTable, packOf } from "./packs";
-import { parseUserTableBody } from "./parse-user-table";
+import { namedTables, packOf } from "./packs";
 import { STEP_TABLES } from "./pack-schema";
 import { buildRegistry } from "./registry";
 import { placeholders } from "./roll";
-import { readTableFm, TABLE_CODEC } from "./table-schema";
+import { readRollNote, type RollNote } from "./roll-note";
+import { TABLE_CODEC } from "./table-schema";
 import type { CampaignStore } from "../campaigns/campaign-store";
 import type { RollTable, TableRow } from "./types";
 
 const RETRY_MS = 5000;
 
-interface CacheEntry {
+interface CacheEntry extends RollNote {
 	mtime: number;
-	table: RollTable;
-	/** It is a generator, not a table: what is in `table` is its name, place and
-	 * lines. */
-	generator?: GeneratorFm;
 }
 
 /**
- * Reads the GM's own tables and generators, which are written the same way.
+ * Reads the GM's own tables and generators, which are written the same way, and
+ * hands out those of the built-in packs with them.
  *
  * Builds the user half of the rolling registry from the campaign store's
  * indexed `type: table` notes (AGENTS.md "User tables shadow core tables by
@@ -100,7 +97,7 @@ export class TableStore extends Component {
 		);
 		const isForStep = this.campaignStore
 			.packNotes()
-			.some((note) => STEP_TABLES.some((what) => namedTable([note], what, registry)?.path === oldPath));
+			.some((note) => STEP_TABLES.some((what) => namedTables([note], what, registry).some(({ table }) => table.path === oldPath)));
 		// Of two tables with one name the second goes by another id ("encounters-2").
 		const calledSoFar = registry.all().find(({ path }) => path === oldPath)?.id ?? id;
 		if (calledSoFar === slugify(file.basename) || !(isInBraces || isForStep) || this.linksTo(file, [oldName, file.basename])) return;
@@ -127,18 +124,19 @@ export class TableStore extends Component {
 		this.onRefresh = cb;
 	}
 
+	/** The GM's own tables and those of all packs. */
 	userTables(): RollTable[] {
-		return [...this.cache.values()].filter(({ generator }) => !generator).map(({ table }) => table);
+		const inVault = [...this.cache.values()].filter(({ generator }) => !generator).map(({ table }) => table);
+		return [...inVault, ...this.campaignStore.builtIn.tables()];
 	}
 
 	/** The GM's own generators and those of all packs, by name. */
 	generators(): Generator[] {
-		return [...this.cache.values()]
-			.flatMap(({ table, generator }) => (generator ? [ownGenerator(table, generator)] : []))
-			.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }) || (a.id < b.id ? -1 : 1));
+		const inVault = [...this.cache.values()].flatMap(({ table, generator }) => (generator ? [ownGenerator(table, generator)] : []));
+		return [...inVault, ...this.campaignStore.builtIn.generators()].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }) || (a.id < b.id ? -1 : 1));
 	}
 
-	/** What the editor of a generator starts with. */
+	/** What the editor of a generator in the vault starts with. */
 	generatorNote(path: string): (GeneratorFm & { path: string; name: string; rows: TableRow[] }) | null {
 		const { table, generator } = this.cache.get(path) ?? {};
 		return table && generator ? { path, name: table.name, rows: table.rows, ...generator } : null;
@@ -186,21 +184,8 @@ export class TableStore extends Component {
 			// Not `note.fm`: the metadata cache can be a moment behind the text,
 			// and this entry is kept until the note changes again.
 			const lazy = lazyFromText(raw) ?? note.fm;
-			const generator = lazy.type === GENERATOR_CODEC.type ? (readGeneratorFm(lazy) ?? undefined) : undefined;
-			const fm = generator ? null : readTableFm(lazy);
-			const id = fm?.tableId ?? slugify(note.file.basename);
-			const rows = parseUserTableBody(stripFrontmatter(raw), generator && "list");
-
-			const table: RollTable = {
-				id,
-				name: note.file.basename,
-				source: "user",
-				category: fm?.category,
-				rows,
-				path: note.path,
-				pack: packOf(packsBefore, note.path),
-			};
-			this.cache.set(note.path, { mtime, table, generator });
+			const place = { path: note.path, name: note.file.basename, pack: packOf(packsBefore, note.path) };
+			this.cache.set(note.path, { mtime, ...readRollNote(place, lazy, stripFrontmatter(raw)) });
 			changed = true;
 		}
 

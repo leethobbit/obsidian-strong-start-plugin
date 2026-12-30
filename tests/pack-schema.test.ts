@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CampaignStore } from "../src/campaigns/campaign-store";
 import { applyLazyPatch, withEdits } from "../src/lib/frontmatter";
 import { pruneEmpty } from "../src/lib/lazy-list";
-import { PACK_CODEC, readPackFm, writePackFm, type PackFm } from "../src/tables/pack-schema";
-import { firstSaid, namedTable, nameInPack, tableLabel } from "../src/tables/packs";
+import { PACK_CODEC, readPackFm, writePackFm, type PackFm, type StepTable } from "../src/tables/pack-schema";
+import { firstSaid, namedTables, nameInPack, tableLabel, type PackNote } from "../src/tables/packs";
 import { buildRegistry } from "../src/tables/registry";
 import type { RollTable } from "../src/tables/types";
 import { fakeVault } from "./support/fake-vault";
@@ -21,7 +21,7 @@ describe("what a pack note says", () => {
 	});
 
 	it("comes back as it was written", () => {
-		const says: PackFm = { monstersName: "Adversaries", levelName: "Rank", maxLevel: 10, encounterTable: "encounters", treasureTable: "treasure" };
+		const says: PackFm = { monstersName: "Adversaries", levelName: "Rank", maxLevel: 10, encounterTables: ["encounters", "Level 2"], treasureTable: "treasure", copyOf: "built-in:draw-steel" };
 		expect(readPackFm(pruneEmpty(writePackFm(says)))).toEqual(says);
 	});
 
@@ -34,19 +34,30 @@ describe("what a pack note says", () => {
 	});
 
 	it("reads a table's name as it is written elsewhere too", () => {
-		const read = reading("encounterTable");
+		const read = reading("treasureTable");
 		expect(["encounters", "Encounters", "{{encounters}}", "{{ encounters }}"].map(read)).toEqual(["encounters", "Encounters", "encounters", "encounters"]);
 		// Without quotes, YAML makes a list in a list of a link.
 		for (const link of ["[[Encounters]]", [["Encounters"]], "[[Packs/Dark/Encounters|here]]", "[[Packs/Dark/Encounters.md]]"]) expect(read(link)).toBe("Encounters");
 		expect(["", null, [], {}].map(read)).toEqual(Array(4).fill(undefined));
 	});
 
+	it("reads one encounter table or several, each written in any of those ways", () => {
+		const read = reading("encounterTables");
+		expect(["encounters", ["encounters"], ["{{level-1}}", "[[P/Level 2]]", [["Level 3"]], "", null, 4]].map(read)).toEqual([["encounters"], ["encounters"], ["level-1", "Level 2", "Level 3", "4"]]);
+		expect(["", [], [""], null, undefined].map(read)).toEqual(Array(5).fill(undefined));
+	});
+
+	it("reads which built-in pack it is a copy of", () => {
+		const read = reading("copyOf");
+		expect(["built-in:draw-steel", " Built-in: Draw-Steel ", "draw-steel", "[[Draw Steel]]", ""].map(read)).toEqual(["built-in:draw-steel", "built-in:draw-steel", undefined, undefined, undefined]);
+	});
+
 	it("keeps what an edit didn't touch as the GM wrote it", () => {
-		const note = { lazyCampaign: { type: "pack", encounterTable: "[[Encounters]]", maxLevel: "10", mine: "yes" } as Record<string, unknown> };
+		const note = { lazyCampaign: { type: "pack", encounterTables: "[[Encounters]]", maxLevel: "10", mine: "yes" } as Record<string, unknown> };
 		const before = readPackFm(note.lazyCampaign)!;
 		applyLazyPatch(note, PACK_CODEC, (fm) => withEdits(fm, before, { ...before, monstersName: "Foes" }));
-		expect(note.lazyCampaign).toEqual({ type: "pack", encounterTable: "[[Encounters]]", maxLevel: "10", mine: "yes", monstersName: "Foes" });
-		applyLazyPatch(note, PACK_CODEC, (fm) => withEdits(fm, { ...before, monstersName: "Foes" }, { ...before, encounterTable: undefined }));
+		expect(note.lazyCampaign).toEqual({ type: "pack", encounterTables: "[[Encounters]]", maxLevel: "10", mine: "yes", monstersName: "Foes" });
+		applyLazyPatch(note, PACK_CODEC, (fm) => withEdits(fm, { ...before, monstersName: "Foes" }, { ...before, encounterTables: undefined }));
 		expect(note.lazyCampaign).toEqual({ type: "pack", maxLevel: "10", mine: "yes" });
 	});
 });
@@ -64,6 +75,7 @@ describe("a campaign with several packs", () => {
 	const [dark, sea, own] = [table(DARK, "Encounters"), table(SEA, "Encounters"), table(undefined, "Encounters")];
 	const registry = buildRegistry([], [dark, sea, own], undefined, () => [DARK, SEA]);
 	const pack = (path: string, says: PackFm) => ({ path, says });
+	const named = (packs: PackNote[], what: StepTable, tables = registry) => namedTables(packs, what, tables)[0]?.table;
 
 	it("goes by the first that says something, for each thing on its own", () => {
 		const packs = [pack(DARK, { levelName: "Rank" }), pack(SEA, { levelName: "Tier", maxLevel: 5 })];
@@ -71,32 +83,39 @@ describe("a campaign with several packs", () => {
 	});
 
 	it("rolls on the table of the pack that names it, not on another's or the GM's with that name", () => {
-		const says = { encounterTable: "encounters" };
-		expect(namedTable([pack(SEA, says), pack(DARK, says)], "encounterTable", registry)?.path).toBe(sea.path);
-		expect(namedTable([pack(DARK, says)], "encounterTable", registry)?.path).toBe(dark.path);
-		expect(namedTable([pack(DARK, says)], "treasureTable", registry)).toBeUndefined();
+		const says = { encounterTables: ["encounters"] };
+		expect(named([pack(SEA, says), pack(DARK, says)], "encounterTables", registry)?.path).toBe(sea.path);
+		expect(named([pack(DARK, says)], "encounterTables", registry)?.path).toBe(dark.path);
+		expect(named([pack(DARK, says)], "treasureTable", registry)).toBeUndefined();
+	});
+
+	it("has all the encounter tables of the first pack that names any that are there, each once", () => {
+		const loot = table(DARK, "Loot");
+		const tables = buildRegistry([], [dark, sea, loot], undefined, () => [DARK, SEA]);
+		const packs = [pack(DARK, { encounterTables: ["Loot", "gone", "encounters", "Encounters"] }), pack(SEA, { encounterTables: ["encounters"] })];
+		expect(namedTables(packs, "encounterTables", tables)).toEqual([{ name: "Loot", table: loot }, { name: "encounters", table: dark }]);
 	});
 
 	it("passes over a pack whose table isn't there", () => {
-		const packs = [pack(DARK, { encounterTable: "gone" }), pack(SEA, { encounterTable: "Encounters" })];
-		expect(namedTable(packs, "encounterTable", registry)?.path).toBe(sea.path);
+		const packs = [pack(DARK, { encounterTables: ["gone"] }), pack(SEA, { encounterTables: ["Encounters"] })];
+		expect(named(packs, "encounterTables", registry)?.path).toBe(sea.path);
 	});
 
 	it("doesn't take another pack's table for one that isn't there, whichever packs are in use", () => {
 		const user = [table(SEA, "Encounters"), table(SEA, "Loot"), table(DARK, "Other")];
 		for (const inUse of [[], [DARK], [DARK, SEA]]) {
 			const tables = buildRegistry([], user, undefined, () => inUse);
-			expect(namedTable([pack(DARK, { encounterTable: "encounters" })], "encounterTable", tables)).toBeUndefined();
-			const packs = [pack(DARK, { encounterTable: "encounters" }), pack(SEA, { encounterTable: "loot" })];
-			expect(namedTable(packs, "encounterTable", tables)?.name).toBe("Loot");
+			expect(named([pack(DARK, { encounterTables: ["encounters"] })], "encounterTables", tables)).toBeUndefined();
+			const packs = [pack(DARK, { encounterTables: ["encounters"] }), pack(SEA, { encounterTables: ["loot"] })];
+			expect(named(packs, "encounterTables", tables)?.name).toBe("Loot");
 		}
 	});
 
 	it("can name a table of the GM's own, or a built-in", () => {
 		const builtIn: RollTable = { id: "plots", name: "Plots", source: "core", rows: [] };
 		const tables = buildRegistry([builtIn], [own, table(SEA, "Plots")], undefined, () => [SEA]);
-		expect(namedTable([pack(DARK, { encounterTable: "Encounters" })], "encounterTable", tables)).toBe(own);
-		expect(namedTable([pack(DARK, { encounterTable: "plots" })], "encounterTable", tables)).toBe(builtIn);
+		expect(named([pack(DARK, { encounterTables: ["Encounters"] })], "encounterTables", tables)).toBe(own);
+		expect(named([pack(DARK, { encounterTables: ["plots"] })], "encounterTables", tables)).toBe(builtIn);
 	});
 
 	it("tells tables with the same name apart by their folder", () => {

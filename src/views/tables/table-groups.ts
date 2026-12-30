@@ -1,5 +1,6 @@
 import { Notice, type App } from "obsidian";
-import { packName } from "../../tables/packs";
+import { isBuiltIn, packName, packTitle } from "../../tables/packs";
+import { renderCopyPackButton } from "./copy-pack-modal";
 import type { LazyCampaignView } from "../lazy-view";
 
 // What the Roll and Generators tabs have in common: groups for the GM's own, for
@@ -24,6 +25,15 @@ export function renderNewButton(header: HTMLElement, what: string, pack: string 
 	});
 	if (pack !== undefined) button.setAttribute("aria-label", `New ${what} in ${packName(pack)}`);
 	onClick(button, open);
+}
+
+/** The heading of a pack's group. Nothing can be added to a built-in pack, only
+ * to a copy of it. `what`: "table". `open`: the dialog for a new one. */
+export function renderPackHeader(container: HTMLElement, view: LazyCampaignView, pack: string, what: string, onClick: OnClick, open: () => void): void {
+	const { plugin } = view;
+	const header = renderGroupHeader(container, packTitle(pack));
+	if (isBuiltIn(pack)) renderCopyPackButton(header, plugin, pack, () => plugin.activeCampaign(), onClick);
+	else renderNewButton(header, what, pack, onClick, open);
 }
 
 /** What is in a pack goes from every campaign that doesn't use it: say where it

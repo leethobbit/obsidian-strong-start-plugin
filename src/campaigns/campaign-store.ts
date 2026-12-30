@@ -7,7 +7,8 @@ import { readLocationFm, readNpcFm, readPcFm, readQuestFm } from "../roster/enti
 import { readSessionZeroFm } from "../checklist/session-zero-schema";
 import { readMonsterFm, type MonsterNoteModel } from "../dnd5e/monster-schema";
 import { readPackFm, type PackFm } from "../tables/pack-schema";
-import { firstSaid, packOf, sortPacks, type PackNote } from "../tables/packs";
+import { BuiltInPacks } from "../tables/built-in-packs";
+import { builtInId, firstSaid, packOf, sortPacks, type PackNote } from "../tables/packs";
 import { cardPlaces, readCardFm, type CardPlace } from "../cards/card-schema";
 import { cardsIn, type CardNote, type ShownCard } from "../cards/cards";
 import type { CampaignModel } from "./types";
@@ -25,6 +26,9 @@ interface IndexedNote {
 }
 
 type Subscriber = (changedPaths: Set<string>) => void;
+
+/** What says which packs a campaign uses. */
+type PackUser = Pick<CampaignModel, "path" | "packs" | "system" | "dnd5e">;
 
 const LISTED_TIMEOUT_MS = 3000;
 
@@ -44,7 +48,12 @@ export class CampaignStore extends Component {
 	private readonly subscribers = new Set<Subscriber>();
 	private initialResolveScanDone = false;
 
-	constructor(app: App) {
+	constructor(
+		app: App,
+		/** The packs that are in the plugin's code. Here they have paths too, though
+		 * there is no note at them (`isBuiltIn`). */
+		readonly builtIn = new BuiltInPacks()
+	) {
 		super();
 		this.app = app;
 	}
@@ -320,30 +329,45 @@ export class CampaignStore extends Component {
 		return null;
 	}
 
-	/** Paths of the pack notes (`type: pack`), by name. */
+	/** Paths of the pack notes (`type: pack`) in the vault, by name. */
 	packs(): string[] {
 		return sortPacks([...this.index.values()].filter((note) => note.type === "pack").map((note) => note.path));
 	}
 
-	/** Path of the pack that `link`, in the campaign note at `campaignPath`,
-	 * names. Null if there is no such pack (any more). */
+	/** Path of the pack that `link`, an entry of the campaign note at
+	 * `campaignPath`, names. Null if there is no such pack (any more). */
 	linkedPack(link: string, campaignPath: string): string | null {
-		return packNamed(this.app, this.packs(), link, campaignPath);
+		return builtInId(link) === undefined ? packNamed(this.app, this.packs(), link, campaignPath) : this.builtIn.named(link);
 	}
 
-	/** Paths of the packs that a campaign uses, in its own order. */
-	packsOf(campaign: Pick<CampaignModel, "path" | "packs">): string[] {
-		return [...new Set((campaign.packs ?? []).flatMap((link) => this.linkedPack(link, campaign.path) ?? []))];
+	/** Paths of the packs that a campaign uses: those it names, in its own order,
+	 * then the built-in ones that come with what else it shows. */
+	packsOf(campaign: PackUser): string[] {
+		return this.withThoseOn((campaign.packs ?? []).flatMap((link) => this.linkedPack(link, campaign.path) ?? []), campaign);
 	}
 
-	/** These packs (paths), or all of them, with what their notes say. */
+	/** `picked` (paths), and the built-in packs that are on by themselves. Not one
+	 * that a copy among `picked` stands in for. */
+	withThoseOn(picked: readonly string[], campaign: Pick<PackUser, "system" | "dnd5e">): string[] {
+		const offered = picked.filter((path) => this.builtIn.isOffered(path));
+		const copied = this.copiedIn(offered);
+		const on = this.builtIn.onIn(campaign).filter((path) => !copied.includes(path));
+		return [...new Set([...offered, ...on])];
+	}
+
+	/** Paths of the built-in packs that one of these packs (paths) is a copy of. */
+	copiedIn(packs: readonly string[]): string[] {
+		return this.packNotes(packs).flatMap(({ says }) => (says.copyOf === undefined ? [] : (this.builtIn.named(says.copyOf) ?? [])));
+	}
+
+	/** These packs (paths), or all in the vault, with what their notes say. */
 	packNotes(paths: readonly string[] = this.packs()): PackNote[] {
-		return paths.map((path) => ({ path, says: readPackFm(this.index.get(path)?.fm) ?? {} }));
+		return paths.map((path) => ({ path, says: this.builtIn.at(path)?.says ?? readPackFm(this.index.get(path)?.fm) ?? {} }));
 	}
 
 	/** What the campaign's packs say about the steps: where several say something,
 	 * the first of them counts. */
-	packSays<K extends keyof PackFm>(campaign: Pick<CampaignModel, "path" | "packs">, what: K): PackFm[K] {
+	packSays<K extends keyof PackFm>(campaign: PackUser, what: K): PackFm[K] {
 		return firstSaid(this.packNotes(this.packsOf(campaign)), what);
 	}
 
@@ -354,18 +378,19 @@ export class CampaignStore extends Component {
 		return [...this.index.values()].filter(({ type }) => type === "table" || type === "generator");
 	}
 
-	/** Reference cards (`type: card`) anywhere in the vault, each with the pack
-	 * it is in. */
+	/** Reference cards (`type: card`) anywhere in the vault and in the built-in
+	 * packs, each with the pack it is in. */
 	cards(): CardNote[] {
 		const packs = this.packs();
-		return [...this.index.values()].flatMap(({ type, path, fm }) => {
+		const inVault = [...this.index.values()].flatMap(({ type, path, fm }) => {
 			const card = type === "card" ? readCardFm(fm) : null;
 			return card ? [{ path, places: cardPlaces(card), pack: packOf(packs, path) }] : [];
 		});
+		return [...inVault, ...this.builtIn.cards()];
 	}
 
 	/** The cards that a campaign shows in one place. */
-	cardsOf(campaign: Pick<CampaignModel, "path" | "packs">, place: CardPlace): ShownCard[] {
+	cardsOf(campaign: PackUser, place: CardPlace): ShownCard[] {
 		return cardsIn(place, this.cards(), this.packsOf(campaign));
 	}
 

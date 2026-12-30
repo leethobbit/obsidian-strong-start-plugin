@@ -28,7 +28,8 @@ export interface Generator {
 	lines: readonly GeneratorLine[];
 	/** The heading of a result, and the name of a note made of it. */
 	title: (lines: readonly GeneratedLine[]) => string;
-	/** Vault path of the note, for one of the GM's own. */
+	/** Vault path of the note, for one of the GM's own or of a pack. No note is
+	 * there for one of a built-in pack (`isBuiltIn` in `tables/packs.ts`). */
 	path?: string;
 	/** Vault path of the note of the pack it belongs to (`tables/packs.ts`). */
 	pack?: string;

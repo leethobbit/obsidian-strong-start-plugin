@@ -1,7 +1,7 @@
 import { Notice, SearchComponent, setIcon, type Component } from "obsidian";
 import { parseDice } from "../../tables/dice";
 import { nameInBraces, rollTable, tableSize } from "../../tables/roll";
-import { packName, tableKey, withLastingId } from "../../tables/packs";
+import { isBuiltIn, packName, packTitle, tableKey, withLastingId } from "../../tables/packs";
 import { withoutHidden, type TableRegistry } from "../../tables/registry";
 import { CATEGORY_LABELS, TABLE_CATEGORIES, type RollResult, type RollTable } from "../../tables/types";
 import {
@@ -20,7 +20,7 @@ import { renderHint } from "../../help/hint";
 import { BuiltInsModal } from "./built-ins-modal";
 import { TableEditorModal } from "./table-editor-modal";
 import { GeneratorsPanel } from "./generators-panel";
-import { openNoteAt, renderGroupHeader, renderNewButton, renderUnusedPacks } from "./table-groups";
+import { openNoteAt, renderGroupHeader, renderNewButton, renderPackHeader, renderUnusedPacks } from "./table-groups";
 import type { LazyCampaignView } from "../lazy-view";
 
 type TablesSubtab = "roll" | "generators";
@@ -288,9 +288,8 @@ export class TablesPanel {
 	}
 
 	/** `pack`: the one to put it in, or none for one of the GM's own. */
-	private renderNewTable(header: HTMLElement, pack?: string): void {
-		const open = (): void => new TableEditorModal(this.view.app, this.view.plugin, undefined, pack).open();
-		renderNewButton(header, "table", pack, this.onRowClick, open);
+	private openNewTable(pack?: string): void {
+		new TableEditorModal(this.view.app, this.view.plugin, undefined, pack).open();
 	}
 
 	private readonly onRowClick = (el: HTMLElement, cb: () => void): void => {
@@ -356,7 +355,7 @@ export class TablesPanel {
 			.sort(byName);
 		if (userTables.length === 0 && this.search.trim().length > 0) return;
 
-		this.renderNewTable(renderGroupHeader(listEl, "My tables"));
+		renderNewButton(renderGroupHeader(listEl, "My tables"), "table", undefined, this.onRowClick, () => this.openNewTable());
 
 		if (userTables.length === 0) {
 			renderEmptyState(listEl, "No custom tables yet.");
@@ -374,9 +373,9 @@ export class TablesPanel {
 		const found = inPack
 			.filter((t) => this.isFound(t, packName(pack), t.category ? CATEGORY_LABELS[t.category] : ""))
 			.sort(byName);
-		if (found.length === 0 && this.search.trim().length > 0) return;
+		if (found.length === 0 && (this.search.trim().length > 0 || isBuiltIn(pack))) return;
 
-		this.renderNewTable(renderGroupHeader(listEl, packName(pack)), pack);
+		renderPackHeader(listEl, this.view, pack, "table", this.onRowClick, () => this.openNewTable(pack));
 		if (inPack.length === 0) renderEmptyState(listEl, "No tables in this pack's folder yet.");
 		for (const category of [undefined, ...TABLE_CATEGORIES]) {
 			const tables = found.filter((table) => table.category === category);
@@ -402,6 +401,7 @@ export class TablesPanel {
 		if (this.coreIds.has(table.id) && registry.get(table.id) === table) {
 			row.createSpan({ cls: "strong-start-tables-badge", text: "replaces built-in" });
 		}
+		if (isBuiltIn(key)) return; // there is no note
 
 		const actions = row.createDiv({ cls: "strong-start-tables-user-row-actions" });
 
@@ -447,7 +447,7 @@ export class TablesPanel {
 		detailEl.createEl("h3", { text: table.name });
 		detailEl.createEl("p", {
 			cls: "strong-start-hint",
-			text: `${table.pack === undefined ? "" : `${packName(table.pack)} · `}${tableSize(table.rows)}`,
+			text: `${table.pack === undefined ? "" : `${packTitle(table.pack)} · `}${tableSize(table.rows)}`,
 		});
 		this.renderToken(detailEl, table, registry);
 
@@ -484,6 +484,10 @@ export class TablesPanel {
 		}
 		// Else only in its own pack, where its id counts first.
 		const everywhere = registry.get(table.id) === table;
+		if (!everywhere && isBuiltIn(table.pack ?? "")) {
+			line.setText(`In your own tables and generators ${token} means another table.`);
+			return;
+		}
 		line.createSpan({ text: everywhere ? "In other tables and generators:" : `In other tables and generators of ${packName(table.pack ?? "")}:` });
 		line.createEl("code", { text: token });
 		const copyBtn = line.createEl("button", {

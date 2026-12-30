@@ -1,5 +1,6 @@
 import type { App, TFile } from "obsidian";
 import { isWikilink, linkTargets } from "../sessions/link-list";
+import { builtInEntryAt, isBuiltIn } from "../tables/packs";
 import { findNote } from "./find-note";
 
 /** What `noteLink` writes for a note in the vault's root that shares its name:
@@ -33,6 +34,14 @@ export function noteLink(app: App, note: TFile, alsoNamed = ""): string {
  * vault later, could take this one's place without a word. */
 export function packLink(app: App, pack: TFile): string {
 	return noteLink(app, pack, pack.basename);
+}
+
+/** What a campaign's `packs` says for the pack at `path`: a link, or the id of one
+ * that is in the plugin's code. Null if its note is gone. */
+export function packEntry(app: App, path: string): string | null {
+	if (isBuiltIn(path)) return builtInEntryAt(path);
+	const note = findNote(app, path);
+	return note && packLink(app, note);
 }
 
 /**

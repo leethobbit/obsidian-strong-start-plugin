@@ -8,10 +8,10 @@ import { currentPath } from "../../lib/find-note";
 import { preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
 import { renderHint } from "../../help/hint";
-import { packName } from "../../tables/packs";
+import { isBuiltIn } from "../../tables/packs";
 import { renderEmptyState, RenderScopes, showMenu } from "../panel-kit";
 import { GeneratorEditorModal } from "./generator-editor-modal";
-import { openNoteAt, renderGroupHeader, renderNewButton, renderUnusedPacks } from "./table-groups";
+import { openNoteAt, renderGroupHeader, renderNewButton, renderPackHeader, renderUnusedPacks } from "./table-groups";
 import type { TableRegistry } from "../../tables/registry";
 import type { CampaignModel } from "../../campaigns/types";
 import type { SessionModel } from "../../sessions/types";
@@ -91,9 +91,11 @@ export class GeneratorsPanel {
 	/** The generators of one pack, or the GM's own. */
 	private renderGroup(shell: HTMLElement, registry: TableRegistry, own: readonly Generator[], pack: string | undefined): void {
 		const { app, plugin } = this.view;
-		const header = renderGroupHeader(shell, pack === undefined ? "My generators" : packName(pack));
-		renderNewButton(header, "generator", pack, this.onClick, () => new GeneratorEditorModal(app, plugin, undefined, pack).open());
 		const generators = own.filter((generator) => generator.pack === pack);
+		if (generators.length === 0 && isBuiltIn(pack ?? "")) return;
+		const open = (): void => new GeneratorEditorModal(app, plugin, undefined, pack).open();
+		if (pack === undefined) renderNewButton(renderGroupHeader(shell, "My generators"), "generator", pack, this.onClick, open);
+		else renderPackHeader(shell, this.view, pack, "generator", this.onClick, open);
 		if (generators.length > 0) this.renderCards(shell, registry, generators);
 		else renderEmptyState(shell, pack === undefined ? "Make your own from any tables, with a line for each." : "No generators in this pack's folder yet.");
 	}
@@ -122,7 +124,7 @@ export class GeneratorsPanel {
 		const iconEl = header.createSpan({ cls: "strong-start-generator-card-icon" });
 		setIcon(iconEl, generator.icon);
 		header.createSpan({ cls: "strong-start-generator-card-label", text: generator.label });
-		if (generator.source === "user") this.renderNoteButtons(header, generator);
+		if (generator.source === "user" && !isBuiltIn(generator.id)) this.renderNoteButtons(header, generator);
 
 		const resultEl = card.createDiv({ cls: "strong-start-generator-card-result" });
 		const missing = missingHint(generator, registry);

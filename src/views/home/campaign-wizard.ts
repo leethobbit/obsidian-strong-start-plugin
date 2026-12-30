@@ -2,9 +2,10 @@ import { Notice, setIcon } from "obsidian";
 import { textField } from "../../lib/form-fields";
 import { confirmDiscard } from "../../lib/confirm-discard";
 import { currentPath } from "../../lib/find-note";
+import { packEntry } from "../../lib/note-link";
 import { tryFileOp } from "../../lib/notify";
 import { mountRollChip, renderInspireControl, type RegisterDomEvent } from "../roll-chip";
-import { packName } from "../../tables/packs";
+import { packTitle } from "../../tables/packs";
 import { rollTable } from "../../tables/roll";
 import { campaignFolderExists, createCampaignNote, CreateCampaignModal, SYSTEM_FIELD } from "../../campaigns/create-campaign";
 import { createPcNote } from "../../roster/entity-files";
@@ -70,6 +71,10 @@ export class CampaignWizardPanel {
 	private system = "";
 	/** Paths of the packs it is going to use, in the order they were ticked. */
 	private packs: string[] = [];
+	/** Those whose box the GM has clicked: the system doesn't tick them, or
+	 * untick them, any more. */
+	private readonly clickedPacks = new Set<string>();
+	private updatePackRows: (() => void) | null = null;
 	private pitch = "";
 	private truths: string[] = Array.from({ length: TRUTHS_COUNT }, () => "");
 	private fronts: WizardFrontDraft[] = [];
@@ -131,7 +136,12 @@ export class CampaignWizardPanel {
 
 	/** As the new campaign will have them, not the one that is open. */
 	private tables(): TableRegistry {
-		return this.view.plugin.registryFor(() => this.packs);
+		return this.view.plugin.registryFor(() => this.packsInUse());
+	}
+
+	/** With the built-in ones that are on by themselves. */
+	private packsInUse(): string[] {
+		return this.view.plugin.store?.withThoseOn(this.packs, { system: this.system }) ?? this.packs;
 	}
 
 	// ---- Progress dots + nav ------------------------------------------------
@@ -223,6 +233,8 @@ export class CampaignWizardPanel {
 			value: this.system,
 			onChange: (value) => {
 				this.system = value;
+				this.tickPacksOfSystem();
+				this.updatePackRows?.();
 			},
 		});
 		systemInput.setAttribute("data-key", "wizard-system");
@@ -277,17 +289,50 @@ export class CampaignWizardPanel {
 	}
 
 	private renderPacks(container: HTMLElement): void {
+		this.updatePackRows = null;
 		const choices = packChoices(this.view.plugin);
 		if (choices.length === 0) return;
 		renderPackIntro(container);
-		for (const { path, name, hint, cannotLink } of choices) {
-			const box = renderPackRow(container, { key: `wizard-pack-${path}`, name, hint });
-			box.checked = this.packs.includes(path);
-			box.disabled = cannotLink && !box.checked;
-			this.view.registerDomEvent(box, "change", () => {
-				this.packs = this.packs.filter((other) => other !== path).concat(box.checked ? path : []);
+		const rows = choices.map((choice) => {
+			const { path } = choice;
+			const row = renderPackRow(container, { ...choice, key: `wizard-pack-${path}` });
+			this.view.registerDomEvent(row.box, "change", () => {
+				this.clickedPacks.add(path);
+				this.packs = this.packs.filter((other) => other !== path).concat(row.box.checked ? path : []);
+				this.tickPacksOfSystem(); // it can be a copy of one, or have been
+				this.updatePackRows?.();
 			});
-		}
+			return { ...row, choice };
+		});
+		this.updatePackRows = () => {
+			const { builtInPacks } = this.view.plugin;
+			const used = this.packsInUse();
+			const forSystem = builtInPacks.forSystem(this.system);
+			const copied = this.copiedIn(used);
+			for (const { box, explain, choice } of rows) {
+				const { path, cannotLink } = choice;
+				box.checked = used.includes(path);
+				const isOnItself = box.checked && !this.packs.includes(path);
+				box.disabled = isOnItself || (cannotLink && !box.checked);
+				const isTicked = box.checked && forSystem.includes(path) && !this.clickedPacks.has(path);
+				explain(isOnItself ? "On with the 5e tools." : isTicked ? "Ticked, because it's for this system." : !box.checked && copied.includes(path) ? "Your copy of it is used instead." : "");
+			}
+		};
+		this.updatePackRows();
+	}
+
+	private copiedIn(packs: readonly string[]): string[] {
+		return this.view.plugin.store?.copiedIn(packs) ?? [];
+	}
+
+	/** A built-in pack for the game that the System field names, unless a copy of
+	 * it is ticked. */
+	private tickPacksOfSystem(): void {
+		const { builtInPacks } = this.view.plugin;
+		const open = builtInPacks.paths().filter((path) => !this.clickedPacks.has(path));
+		const copied = this.copiedIn(this.packs);
+		const forSystem = builtInPacks.forSystem(this.system).filter((path) => open.includes(path) && !copied.includes(path));
+		this.packs = [...this.packs.filter((path) => !open.includes(path) || forSystem.includes(path)), ...forSystem.filter((path) => !this.packs.includes(path))];
 	}
 
 	// ---- Step 2: six truths --------------------------------------------------
@@ -509,8 +554,8 @@ export class CampaignWizardPanel {
 
 		const system = this.system.trim();
 		if (system.length > 0) summary.createEl("p", { text: `System: ${system}` });
-		const packs = this.packs.filter((path) => this.view.app.vault.getFileByPath(path) !== null); // one can be deleted by now
-		if (packs.length > 0) summary.createEl("p", { text: `Packs: ${packs.map(packName).join(", ")}` });
+		const packs = this.packsInUse().filter((path) => packEntry(this.view.app, path) !== null); // one can be deleted by now
+		if (packs.length > 0) summary.createEl("p", { text: `Packs: ${packs.map(packTitle).join(", ")}` });
 
 		const pitch = this.pitch.trim();
 		if (pitch.length > 0) summary.createEl("p", { text: pitch });

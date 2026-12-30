@@ -29,6 +29,7 @@ import {
 } from "../../campaigns/fronts";
 import { renderHint } from "../../help/hint";
 import { renderBoxRow, renderEmptyState, renderEmptyStateAction, renderOpening } from "../panel-kit";
+import { renderCopyPackButton } from "../tables/copy-pack-modal";
 import { PackFolderModal } from "../tables/make-pack-modal";
 import { renderFrontsHint } from "./fronts-hint";
 import { renderInspireControl, type RegisterDomEvent } from "../roll-chip";
@@ -37,8 +38,9 @@ import { rollTable } from "../../tables/roll";
 import type { RollResult } from "../../tables/types";
 import { campaignHas5e, is5e, systemHas5e } from "../../campaigns/game-system";
 import { displayText } from "../../sessions/link-list";
+import { isBuiltIn } from "../../tables/packs";
 import { PackModal } from "./pack-modal";
-import { packChoices, renderPackIntro, renderPackRow } from "./pack-rows";
+import { packChoices, renderPackIntro, renderPackRow, type PackChoice, type PackRow } from "./pack-rows";
 import { FEATURES, featureEnabled } from "../../features";
 import type { CampaignModel } from "../../campaigns/types";
 import type { LazyCampaignView } from "../lazy-view";
@@ -127,6 +129,8 @@ export class FoundationPanel {
 	private updatePackRows: (() => void) | null = null;
 	/** Saves of the boxes on their way. */
 	private boxSaves = 0;
+	/** A dialog waits for the saves. */
+	private isOpening = false;
 	/** The row was drawn while the settings have the 5e tools off. */
 	private toolsRowOff = false;
 	/** The packs there were when their boxes were drawn. */
@@ -966,8 +970,8 @@ export class FoundationPanel {
 		return !FEATURES.some((feature) => feature.is5e && featureEnabled(settings, feature.id));
 	}
 
-	/** A box for each pack in the vault, and for each link to one that isn't
-	 * there: deleted, or not synced to this device yet. */
+	/** A box for each pack, and for each entry in the note that names none:
+	 * deleted, or not synced to this device yet. */
 	private renderPacks(card: HTMLElement, campaign: CampaignModel): void {
 		this.updatePackRows = null;
 		this.drawnPacks = this.packsNow();
@@ -977,27 +981,21 @@ export class FoundationPanel {
 		const gone = this.goneLinks(campaign);
 
 		renderPackIntro(card);
-		const boxes = choices.map((choice) => {
-			const row = card.createDiv({ cls: "strong-start-foundation-pack" });
-			const box = renderPackRow(row, { key: `foundation-pack-${choice.path}`, name: choice.name, hint: choice.hint });
+		const rows = choices.map((choice) => {
+			const row = renderPackRow(card, { ...choice, key: `foundation-pack-${choice.path}` });
+			const { box } = row;
 			this.view.registerDomEvent(box, "change", () => {
 				const use = box.checked;
 				this.saveBox(campaign, () => setPackUsed(this.view.app, store, campaign, choice.path, use));
 			});
-			const editBtn = row.createEl("button", {
-				cls: "strong-start-icon-button",
-				attr: { "aria-label": `Edit ${choice.fullName}`, type: "button", "data-key": `foundation-edit-pack-${choice.path}` },
-			});
-			setIcon(editBtn, "pencil");
-			this.view.registerDomEvent(editBtn, "click", () => {
-				const note = findNote(this.view.app, choice.path);
-				if (note) new PackModal(this.view.app, this.view.plugin, note).open();
-			});
-			return { box, path: choice.path, cannotLink: choice.cannotLink };
+			this.renderPackButton(row, choice, campaign);
+			return { ...row, choice };
 		});
 		const goneBoxes = gone.map((link) => {
-			const hint = "Not in this vault. Untick it if it's gone for good.";
-			const box = renderPackRow(card, { key: `foundation-pack-${link}`, name: displayText(link), hint });
+			const hint = isBuiltIn(link)
+				? "Not in this version of the plugin. Untick it if it's gone for good."
+				: "Not in this vault. Untick it if it's gone for good.";
+			const { box } = renderPackRow(card, { key: `foundation-pack-${link}`, name: displayText(link), hint });
 			this.view.registerDomEvent(box, "change", () => {
 				if (!box.checked) this.saveBox(campaign, () => dropPackLink(this.view.app, campaign, link));
 			});
@@ -1011,15 +1009,58 @@ export class FoundationPanel {
 		this.view.registerDomEvent(makeBtn, "click", () => new PackFolderModal(this.view.app, this.view.plugin).open());
 
 		this.updatePackRows = () => {
-			const used = store.packsOf({ path: campaign.path, packs: this.details.packs });
-			for (const { box, path, cannotLink } of boxes) {
+			const now = this.asItIsNow(campaign);
+			const used = store.packsOf(now);
+			const picked = now.packs.map((link) => store.linkedPack(link, campaign.path));
+			const copied = store.copiedIn(used);
+			for (const { box, explain, choice } of rows) {
+				const { path, cannotLink } = choice;
 				box.checked = used.includes(path);
-				box.disabled = cannotLink && !box.checked;
+				const isOnItself = box.checked && !picked.includes(path);
+				box.disabled = isOnItself || (cannotLink && !box.checked);
+				explain(isOnItself ? "On with the 5e tools." : !box.checked && copied.includes(path) ? "Your copy of it is used instead." : "");
 			}
 			for (const box of goneBoxes) box.checked = true;
 			if (JSON.stringify(this.goneLinks(campaign)) !== JSON.stringify(gone)) this.rebuildQueue?.request();
 		};
 		this.updatePackRows();
+	}
+
+	/** With what this tab has saved since `campaign` was read: that alone redraws
+	 * nothing. */
+	private asItIsNow(campaign: CampaignModel): CampaignModel & Pick<CampaignDetails, "packs"> {
+		const { system, dnd5e, packs } = this.details;
+		return { ...campaign, system: system || undefined, dnd5e, packs };
+	}
+
+	/** For a dialog that depends on what the boxes and the System field say: the
+	 * click can come while the save of one of them is still on its way. */
+	private async openWhenSaved(campaign: CampaignModel, open: () => void): Promise<void> {
+		if (this.isOpening) return;
+		this.isOpening = true;
+		await this.pending.readSettled(() => Promise.resolve());
+		this.isOpening = false;
+		if (this.drawnPath === campaign.path) open();
+	}
+
+	/** Beside a pack's box: change its note, or make notes of a built-in one. */
+	private renderPackButton({ el }: PackRow, { path, fullName, licence }: PackChoice, campaign: CampaignModel): void {
+		const { app, plugin } = this.view;
+		if (licence) {
+			renderCopyPackButton(el, plugin, path, () => this.asItIsNow(campaign), (button, open) =>
+				this.view.registerDomEvent(button, "click", () => void this.openWhenSaved(campaign, open))
+			);
+			return;
+		}
+		const editBtn = el.createEl("button", {
+			cls: "strong-start-icon-button",
+			attr: { "aria-label": `Edit ${fullName}`, type: "button", "data-key": `foundation-edit-pack-${path}` },
+		});
+		setIcon(editBtn, "pencil");
+		this.view.registerDomEvent(editBtn, "click", () => {
+			const note = findNote(app, path);
+			if (note) new PackModal(app, plugin, note).open();
+		});
 	}
 
 	private goneLinks(campaign: CampaignModel): string[] {

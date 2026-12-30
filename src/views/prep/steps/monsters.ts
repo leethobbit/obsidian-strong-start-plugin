@@ -11,8 +11,7 @@ import { featureShown } from "../../../features";
 import { noteLink } from "../../../lib/note-link";
 import { addLink } from "../../../sessions/link-list";
 import { renderCollapsibleSection, SectionState } from "../../panel-kit";
-import { renderRollButton } from "../../roll-chip";
-import { stepTableRoll } from "./step-table";
+import { renderEncounterRoll } from "./step-table";
 import type { StepContext } from "../step-context";
 
 /** Collapse state for the step's 5e reference sections — module-level so it
@@ -41,13 +40,7 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 		suggestions: () => (notes ??= ctx.app.vault.getMarkdownFiles().map((f) => ({ name: f.basename, path: f.path }))),
 	});
 
-	if (ctx.plugin.stepTable(ctx.campaign, "encounterTable")) {
-		renderRollButton(container, "Roll an encounter", {
-			...stepTableRoll(ctx, "encounterTable", { sourceLabel: "", roll: () => null }),
-			onInsert: (text) => chip.setInputValue(text),
-			registerDomEvent: ctx.registerDomEvent,
-		});
-	}
+	renderEncounterRoll(container, ctx, (text) => chip.setInputValue(text));
 
 	// 5e module (docs/plan.md M10, M18) — zero UI when the feature is off, or
 	// the campaign plays another game.

@@ -1,9 +1,10 @@
 // Pure — no `obsidian` import. Which reference cards show where.
 
-import { packName } from "../tables/packs";
+import { isBuiltIn, packName, packTitle } from "../tables/packs";
 import type { CardPlace } from "./card-schema";
 
 export interface CardNote {
+	/** Of its note. There is none at the path of a built-in pack's (`isBuiltIn`). */
 	path: string;
 	places: readonly CardPlace[];
 	/** Path of the note of the pack it is in. */
@@ -31,7 +32,7 @@ export function cardsIn(place: CardPlace, cards: readonly CardNote[], packsInUse
 	return shown.map((card, i) => {
 		const name = cardName(card.path);
 		const others = shown.filter((_, j) => j !== i && names[j] === names[i]);
-		const isPackShared = others.some((other) => packOfCard(other).toLowerCase() === packOfCard(card).toLowerCase());
+		const isPackShared = !isBuiltIn(card.path) && others.some((other) => packOfCard(other).toLowerCase() === packOfCard(card).toLowerCase());
 		const from = isPackShared ? card.path.slice(0, Math.max(0, card.path.lastIndexOf("/"))) : packOfCard(card);
 		return { path: card.path, label: others.length > 0 && from.length > 0 ? `${name} (${from})` : name };
 	});
@@ -39,7 +40,7 @@ export function cardsIn(place: CardPlace, cards: readonly CardNote[], packsInUse
 
 /** The name of its pack, empty for one of the GM's own. */
 function packOfCard({ pack }: CardNote): string {
-	return pack === undefined ? "" : packName(pack);
+	return pack === undefined ? "" : isBuiltIn(pack) ? packTitle(pack) : packName(pack);
 }
 
 /** The note's text without a first heading that only repeats its name: the

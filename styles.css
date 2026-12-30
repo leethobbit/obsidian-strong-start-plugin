@@ -1127,6 +1127,25 @@ body.is-tablet .strong-start-last-recap-toggle {
 	margin-top: var(--size-4-1);
 }
 
+.strong-start-roll-chip-mount:not(:empty) + .strong-start-inspire-button,
+.strong-start-roll-chip-mount:not(:empty) + .strong-start-roll-choice {
+	margin-top: var(--size-4-2);
+}
+
+/* What the button rolls on, beside it. */
+.strong-start-roll-choice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+
+.strong-start-roll-choice > select {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
+}
+
 /* ---- Tables panel ------------------------------------------------------------ */
 
 .strong-start-tables-shell {
@@ -1373,6 +1392,10 @@ body.is-tablet .strong-start-last-recap-toggle {
 	overflow-wrap: anywhere;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
+}
+
+.strong-start-make-pack-list + .setting-item {
+	margin-top: var(--size-4-3);
 }
 
 .strong-start-make-pack-list > :last-child {
@@ -3427,6 +3450,13 @@ body.is-tablet .strong-start-last-recap-toggle {
 	flex: 1;
 	min-width: 0;
 	margin-top: 0;
+}
+
+/* In line with the text beside the box. */
+.strong-start-foundation-pack-licence {
+	margin-top: var(--size-2-1);
+	padding-inline-start: calc(var(--checkbox-size) + var(--size-4-2));
+	overflow-wrap: anywhere;
 }
 
 .strong-start-foundation-packs-title {

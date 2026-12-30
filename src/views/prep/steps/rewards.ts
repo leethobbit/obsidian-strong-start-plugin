@@ -5,7 +5,7 @@ import { REWARD_LIST } from "../../../sessions/rewards";
 import { renderRollButton } from "../../roll-chip";
 import { renderListSectionEditor } from "./list-section-editor";
 import { sectionEditorCtxFrom } from "./section-editor-ctx";
-import { stepTableRoll } from "./step-table";
+import { treasureRoll } from "./step-table";
 import type { StepContext } from "../step-context";
 
 export function renderRewardsStep(container: HTMLElement, ctx: StepContext): void {
@@ -24,7 +24,7 @@ export function renderRewardsStep(container: HTMLElement, ctx: StepContext): voi
 	// The pack's treasure table, or the treasure generator's lines as one
 	// (docs/plan.md M7).
 	renderRollButton(container, "Roll treasure", {
-		...stepTableRoll(ctx, "treasureTable", {
+		...treasureRoll(ctx, {
 			sourceLabel: "Treasure generator",
 			roll: () => {
 				const registry = ctx.plugin.tables;

@@ -97,7 +97,7 @@ export function fakeVault(notes: Record<string, { lazy?: Lazy; body?: string }>)
 			create: async (path: string, body: string) => {
 				if (files.has(path)) throw new Error("File already exists.");
 				await Promise.resolve();
-				if (state.failWrites) throw new Error("locked");
+				if (state.failWrites || state.failFor === path) throw new Error("locked");
 				state.writes++;
 				return put(path, undefined, body);
 			},

@@ -3,9 +3,10 @@
 // steps of the prep board roll on.
 
 import type { LazyCodec } from "../lib/frontmatter";
-import { asText } from "../lib/lazy-list";
+import { asText, readTextList } from "../lib/lazy-list";
 import { readLevel } from "../roster/entity-schema";
 import { linkTargets } from "../sessions/link-list";
+import { builtInEntry, builtInId } from "./packs";
 
 export interface PackFm {
 	/** What the game calls monsters. */
@@ -14,12 +15,15 @@ export interface PackFm {
 	levelName?: string;
 	maxLevel?: number;
 	/** What "Roll an encounter" and "Roll treasure" roll on: the id or name of a
-	 * table (`TableRegistry.inPack`). */
-	encounterTable?: string;
+	 * table (`TableRegistry.inPack`). Of several for encounters the GM picks one:
+	 * no table is right for characters of every level. */
+	encounterTables?: string[];
 	treasureTable?: string;
+	/** The built-in pack that it was copied from ("built-in:draw-steel"). */
+	copyOf?: string;
 }
 
-export const STEP_TABLES = ["encounterTable", "treasureTable"] as const;
+export const STEP_TABLES = ["encounterTables", "treasureTable"] as const;
 export type StepTable = (typeof STEP_TABLES)[number];
 
 export function readPackFm(fm: unknown): PackFm | null {
@@ -29,9 +33,21 @@ export function readPackFm(fm: unknown): PackFm | null {
 		monstersName: readName(source.monstersName),
 		levelName: readName(source.levelName),
 		maxLevel: readLevel(source.maxLevel) || undefined, // up to 0 says nothing
-		encounterTable: readTable(source.encounterTable),
+		encounterTables: readTables(source.encounterTables),
 		treasureTable: readTable(source.treasureTable),
+		copyOf: readCopyOf(source.copyOf),
 	};
+}
+
+/** Undefined if there are none, as for the other fields. */
+function readTables(value: unknown): string[] | undefined {
+	const names = readTextList(value).flatMap((text) => readTable(text) ?? []);
+	return names.length > 0 ? names : undefined;
+}
+
+function readCopyOf(value: unknown): string | undefined {
+	const id = builtInId(asText(value) ?? "");
+	return id === undefined ? undefined : builtInEntry(id);
 }
 
 /** On one line, whatever YAML made of it. */
@@ -55,8 +71,9 @@ export function writePackFm(model: PackFm): Record<string, unknown> {
 		monstersName: model.monstersName ?? "",
 		levelName: model.levelName ?? "",
 		maxLevel: model.maxLevel ?? "",
-		encounterTable: model.encounterTable ?? "",
+		encounterTables: model.encounterTables ?? [],
 		treasureTable: model.treasureTable ?? "",
+		copyOf: model.copyOf ?? "",
 	};
 }
 
