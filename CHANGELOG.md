@@ -30,6 +30,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Run: "5e reference" is called "Reference" now, because your own reference cards are in it too. They come first. In a campaign that doesn't play 5e it's there once you have a card.
 - A new table whose name is taken gets a number behind it ("Rumors 2") instead of a row of random characters.
 - If a campaign's system is a name of your own ("Homebrew"), its 5e tools are hidden after this update. Tick "5e tools" on its Foundation tab to get them back.
+- Run: a note open at the side is wider when there is room, so that stat blocks from Fantasy Statblocks fit.
 - Prep's last step is called "Select rewards" instead of "Select magic item rewards", so that it fits any game.
 - "Add front" gives each new front a name of its own ("New front 2"). With two of the same name, an edit from another device could end up in the wrong one.
 
@@ -54,6 +55,8 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Quick clicks on + or − of a character's level all count.
 - A dialog that can't finish saving can be left after ten seconds, and says so. If the save comes through later, you're told and stay where you are.
 - Tables: renaming a table that was called like dice ("d20") no longer writes that name into its note as an id. `{{d20}}` rolls the die, so the id was of no use to any table.
+- Run: a note open at the side jumped back to its top whenever the board was drawn again (a scene added on another device, another note changed). Now it stays where you were, also in stat blocks that another plugin draws.
+- Run: on a phone or in a narrow pane, a note you opened could start further down, with its name and the way back out of sight. Now it starts at its top. Going back from a note that was slow to open no longer puts its text below the lists.
 - Dialogs: screen readers say what each field is for.
 - Dialogs: Enter on "Cancel" cancels. In most small dialogs it created or renamed the thing instead.
 - The campaign list no longer says "New campaign…" after you cancel creating one.

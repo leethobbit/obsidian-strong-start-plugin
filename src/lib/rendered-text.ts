@@ -35,3 +35,33 @@ export async function renderMarkdown(
 	// note with properties, and hide what is above the next "---".
 	await MarkdownRenderer.render(app, `\n${markdown}`, el, sourcePath, component);
 }
+
+/** How long to wait for a code block that stays empty. */
+const LATE_BLOCK_MS = 2000;
+
+/**
+ * Resolves when other plugins have filled their code blocks in `el`, a stat
+ * block for one. That can be a while after `renderMarkdown`. A redraw that has
+ * to find its place in the text again (`preserveFocus`) waits for this.
+ */
+export function codeBlocksDrawn(el: HTMLElement, component: Component): Promise<void> {
+	// One in something folded up has no height either.
+	const isWaiting = (): boolean =>
+		Array.from(el.querySelectorAll<HTMLElement>("[class*='block-language-']")).some(
+			(block) => block.offsetParent !== null && block.offsetHeight === 0
+		);
+	if (!isWaiting()) return Promise.resolve();
+	return new Promise((resolve) => {
+		const done = (): void => {
+			observer.disconnect();
+			window.clearTimeout(limit);
+			resolve();
+		};
+		const observer = new MutationObserver(() => {
+			if (!isWaiting()) done();
+		});
+		observer.observe(el, { childList: true, subtree: true });
+		const limit = window.setTimeout(done, LATE_BLOCK_MS);
+		component.register(done);
+	});
+}

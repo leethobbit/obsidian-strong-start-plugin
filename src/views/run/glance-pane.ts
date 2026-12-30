@@ -13,9 +13,9 @@
 // their note in a new tab.
 
 import { Component, setIcon, TFile, type App } from "obsidian";
-import { renderMarkdown } from "../../lib/rendered-text";
+import { codeBlocksDrawn, renderMarkdown } from "../../lib/rendered-text";
 import { renderCollapsibleSection, renderEmptyState, type SectionState } from "../panel-kit";
-import { focusKey, focusRegion, preserveFocus } from "../../lib/focus-preserve";
+import { focusKey, focusRegion, forgetPlace, preserveFocus, scrollersAround, startFilling } from "../../lib/focus-preserve";
 import { parseBulletSection } from "../../sessions/bullet-list";
 import { rewardsIn } from "../../sessions/rewards";
 import { removeSection, sectionContent } from "../../lib/sections";
@@ -38,6 +38,8 @@ const EDITABLE_KINDS: ReadonlySet<string> = new Set<EntityKind>(["pc", "npc", "l
 
 export class GlancePane {
 	private mode: { kind: "list" } | { kind: "detail"; path: string; from: string } = { kind: "list" };
+	/** How many notes were opened. Each starts at its top, the same one too. */
+	private openings = 0;
 	/** Bumped per detail render; async body reads bail if superseded. */
 	private detailSeq = 0;
 	private containerEl: HTMLElement | null = null;
@@ -46,6 +48,8 @@ export class GlancePane {
 	private sessionBody = "";
 	private sectionState: SectionState | null = null;
 	private readonly mdBucket: Component[] = [];
+	/** Set while a note is opening: ends what `startFilling` began. */
+	private filled: (() => void) | null = null;
 	/** The note that the pane says can't be read. */
 	private unreadable: TFile | null = null;
 
@@ -94,12 +98,15 @@ export class GlancePane {
 		if (container) preserveFocus(container, () => this.draw(container));
 	}
 
-	private async draw(container: HTMLElement): Promise<void> {
+	/** `onText` is called when a note's text is in, but maybe not yet what other
+	 * plugins make of its code blocks. */
+	private async draw(container: HTMLElement, onText?: () => void): Promise<void> {
 		this.disposeMd();
 		this.unreadable = null;
+		this.detailSeq++; // a note that is still being read isn't shown any more
 		container.empty();
 		container.toggleClass("is-detail", this.mode.kind === "detail");
-		if (this.mode.kind === "detail") await this.renderDetail(container, this.mode.path);
+		if (this.mode.kind === "detail") await this.renderDetail(container, this.mode.path, onText);
 		else this.renderLists(container);
 	}
 
@@ -122,20 +129,30 @@ export class GlancePane {
 		if (!container) return;
 		const focusWasInside = container.contains(container.doc.activeElement);
 		this.mode = { kind: "detail", path, from };
+		this.openings++;
 		// Not `rerender`: this is another page, so it starts at its top, wherever
 		// the link was.
 		const mode = this.mode;
-		const drawn = this.draw(container);
-		if (focusWasInside) focusRegion(container);
-		const header = (): Element | null => container.querySelector(".strong-start-run-entity-header");
-		const toTop = (): void => header()?.scrollIntoView({ block: "start" });
-		toTop();
+		forgetPlace(container);
+		this.filled?.();
+		const filled = startFilling(container);
+		this.filled = filled;
+		const scrolledTo = (): string => scrollersAround(container).map((el) => el.scrollTop).join();
+		let left = "";
+		const toTop = (): void => {
+			container.querySelector(".strong-start-run-entity-header")?.scrollIntoView({ block: "start" });
+			left = scrolledTo();
+		};
 		// Below the lists of a narrow pane there is nothing to scroll to until the
-		// note's text is there. Not if the GM has scrolled in the meantime.
-		const top = header()?.getBoundingClientRect().top;
-		void drawn.then(() => {
-			if (this.mode === mode && header()?.getBoundingClientRect().top === top) toTop();
-		});
+		// note's text is there. Not if the GM has scrolled in the meantime. (Where
+		// the header is says nothing: a scroll bar that appears moves it too.)
+		const goOn = (): void => {
+			if (this.mode === mode && scrolledTo() === left) toTop();
+		};
+		const drawn = this.draw(container, goOn);
+		if (focusWasInside) focusRegion(container);
+		toTop();
+		void drawn.then(goOn).finally(filled);
 	}
 
 	private backToLists(): void {
@@ -143,6 +160,8 @@ export class GlancePane {
 		const from = this.mode.kind === "detail" ? this.mode.from : "";
 		const focusWasInside = container?.contains(container.doc.activeElement) === true;
 		this.mode = { kind: "list" };
+		this.filled?.(); // the note may never have come
+		if (container) forgetPlace(container);
 		this.rerender();
 		if (container && focusWasInside) focusKey(container, from);
 	}
@@ -241,7 +260,7 @@ export class GlancePane {
 
 	// ---- Detail (the focus pane) -------------------------------------------
 
-	private async renderDetail(container: HTMLElement, path: string): Promise<void> {
+	private async renderDetail(container: HTMLElement, path: string, onText?: () => void): Promise<void> {
 		const seq = ++this.detailSeq;
 		const app = this.view.app;
 		const file = app.vault.getFileByPath(path);
@@ -324,10 +343,12 @@ export class GlancePane {
 			return;
 		}
 		if (trimmed.length > 0) {
-			const bodyEl = container.createDiv({ cls: "strong-start-run-entity-body" });
+			const bodyEl = container.createDiv({ cls: "strong-start-run-entity-body", attr: { "data-scroll": `run-note-${this.openings}` } });
 			const component = this.view.addChild(new Component());
 			this.mdBucket.push(component);
 			await renderMarkdown(app, trimmed, bodyEl, path, component);
+			onText?.();
+			await codeBlocksDrawn(bodyEl, component);
 		}
 	}
 }

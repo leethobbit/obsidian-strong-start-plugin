@@ -1,5 +1,5 @@
 import { Component, Notice, setIcon } from "obsidian";
-import { renderMarkdown } from "../../lib/rendered-text";
+import { codeBlocksDrawn, renderMarkdown } from "../../lib/rendered-text";
 import { renderEmptyState, renderEmptyStateAction, renderCollapsibleSection, renderOpening, RenderScopes, SectionState } from "../panel-kit";
 import { announce } from "../../lib/announce";
 import { currentPath, findNote, isSameNote } from "../../lib/find-note";
@@ -14,7 +14,7 @@ import { revealSecret, unrevealSecret } from "../../sessions/secrets-ops";
 import { sameSession } from "../../sessions/session-schema";
 import { patchSecretFrom, patchSecretIn, patchSession } from "../../sessions/session-files";
 import { isSelfWrite } from "../../lib/self-write";
-import { DeferredRebuildQueue, focusRegion, preserveFocus } from "../../lib/focus-preserve";
+import { DeferredRebuildQueue, focusRegion, forgetPlace, preserveFocus } from "../../lib/focus-preserve";
 import { tryFileOp } from "../../lib/notify";
 import { UnreadableNote } from "../../lib/unreadable-note";
 import { renderHint } from "../../help/hint";
@@ -794,6 +794,7 @@ export class RunPanel {
 		const component = this.view.addChild(new Component());
 		this.mdComponent = component;
 		await renderMarkdown(this.view.app, text, container, session.path, component);
+		await codeBlocksDrawn(container, component);
 	}
 
 	// ---- Scenes (one-tap checklist) --------------------------------------------
@@ -866,6 +867,7 @@ export class RunPanel {
 			setIcon(expandBtn, expanded ? "chevron-down" : "chevron-right");
 			scope.registerDomEvent(expandBtn, "click", () => {
 				if (!this.expandedScenes.delete(row.text)) this.expandedScenes.add(row.text);
+				forgetPlace(container);
 				this.renderScenes();
 			});
 
@@ -873,7 +875,8 @@ export class RunPanel {
 				const detailEl = container.createDiv({ cls: "strong-start-run-scene-detail" });
 				const component = this.view.addChild(new Component());
 				this.sceneMdBucket.push(component);
-				details.push(renderMarkdown(this.view.app, detail, detailEl, this.session?.path ?? "", component));
+				const rendered = renderMarkdown(this.view.app, detail, detailEl, this.session?.path ?? "", component);
+				details.push(rendered.then(() => codeBlocksDrawn(detailEl, component)));
 			}
 		}
 		await Promise.all(details);

@@ -3,7 +3,7 @@ import { cardText, type ShownCard } from "../cards/cards";
 import { stripFrontmatter } from "../lib/body-split";
 import { findNote } from "../lib/find-note";
 import { focusRegion } from "../lib/focus-preserve";
-import { renderMarkdown } from "../lib/rendered-text";
+import { codeBlocksDrawn, renderMarkdown } from "../lib/rendered-text";
 import type { BuiltInNote } from "../tables/built-in-packs";
 import { renderCollapsibleSection, renderEmptyState, renderOpening, type SectionState } from "./panel-kit";
 import type { LazyCampaignView } from "./lazy-view";
@@ -151,6 +151,7 @@ export class ReferenceCards {
 			console.error(`Strong Start: couldn't show all of ${file?.path ?? name}`, error);
 		}
 		lockBoxes(textEl);
+		await codeBlocksDrawn(textEl, scope);
 	}
 
 	private readAgain(): void {

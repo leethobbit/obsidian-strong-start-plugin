@@ -1976,9 +1976,10 @@ body.is-phone .strong-start-step-tables {
 }
 
 /* The focus pane earns a wider column — 18rem list chrome is too narrow for
-   rendered note prose. */
+   rendered note prose. With room to spare it grows: Fantasy Statblocks cuts off
+   what doesn't fit into its 400px. */
 .strong-start-run-glance.is-detail {
-	width: 24rem;
+	width: clamp(24rem, 48cqi, 28rem);
 }
 
 @container (max-width: 700px) {
