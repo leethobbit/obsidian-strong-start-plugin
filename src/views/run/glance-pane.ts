@@ -23,6 +23,7 @@ import { stripFrontmatter } from "../../lib/body-split";
 import { displayText, isWikilink, tokenizeWikilinks } from "../../sessions/link-list";
 import { asLazy } from "../../lib/frontmatter";
 import { resolveLink } from "../../lib/note-link";
+import { readToolNote } from "../../lib/tool-notes";
 import { readNpcFm } from "../../roster/entity-schema";
 import { openEntityEditor, type EntityKind } from "../home/entity-editor-modal";
 import type { CampaignModel } from "../../campaigns/types";
@@ -270,7 +271,9 @@ export class GlancePane {
 			return;
 		}
 
-		const lazy = asLazy(app.metadataCache.getFileCache(file)?.frontmatter);
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+		const title = readToolNote(file.basename, frontmatter)?.name ?? file.basename;
+		const lazy = asLazy(frontmatter);
 		const type = typeof lazy?.type === "string" ? lazy.type : null;
 
 		const header = container.createDiv({ cls: "strong-start-run-entity-header" });
@@ -281,7 +284,7 @@ export class GlancePane {
 		setIcon(backBtn, "arrow-left");
 		this.view.registerDomEvent(backBtn, "click", () => this.backToLists());
 
-		header.createDiv({ cls: "strong-start-run-entity-title", text: file.basename });
+		header.createDiv({ cls: "strong-start-run-entity-title", text: title });
 
 		const campaign = this.campaign;
 		if (campaign && type && EDITABLE_KINDS.has(type)) {

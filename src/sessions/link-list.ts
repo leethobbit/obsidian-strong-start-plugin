@@ -40,8 +40,10 @@ export function addNoteLink(
 	return at === -1 ? [...links, link] : links.flatMap((entry, i) => (i === at ? [link] : isPlain(entry) ? [] : [entry]));
 }
 
-function nameKey(name: string): string {
-	return name.trim().toLowerCase();
+/** Two names are the same if this is. A phone types a curly apostrophe. */
+export function nameKey(name: string): string {
+	const key = name.trim().toLowerCase();
+	return key.includes("’") ? key.replace(/’/g, "'") : key; // called thousands of times for a search
 }
 
 /** Where an entry leads. */

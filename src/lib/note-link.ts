@@ -18,16 +18,19 @@ export function canLinkByPath(path: string): boolean {
 /**
  * A wikilink to `note` that leads there from anywhere: by name, or by path if
  * another note is called the same. `alsoNamed` is the name of a note that is
- * about to be created. (Obsidian's own `fileToLinktext` follows the "New link
- * format" setting, and its relative links break when a note moves.)
+ * about to be created, `shownAs` what the link says if not the file's name.
+ * (Obsidian's own `fileToLinktext` follows the "New link format" setting, and its
+ * relative links break when a note moves.)
  */
-export function noteLink(app: App, note: TFile, alsoNamed = ""): string {
+export function noteLink(app: App, note: TFile, alsoNamed = "", shownAs = note.basename): string {
 	const name = note.basename.toLowerCase();
 	const isShared =
 		alsoNamed.toLowerCase() === name ||
 		app.vault.getMarkdownFiles().some((other) => other.path !== note.path && other.basename.toLowerCase() === name);
-	const target = note.path.replace(/\.md$/, "");
-	return isShared && canLinkByPath(note.path) ? `[[${target}|${note.basename}]]` : `[[${note.basename}]]`;
+	const isRootPath = isShared && !note.path.includes("/"); // see ROOT_PATH_LINK
+	const text = isRootPath || BREAKS_LINKS.test(shownAs) ? note.basename : shownAs;
+	if (isShared && canLinkByPath(note.path)) return `[[${note.path.replace(/\.md$/, "")}|${text}]]`;
+	return text === note.basename ? `[[${text}]]` : `[[${note.basename}|${text}]]`;
 }
 
 /** Always by path: with the name alone, a second pack of that name, put into the

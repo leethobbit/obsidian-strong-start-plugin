@@ -86,6 +86,8 @@ Obsidian plugin conventions (toolchain, Vault API rules, deferred views, mobile,
 | Edit note prose programmatically | `updateNoteSection` (`src/lib/note-sections.ts`) — one section at a time, computed from the content it hands you. In a prep step: `ctx.editSection`, which also redraws |
 | Show a note's Markdown | `renderMarkdown` (`src/lib/rendered-text.ts`), never `MarkdownRenderer.render`: links do nothing without it |
 | Add a note to a session's NPCs, locations or monsters | `addNoteLink` (`src/sessions/link-list.ts`) with `noteLink`: turns a plain entry of that name into the link |
+| Which note a typed name means, or what a field's list offers first | `noteCalled`, `rankChoices` (`src/sessions/note-choice.ts`): the GM's own notes before those of another tool. Null means there are several: then it stays text |
+| A note that another tool made (TTRPG Convert CLI, Draw Steel Elements): its real name, CR or level, book | `readToolNote` (`src/lib/tool-notes.ts`). Its file is a slug, so never show or match `basename` alone, and link with `noteLink`'s `shownAs`. Read only: never write to one, copy it or ship its content |
 | Follow a link in a session's lists or text | `resolveLink` with the campaign's own notes (`CampaignStore.npcNotesOf`, `notesOf`): by name alone, Obsidian can take another campaign's |
 | Add a rollable table | Core: new module in `src/content/` + registry entry. User-facing: table note with `lazyCampaign.type: table` |
 | Add a built-in generator | An entry in `src/generators/built-in.ts`: lines with `{{table-id}}`, like the GM's own (SCHEMA.md "Generator"), which `TableStore` reads |

@@ -615,6 +615,11 @@
 	font-size: var(--font-ui-smaller);
 }
 
+/* Folders can be one long word. */
+.strong-start-suggest-hint {
+	overflow-wrap: anywhere;
+}
+
 .strong-start-strong-start-textarea {
 	width: 100%;
 	resize: vertical;

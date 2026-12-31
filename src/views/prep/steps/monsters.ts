@@ -1,4 +1,5 @@
-import { renderChipEditor, type NoteChoice } from "./chip-editor";
+import type { App, TFile } from "obsidian";
+import { renderChipEditor } from "./chip-editor";
 import {
 	renderBenchmarkCard,
 	renderBossMinionTable,
@@ -7,9 +8,13 @@ import {
 } from "../../../dnd5e/dnd5e-cards";
 import { openMonsterBuilder } from "../../../dnd5e/monster-builder-modal";
 import { crLabel } from "../../../dnd5e/monster-build";
+import { readMonsterFm } from "../../../dnd5e/monster-schema";
 import { featureShown } from "../../../features";
+import { asLazy } from "../../../lib/frontmatter";
 import { noteLink } from "../../../lib/note-link";
+import { readToolNote } from "../../../lib/tool-notes";
 import { addLink } from "../../../sessions/link-list";
+import type { NoteChoice } from "../../../sessions/note-choice";
 import { renderCollapsibleSection, SectionState } from "../../panel-kit";
 import { renderEncounterRoll } from "./step-table";
 import type { StepContext } from "../step-context";
@@ -21,13 +26,36 @@ import type { StepContext } from "../step-context";
  * scannable. */
 const referenceSectionState = new SectionState(true);
 
+/** How long the list of the vault's notes is good for. A tool can put a book into
+ * the vault while the field has the focus, and Obsidian takes a moment to read it. */
+const LIST_MS = 1000;
+
+/** By the name that the game has for it, if it is from a tool that names files
+ * its own way. */
+function choiceOf(app: App, file: TFile, showsCr: boolean): NoteChoice {
+	const { basename, path } = file;
+	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+	const note = readToolNote(basename, frontmatter);
+	if (note) {
+		const { name, isRenamed, monster } = note;
+		return { name, path, ...monster, fromTool: isRenamed ? undefined : monster ? "monster" : "other" };
+	}
+	const lazy = asLazy(frontmatter);
+	const own = showsCr && lazy?.type === "monster" ? readMonsterFm(lazy) : null;
+	return { name: basename, path, level: own ? `CR ${crLabel(own.cr)}` : undefined };
+}
+
 export function renderMonstersStep(container: HTMLElement, ctx: StepContext): void {
 	const ownName = ctx.plugin.store?.packSays(ctx.campaign, "monstersName");
 	container.createEl("h3", { text: ownName ?? "Choose relevant monsters" });
-	// Computed once per step render, not per keystroke — the suggester calls
-	// `suggestions()` on every input event, and a full getMarkdownFiles() map
-	// is an O(vault) allocation each time on large vaults.
-	let notes: NoteChoice[] | null = null;
+	// Kept for a moment: the suggester calls `suggestions()` on every input
+	// event, and a full getMarkdownFiles() map is an O(vault) allocation each
+	// time on large vaults.
+	let notes: NoteChoice[] = [];
+	let listedAt = -Infinity;
+	// 5e module (docs/plan.md M10, M18) — zero UI when the feature is off, or
+	// the campaign plays another game.
+	const is5e = featureShown(ctx.plugin.settings, "dnd5e", ctx.campaign);
 	const chip = renderChipEditor(container, ctx, {
 		stepId: "monsters",
 		fmKey: "monsters",
@@ -37,14 +65,18 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 		// too), and no "Create note" affordance (createNote omitted): free-text
 		// chips like "4 × goblin" stay first-class.
 		ownNotes: () => ctx.plugin.store?.monstersOf(ctx.campaign.path) ?? [],
-		suggestions: () => (notes ??= ctx.app.vault.getMarkdownFiles().map((f) => ({ name: f.basename, path: f.path }))),
+		suggestions: () => {
+			if (Date.now() - listedAt > LIST_MS) {
+				notes = ctx.app.vault.getMarkdownFiles().map((file) => choiceOf(ctx.app, file, is5e));
+				listedAt = Date.now();
+			}
+			return notes;
+		},
 	});
 
 	renderEncounterRoll(container, ctx, (text) => chip.setInputValue(text));
 
-	// 5e module (docs/plan.md M10, M18) — zero UI when the feature is off, or
-	// the campaign plays another game.
-	if (!featureShown(ctx.plugin.settings, "dnd5e", ctx.campaign)) return;
+	if (!is5e) return;
 
 	container.createEl("h4", { text: "Encounter benchmark" });
 	const pcs = ctx.plugin.store?.pcsOf(ctx.campaign.path) ?? [];

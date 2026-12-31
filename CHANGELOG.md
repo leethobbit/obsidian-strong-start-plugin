@@ -22,10 +22,12 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Tables: an open table shows what to write to roll on it from another table (`{{npc-names}}`), with a copy button. Search finds these ids too.
 - Tables: "Choose…" beside the built-in tables hides whole categories of them in this campaign. The roll buttons in prep and the generators still use them.
 - The guided way to create a campaign asks for the system too.
+- Monsters from other tools: if TTRPG Convert CLI (5e) or the Draw Steel Elements plugin has put notes into your vault, the Monsters step finds them by their real names. "goblin warrior" finds `goblin-warrior-xmm.md`, with its CR or level below the name, and its book if two books have one. The link you add shows the real name, and so does the title when you open such a note in Run. If a name could mean several monsters, Enter adds only the name, and you pick the one you want from the list. Those notes are only read, never copied or changed.
 - Characters can have any level from 0 to 99. In campaigns that don't play 5e, a level is optional: Prep shows it only for characters who have one.
 
 ### Changed
 
+- When you type in the Monsters step's field, the list below it starts with the monsters you built for this campaign. Notes that came into the vault while the step was open are found too, and in a big vault it's faster.
 - Tables: the built-in tables are together under one heading, with their categories below it.
 - Run: "5e reference" is called "Reference" now, because your own reference cards are in it too. They come first. In a campaign that doesn't play 5e it's there once you have a card.
 - A new table whose name is taken gets a number behind it ("Rumors 2") instead of a row of random characters.
@@ -45,6 +47,7 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - An edit from another device that comes in just as you start typing waits until you're done. In Prep it could put the cursor in another row, in Fronts in another front.
 - Fronts: if you cleared a goal, doom or portent that another device had just reworded, nothing happened. Now you're told, and shown the new text. "Remove this front?" stays on its front when others are added, removed or moved on another device. If that front itself has changed, the question goes, and nothing else is removed in its place. Text you type in a front while another one is being removed stays in its front, and so does the cursor. Ticking a portent whose text couldn't be saved saves both. An empty `- [ ]` line in the note no longer puts a new portent in the wrong place, and has no dot on the dashboard.
 - Tables: of two tables with the same name, the second goes by a number (`{{weather-2}}`). Renaming it broke that reference. Now it's kept.
+- On a phone, the folders of a note in the list below a field ran past its edge. Now they wrap.
 - An NPC, location or monster typed with a link inside ("3 [[Skeleton]]") showed its brackets in Prep and Run. Now it shows the name, and in Run it's a link.
 - A campaign link written by hand without quotes (`campaign: [[Mill]]`) works. Such notes weren't listed.
 - Run: text between two `---` lines at the start of a strong start or an NPC's note was missing. Now it shows.

@@ -16,16 +16,11 @@ import {
 	type EntryDest,
 	type LinkOffer,
 } from "../../../sessions/link-list";
+import { isCalled, noteCalled, notesCalled, rankChoices, tellApart, type NoteChoice, type Notes } from "../../../sessions/note-choice";
 import { renderAddButton } from "../../panel-kit";
 import type { StepContext } from "../step-context";
 import type { LinkStepKey } from "../../../sessions/steps";
 import type { SessionModel } from "../../../sessions/types";
-
-/** A note that can be picked. */
-export interface NoteChoice {
-	name: string;
-	path: string;
-}
 
 /** The offers close up when one is taken, so the second half of a double-click
  * is on the next one. Short: pressing on in the same place takes them all. */
@@ -41,11 +36,6 @@ interface NoteSources {
 
 /** Both lists, looked up once for each press or redraw: every look goes through
  * all of the plugin's notes. */
-interface Notes {
-	all: readonly NoteChoice[];
-	own: readonly NoteChoice[];
-}
-
 function lookUp({ suggestions, ownNotes }: NoteSources): Notes {
 	const all = suggestions();
 	return { all, own: ownNotes?.() ?? all };
@@ -79,6 +69,7 @@ export interface ChipEditorOptions extends NoteSources {
  */
 class VaultNoteSuggest extends AbstractInputSuggest<NoteChoice> {
 	private quiet = false;
+	private notes: Notes = { all: [], own: [] };
 
 	constructor(
 		app: App,
@@ -101,47 +92,24 @@ class VaultNoteSuggest extends AbstractInputSuggest<NoteChoice> {
 		this.quiet = false;
 	}
 
-	/** Enter takes the first, so that has to be the note called what was typed. */
 	protected getSuggestions(query: string): NoteChoice[] {
-		const q = query.trim().toLowerCase();
-		const notes = lookUp(this.sources);
-		if (q.length === 0) return this.quiet ? [] : notes.all.slice(0, 20);
+		this.notes = lookUp(this.sources);
+		if (query.trim().length === 0) return this.quiet ? [] : this.notes.all.slice(0, 20);
 		this.quiet = false;
-		const meant = noteCalled(notes, q)?.path;
-		const ranked: NoteChoice[][] = [[], [], [], []];
-		for (const choice of notes.all) {
-			const name = choice.name.toLowerCase();
-			if (name === q) ranked[choice.path === meant ? 0 : 1].push(choice);
-			else if (name.startsWith(q)) ranked[2].push(choice);
-			else if (name.includes(q)) ranked[3].push(choice);
-		}
-		return ranked.flat().slice(0, 20);
+		return rankChoices(this.notes, query).slice(0, 20);
 	}
 
 	renderSuggestion(choice: NoteChoice, el: HTMLElement): void {
 		el.createDiv({ text: choice.name });
-		const place = placeOf(this.sources.suggestions(), choice);
-		if (place) el.createDiv({ cls: "strong-start-hint", text: place });
+		const { name, path, level } = choice;
+		const hint = path === "" ? "Only the name, without a link" : (tellApart(this.notes.all, name, path) ?? level);
+		if (hint) el.createDiv({ cls: "strong-start-hint strong-start-suggest-hint", text: hint });
 	}
 }
 
-function notesCalled(notes: readonly NoteChoice[], name: string): NoteChoice[] {
-	const key = name.trim().toLowerCase();
-	return notes.filter((note) => note.name.toLowerCase() === key);
-}
-
-/** The note that a name alone means, null if that could be more than one. */
-function noteCalled({ own, all }: Notes, name: string): NoteChoice | null {
-	for (const notes of [own, all]) {
-		const [note, another] = notesCalled(notes, name);
-		if (note) return another ? null : note;
-	}
-	return null;
-}
-
-/** Where a note is, if its name doesn't tell it from another. */
-function placeOf(all: readonly NoteChoice[], { name, path }: NoteChoice): string | null {
-	return notesCalled(all, name).length > 1 ? path.replace(/\.md$/, "") : null;
+/** What the notes are called here: not always what the file is. */
+function nameOf(file: TFile, { all }: Notes): string {
+	return all.find(({ path }) => path === file.path)?.name ?? file.basename;
 }
 
 export interface ChipEditorHandle {
@@ -225,22 +193,25 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		const file = findNote(ctx.app, choice.path);
 		const link = file && linkTo(file, notes);
 		if (file && link) addLinkTo(file, link, notes);
-		else addEntry(file?.basename ?? choice.name);
+		else addEntry(file ? nameOf(file, notes) : choice.name);
 	}
 
 	function addLinkTo(file: TFile, link: string, notes: Notes): void {
+		const name = nameOf(file, notes);
+		const choice = notes.all.find(({ path }) => path === file.path);
+		const asTyped = choice && links.find((entry) => !isWikilink(entry) && isCalled(choice, entry));
 		const leadsThere = (entry: string): boolean => isLinkTo(file, entry, notes);
 		const listed = links.find((entry) => isWikilink(entry) && leadsThere(entry));
-		commit((current) => addNoteLink(current, file.basename, link, leadsThere));
+		commit((current) => addNoteLink(current, asTyped ?? name, link, leadsThere));
 		redraw();
-		if (listed !== undefined && displayText(listed) !== file.basename) {
-			new Notice(`${file.basename} is on the list already, as “${displayText(listed)}”.`);
+		if (listed !== undefined && displayText(listed) !== name) {
+			new Notice(`${name} is on the list already, as “${displayText(listed)}”.`);
 		}
 	}
 
 	/** Null if no link leads there: a note's name can have brackets in it. */
 	function linkTo(file: TFile, notes: Notes): string | null {
-		const link = noteLink(ctx.app, file);
+		const link = noteLink(ctx.app, file, "", nameOf(file, notes));
 		return isWikilink(link) && noteOf(link, notes) === file ? link : null;
 	}
 
@@ -292,7 +263,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 
 		offersEl.createSpan({ cls: "strong-start-hint", text: `From session ${earlier.session}:` });
 		for (const offer of offers) {
-			const place = offer.dest && placeOf(notes.all, { name: offer.name, path: offer.dest.path });
+			const place = offer.dest && tellApart(notes.all, offer.name, offer.dest.path);
 			const name = shownText(offer.name);
 			const button = offersEl.createEl("button", {
 				cls: "strong-start-chip-offer",
@@ -316,7 +287,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		if (!file) addEntry(dest ? name : entry);
 		else if (dest.part !== "") addEntry(entry);
 		// Called something else there: that goes for this session too.
-		else if (isWikilink(entry) && name !== file.basename && noteOf(entry, notes) === file) addLinkTo(file, entry, notes);
+		else if (isWikilink(entry) && name !== nameOf(file, notes) && noteOf(entry, notes) === file) addLinkTo(file, entry, notes);
 		else addNote({ name, path: file.path }, notes);
 		announce(container, `${shownText(name)} added.`);
 	}
