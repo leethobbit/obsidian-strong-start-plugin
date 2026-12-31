@@ -55,11 +55,17 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Quick clicks on + or − of a character's level all count.
 - A dialog that can't finish saving can be left after ten seconds, and says so. If the save comes through later, you're told and stay where you are.
 - Tables: renaming a table that was called like dice ("d20") no longer writes that name into its note as an id. `{{d20}}` rolls the die, so the id was of no use to any table.
-- Run: a note open at the side jumped back to its top whenever the board was drawn again (a scene added on another device, another note changed). Now it stays where you were, also in stat blocks that another plugin draws.
-- Run: on a phone or in a narrow pane, a note you opened could start further down, with its name and the way back out of sight. Now it starts at its top. Going back from a note that was slow to open no longer puts its text below the lists.
 - Dialogs: screen readers say what each field is for.
 - Dialogs: Enter on "Cancel" cancels. In most small dialogs it created or renamed the thing instead.
 - The campaign list no longer says "New campaign…" after you cancel creating one.
+
+## [0.9.1] - 2026-12-30
+
+### Fixed
+
+- Run: on a phone or in a narrow pane, a note you opened could start further down, with its name and the way back out of sight. Now it starts at its top.
+- Run: a note open at the side jumped back to its top whenever the board was drawn again (a scene added on another device, another note changed). Now it stays where you were, also in stat blocks that another plugin draws.
+- Run: going back from a note that was slow to open put its text below the lists.
 
 ## [0.9.0] - 2026-12-28
 
