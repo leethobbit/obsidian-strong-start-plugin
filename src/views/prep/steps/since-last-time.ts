@@ -2,7 +2,7 @@ import { Notice, setIcon } from "obsidian";
 import { announce } from "../../../lib/announce";
 import { newId } from "../../../lib/id";
 import { resolveLink } from "../../../lib/note-link";
-import { renderMarkdown } from "../../../lib/rendered-text";
+import { codeBlocksDrawn, renderMarkdown } from "../../../lib/rendered-text";
 import { sectionContent } from "../../../lib/sections";
 import { parseTaskBulletSection } from "../../../sessions/bullet-list";
 import { addReward, parseRewards } from "../../../sessions/rewards";
@@ -92,6 +92,7 @@ async function renderRecap(container: HTMLElement, ctx: StepContext, prior: Sess
 
 	await renderMarkdown(ctx.app, recap, recapEl, prior.path, ctx.scope);
 	update();
+	await codeBlocksDrawn(recapEl, ctx.scope);
 }
 
 type CampaignNotes = ReadonlyArray<{ name: string; path: string }>;

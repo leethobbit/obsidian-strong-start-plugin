@@ -7,6 +7,14 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-30
+
+### Fixed
+
+- Run: on a phone or in a narrow pane, a note you opened could start further down, with its name and the way back out of sight. Now it starts at its top.
+- Run: a note open at the side jumped back to its top whenever the board was drawn again (a scene added on another device, another note changed). Now it stays where you were, also in stat blocks that another plugin draws.
+- Run: going back from a note that was slow to open put its text below the lists.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

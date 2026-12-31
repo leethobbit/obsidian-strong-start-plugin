@@ -10,6 +10,12 @@
 	flex-shrink: 0;
 }
 
+/* What scrolls keeps its position while a redraw's text comes in above it
+   (`preserveFocus`). */
+.strong-start-is-filling {
+	overflow-anchor: none;
+}
+
 /* ---- Flat buttons --------------------------------------------------------
    Obsidian styles every `button:not(.clickable-icon)` (0-1-1), which outranks
    a lone plugin class (0-1-0): color, background and shadow set on the class

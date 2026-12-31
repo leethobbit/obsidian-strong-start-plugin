@@ -17,6 +17,8 @@ const DRAFT_ATTR = "data-draft";
 const SCROLL_ATTR = "data-scroll";
 /** On a list that grows at the end: while its end is in view, it stays there. */
 const SCROLL_END_ATTR = "data-scroll-end";
+/** On what scrolls while the rest of a redraw is on its way. */
+const FILLING_CLS = "strong-start-is-filling";
 
 function isEditableElement(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
 	return el !== null && (el.instanceOf(HTMLInputElement) || el.instanceOf(HTMLTextAreaElement));
@@ -158,6 +160,119 @@ function restoreScroll(container: HTMLElement, tops: ReadonlyMap<string, number>
 	}
 }
 
+/** A redraw of which a part is still to come. */
+interface Unfinished {
+	/** Where its parts go, by `data-scroll`, but for those moved since. */
+	places: Map<string, number>;
+	/** Put each at its place, as far as it is long enough by now. */
+	hold: () => void;
+	stop: () => void;
+}
+
+const unfinished = new WeakMap<HTMLElement, Unfinished>();
+
+/** Where the parts are, or where the last redraw is still taking them. */
+function placesToKeep(container: HTMLElement): Map<string, number> {
+	const tops = scrollTops(container);
+	const before = unfinished.get(container);
+	before?.hold(); // it notices what has been moved
+	for (const [name, top] of before?.places ?? []) tops.set(name, top);
+	return tops;
+}
+
+/** Whether somebody has scrolled it: the GM, or a log that shows its newest
+ * line. What has become too short is at its end by itself. */
+function wasMoved(el: Element, from: number): boolean {
+	const end = el.scrollHeight - el.clientHeight;
+	return el.scrollTop > from || el.scrollTop < Math.min(from, end - 1);
+}
+
+/** Everything that `el` scrolls in: the board, and on a phone held sideways
+ * the page around it. */
+export function scrollersAround(el: Element): Element[] {
+	const around: Element[] = [];
+	for (let at = el.closest(`[${SCROLL_ATTR}]`); at; at = at.parentElement?.closest(`[${SCROLL_ATTR}]`) ?? null) around.push(at);
+	return around;
+}
+
+/** The GM has asked for something else in what `el` scrolls in: a redraw that
+ * isn't complete yet must not take it back to where it was. */
+export function forgetPlace(el: HTMLElement): void {
+	const names = scrollersAround(el).map((outer) => outer.getAttribute(SCROLL_ATTR) ?? "");
+	for (let at: HTMLElement | null = el; at; at = at.parentElement) {
+		for (const name of names) unfinished.get(at)?.places.delete(name);
+	}
+}
+
+/** Without this, the browser moves a part on when text comes in above it, as if
+ * the text hadn't been there before the redraw. */
+const fillingFor = new WeakMap<Element, Set<object>>();
+
+function fill(el: Element, by: object): void {
+	fillingFor.set(el, (fillingFor.get(el) ?? new Set<object>()).add(by));
+	el.addClass(FILLING_CLS);
+}
+
+function release(el: Element, by: object): void {
+	const waiting = fillingFor.get(el);
+	waiting?.delete(by);
+	if (!waiting?.size) el.removeClass(FILLING_CLS);
+}
+
+/** For a page that opens in `el`, instead of being drawn again. Once its text
+ * is there, the browser would go back to where the page before it was scrolled.
+ * Call this first, and what it returns when the page is complete. */
+export function startFilling(el: HTMLElement): () => void {
+	const page = {};
+	const around = scrollersAround(el);
+	for (const outer of around) fill(outer, page);
+	return () => around.forEach((outer) => release(outer, page));
+}
+
+/** Keep the parts at their places while more is coming, except what the GM
+ * scrolls in the meantime. */
+function holdWhileFilling(container: HTMLElement, scrolled: ReadonlyMap<string, number>): Unfinished {
+	const settled = new AbortController();
+	/** Where each part was left. */
+	const left = new Map<Element, number>();
+	const places = new Map(scrolled);
+	const start = (el: Element, top: number): void => {
+		left.set(el, top);
+		fill(el, redraw);
+		el.addEventListener("scroll", hold, { signal: settled.signal });
+	};
+	const hold = (): void => {
+		for (const [name, el] of scrollers(container)) {
+			if (!left.has(el)) start(el, 0);
+			const from = left.get(el) ?? 0;
+			const top = places.get(name);
+			if (wasMoved(el, from)) {
+				places.delete(name);
+				release(el, redraw);
+			} else if (Math.abs(el.scrollTop - (top ?? from)) <= 1) {
+				continue; // the steps of a slow scroll have to add up
+			} else if (top !== undefined) {
+				el.scrollTop = top;
+			}
+			left.set(el, el.scrollTop);
+		}
+	};
+	const observer = new MutationObserver(hold);
+	const stop = (): void => {
+		observer.disconnect();
+		settled.abort();
+		for (const el of left.keys()) release(el, redraw);
+		if (unfinished.get(container) === redraw) unfinished.delete(container);
+	};
+	const redraw: Unfinished = { places, hold, stop };
+
+	for (const el of scrollers(container).values()) start(el, el.scrollTop);
+	observer.observe(container, { childList: true, subtree: true });
+	unfinished.get(container)?.stop();
+	unfinished.set(container, redraw);
+	return redraw;
+}
+
 function captureDrafts(container: HTMLElement): Map<string, string> {
 	const drafts = new Map<string, string>();
 	for (const field of container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(`[${DRAFT_ATTR}]`)) {
@@ -196,18 +311,18 @@ export function handBack(field: HTMLInputElement, text: string): void {
 export function preserveFocus(container: HTMLElement, rebuild: () => unknown): void {
 	const captured = captureFocus(container);
 	const drafts = captureDrafts(container);
-	const scrolled = scrollTops(container);
+	const scrolled = placesToKeep(container);
 	const rest = rebuild();
 	restoreDrafts(container, drafts);
 	restoreScroll(container, scrolled);
 	if (captured) restoreFocus(container, captured);
 	if (!(rest instanceof Promise)) return;
 
-	const first = scrollTops(container);
-	void rest.then(() => {
-		// Not where the GM has scrolled in the meantime.
-		const now = scrollTops(container);
-		restoreScroll(container, new Map([...scrolled].filter(([name]) => now.get(name) === first.get(name))));
+	const redraw = holdWhileFilling(container, scrolled);
+	void rest.finally(() => {
+		if (unfinished.get(container) !== redraw) return; // redrawn since
+		redraw.hold();
+		redraw.stop();
 	});
 }
 
