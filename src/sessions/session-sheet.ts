@@ -7,19 +7,15 @@
 import { sectionContent } from "../lib/sections";
 import { atMargin } from "./rewards";
 import { parseTaskBulletSection } from "./bullet-list";
-import { displayText, isWikilink } from "./link-list";
+import { shownText } from "./link-list";
 import type { Secret, SessionModel } from "./types";
-
-function displayName(raw: string): string {
-	return isWikilink(raw) ? displayText(raw) : raw;
-}
 
 function section(heading: string, bodyLines: readonly string[]): string[] {
 	return [`## ${heading}`, "", ...bodyLines, ""];
 }
 
 function linkListSection(heading: string, items: readonly string[]): string[] {
-	return section(heading, items.length === 0 ? ["- None yet."] : items.map((item) => `- ${displayName(item)}`));
+	return section(heading, items.length === 0 ? ["- None yet."] : items.map((item) => `- ${shownText(item)}`));
 }
 
 /** `- [ ]`/`- [x]` so an unrevealed secret reads as "still to reveal" at a

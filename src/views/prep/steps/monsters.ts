@@ -38,11 +38,13 @@ function choiceOf(app: App, file: TFile, showsCr: boolean): NoteChoice {
 	const note = readToolNote(basename, frontmatter);
 	if (note) {
 		const { name, isRenamed, monster } = note;
-		return { name, path, ...monster, fromTool: isRenamed ? undefined : monster ? "monster" : "other" };
+		return { name, path, ...monster, fromTool: isRenamed ? undefined : monster ? "monster" : "other", isNoMonster: !monster };
 	}
 	const lazy = asLazy(frontmatter);
 	const own = showsCr && lazy?.type === "monster" ? readMonsterFm(lazy) : null;
-	return { name: basename, path, level: own ? `CR ${crLabel(own.cr)}` : undefined };
+	const isBuilt = lazy?.type === "monster"; // with the 5e monster builder
+	const isNoMonster = typeof lazy?.type === "string" && !isBuilt;
+	return { name: basename, path, level: own ? `CR ${crLabel(own.cr)}` : undefined, game: isBuilt ? "5e" : undefined, isNoMonster };
 }
 
 export function renderMonstersStep(container: HTMLElement, ctx: StepContext): void {
@@ -74,7 +76,9 @@ export function renderMonstersStep(container: HTMLElement, ctx: StepContext): vo
 		},
 	});
 
-	renderEncounterRoll(container, ctx, (text) => chip.setInputValue(text));
+	renderEncounterRoll(container, ctx, (text, pack) =>
+		chip.insertEncounter({ text, source: pack === undefined ? undefined : ctx.plugin.store?.monstersIn(pack) })
+	);
 
 	if (!is5e) return;
 

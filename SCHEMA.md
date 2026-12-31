@@ -69,7 +69,8 @@ lazyCampaign:
       archived: true            # tombstone — never carries again
   npcs: ["[[Mayor Elba]]", "Krek the ferryman"]   # wikilinks or ad-hoc strings
   locations: ["[[The Sunken Mill]]"]
-  monsters: ["4 × goblin", "[[Grib the Ogre]]"]
+  monsters: ["4 × goblin", "[[Grib the Ogre]]", "A troll and 5 [[goblin-warrior|goblin warriors]]"]
+                                # a string can have links in it (rolled encounters do)
 ```
 
 Step ids (frozen constants): `characters, strong-start, scenes, secrets, locations, npcs, monsters, rewards`.

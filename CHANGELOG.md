@@ -23,11 +23,13 @@ Every user-facing change adds a line under `[Unreleased]` **in the same commit**
 - Tables: "Choose…" beside the built-in tables hides whole categories of them in this campaign. The roll buttons in prep and the generators still use them.
 - The guided way to create a campaign asks for the system too.
 - Monsters from other tools: if TTRPG Convert CLI (5e) or the Draw Steel Elements plugin has put notes into your vault, the Monsters step finds them by their real names. "goblin warrior" finds `goblin-warrior-xmm.md`, with its CR or level below the name, and its book if two books have one. The link you add shows the real name, and so does the title when you open such a note in Run. If a name could mean several monsters, Enter adds only the name, and you pick the one you want from the list. Those notes are only read, never copied or changed.
+- "Roll an encounter" links its monsters: when you add "A goblin boss and 5 goblin warriors" to the session, each monster that has a note in your vault becomes a link, and you can open its stat block from the encounter in Run. The words stay as they were rolled, and what you add to them yourself stays plain text. Your own notes count too. A name that could be several notes stays plain text, but the D&D 2024 pack takes the one from the 2024 book, and a built-in pack never links to another game's monsters.
 - Characters can have any level from 0 to 99. In campaigns that don't play 5e, a level is optional: Prep shows it only for characters who have one.
 
 ### Changed
 
 - When you type in the Monsters step's field, the list below it starts with the monsters you built for this campaign. Notes that came into the vault while the step was open are found too, and in a big vault it's faster.
+- A link in the middle of an entry ("3 [[Ghouls]]") can be opened from Prep too, in the lists of NPCs, locations and monsters.
 - Tables: the built-in tables are together under one heading, with their categories below it.
 - Run: "5e reference" is called "Reference" now, because your own reference cards are in it too. They come first. In a campaign that doesn't play 5e it's there once you have a card.
 - A new table whose name is taken gets a number behind it ("Rumors 2") instead of a row of random characters.

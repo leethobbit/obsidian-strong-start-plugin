@@ -12,6 +12,7 @@ import { builtInId, firstSaid, packOf, sortPacks, type PackNote } from "../table
 import { cardPlaces, readCardFm, type CardPlace } from "../cards/card-schema";
 import { cardsIn, type CardNote, type ShownCard } from "../cards/cards";
 import type { CampaignModel } from "./types";
+import type { MonsterSource } from "../sessions/note-choice";
 import type { SessionModel } from "../sessions/types";
 import type { SessionZeroModel } from "../checklist/types";
 import type { LocationNoteModel, NpcNoteModel, PcModel, QuestNoteModel } from "../roster/types";
@@ -358,6 +359,12 @@ export class CampaignStore extends Component {
 	/** Paths of the built-in packs that one of these packs (paths) is a copy of. */
 	copiedIn(packs: readonly string[]): string[] {
 		return this.packNotes(packs).flatMap(({ says }) => (says.copyOf === undefined ? [] : (this.builtIn.named(says.copyOf) ?? [])));
+	}
+
+	/** Whose monsters the encounters of the pack at `path` are made of, if it is a
+	 * built-in one or a copy of one. */
+	monstersIn(path: string): MonsterSource | undefined {
+		return this.builtIn.at(this.copiedIn([path])[0] ?? path)?.monsters;
 	}
 
 	/** These packs (paths), or all in the vault, with what their notes say. */

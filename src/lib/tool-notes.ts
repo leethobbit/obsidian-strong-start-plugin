@@ -8,12 +8,16 @@ export interface ToolNote {
 	name: string;
 	isRenamed: boolean;
 	monster?: {
+		game: MonsterGame;
 		/** "CR 1/4", "Level 3" */
 		level?: string;
 		/** Short, as the tool has it: "XMM". */
 		book?: string;
 	};
 }
+
+/** The games that the tools have monsters for. */
+export type MonsterGame = "5e" | "draw-steel";
 
 type Properties = Record<string, unknown>;
 
@@ -58,6 +62,7 @@ function readConverted({ cssclasses, cssclass, tags, aliases }: Properties): Rea
 	return {
 		name,
 		monster: {
+			game: "5e",
 			level: rating && /^\d+(-\d+)?$/.test(rating) ? `CR ${rating.replace("-", "/")}` : undefined,
 			book: restOf(tagged, "compendium/src/")?.split("/")[1]?.toUpperCase(),
 		},
@@ -78,7 +83,7 @@ function readElements({ scc, type, item_name: name, level }: Properties): Readin
 	if (typeof scc !== "string") return null;
 	if (type !== "statblock") return { name };
 	const hasLevel = typeof level === "number" || (typeof level === "string" && level.trim() !== "");
-	return { name, monster: { level: hasLevel ? `Level ${level}` : undefined, book: undefined } };
+	return { name, monster: { game: "draw-steel", level: hasLevel ? `Level ${level}` : undefined, book: undefined } };
 }
 
 /** A property that is a list, or a single text in its place. */

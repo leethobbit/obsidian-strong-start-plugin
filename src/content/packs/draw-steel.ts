@@ -386,6 +386,7 @@ export const DRAW_STEEL: BuiltInPack = {
 		url: "https://mcdm.gg/DS-license",
 	},
 	says: { maxLevel: 10, encounterTables: names(ENCOUNTERS), treasureTables: names(TREASURE) },
+	monsters: { game: "draw-steel" },
 	isSystem: (system) => /\bdraw[\s-]*steel\b/i.test(system),
 	notes: [
 		...ENCOUNTERS,

@@ -3,6 +3,7 @@ import { announce } from "../../../lib/announce";
 import { findNote } from "../../../lib/find-note";
 import { noteLink, resolveLink } from "../../../lib/note-link";
 import { preserveFocus } from "../../../lib/focus-preserve";
+import { isNameIn, linkEncounter, type Encounter } from "../../../sessions/encounter-links";
 import {
 	addLink,
 	addNoteLink,
@@ -13,10 +14,20 @@ import {
 	linksToOffer,
 	removeLink,
 	shownText,
+	tokenizeWikilinks,
 	type EntryDest,
 	type LinkOffer,
 } from "../../../sessions/link-list";
-import { isCalled, noteCalled, notesCalled, rankChoices, tellApart, type NoteChoice, type Notes } from "../../../sessions/note-choice";
+import {
+	isCalled,
+	isUnclear,
+	noteCalled,
+	notesCalled,
+	rankChoices,
+	tellApart,
+	type NoteChoice,
+	type Notes,
+} from "../../../sessions/note-choice";
 import { renderAddButton } from "../../panel-kit";
 import type { StepContext } from "../step-context";
 import type { LinkStepKey } from "../../../sessions/steps";
@@ -25,6 +36,11 @@ import type { SessionModel } from "../../../sessions/types";
 /** The offers close up when one is taken, so the second half of a double-click
  * is on the next one. Short: pressing on in the same place takes them all. */
 const DOUBLE_CLICK_MS = 300;
+
+/** The last one put into each field, by the step and the session. Not in the editor:
+ * a redraw makes a new one, and puts the text back into its field. The GM can have
+ * replaced the text since. */
+const encounters = new Map<string, Encounter>();
 
 interface NoteSources {
 	/** The notes the typeahead offers. Picking one adds a link to it. */
@@ -74,7 +90,8 @@ class VaultNoteSuggest extends AbstractInputSuggest<NoteChoice> {
 	constructor(
 		app: App,
 		inputEl: HTMLInputElement,
-		private readonly sources: NoteSources
+		private readonly sources: NoteSources,
+		private readonly isSettled: (text: string, notes: Notes) => boolean
 	) {
 		super(app, inputEl);
 	}
@@ -96,6 +113,7 @@ class VaultNoteSuggest extends AbstractInputSuggest<NoteChoice> {
 		this.notes = lookUp(this.sources);
 		if (query.trim().length === 0) return this.quiet ? [] : this.notes.all.slice(0, 20);
 		this.quiet = false;
+		if (this.isSettled(query, this.notes)) return [];
 		return rankChoices(this.notes, query).slice(0, 20);
 	}
 
@@ -119,6 +137,8 @@ export interface ChipEditorHandle {
 	 * "insert puts the name into the chip-editor input; does not create a
 	 * note"). */
 	setInputValue(value: string): void;
+	/** The same for a rolled encounter. Its monsters become links when it is added. */
+	insertEncounter(encounter: Encounter): void;
 }
 
 /**
@@ -130,6 +150,7 @@ export interface ChipEditorHandle {
 export function renderChipEditor(container: HTMLElement, ctx: StepContext, options: ChipEditorOptions): ChipEditorHandle {
 	let links = [...ctx.session[options.fmKey]];
 	let offerTakenAt = 0;
+	const field = `${options.stepId}\n${ctx.session.path}`;
 
 	const chipRow = container.createDiv({ cls: "strong-start-chip-row" });
 
@@ -140,12 +161,12 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		attr: { placeholder: options.placeholder, "data-key": `${options.stepId}-add`, "data-draft": ctx.session.path },
 	});
 
-	const suggest = new VaultNoteSuggest(ctx.app, input, options);
+	const suggest = new VaultNoteSuggest(ctx.app, input, options, isSettled);
 	// Rule: update state directly from `onSelect`, never rely on a
 	// programmatic `inputEl.value` write round-tripping through a separate
 	// change listener (ui-recipes.md).
 	suggest.onSelect((choice) => {
-		input.value = "";
+		clearInput();
 		suggest.close();
 		addNote(choice, lookUp(options));
 	});
@@ -173,14 +194,42 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 
 	const offersEl = container.createDiv({ cls: "strong-start-chip-offers", attr: { "data-key": `${options.stepId}-offers` } });
 
+	function clearInput(): void {
+		input.value = "";
+		encounters.delete(field);
+	}
+
 	function commitAdd(value: string): void {
 		const trimmed = value.trim();
 		if (trimmed.length === 0) return;
-		input.value = "";
+		const encounter = encounters.get(field);
+		clearInput();
 		const notes = lookUp(options);
-		const note = noteCalled(notes, trimmed);
+		const note = encounter && isNameIn(encounter, trimmed, notes) ? null : noteCalled(notes, trimmed);
 		if (note) addNote(note, notes);
+		else if (encounter) addEncounter(trimmed, encounter, notes);
 		else addEntry(trimmed);
+	}
+
+	/** A rolled text that is still as it was. Nothing is offered for it: Enter would
+	 * add "Hunting a ghost" instead of "A ghost". Unless it is one name and the GM has
+	 * to say which note is meant. */
+	function isSettled(text: string, notes: Notes): boolean {
+		const encounter = encounters.get(field);
+		if (encounter?.text !== text) return false;
+		return !isUnclear(notes, text) || linkEncounter(text, encounter, notes, () => "") !== text;
+	}
+
+	/** The words stay as they are. */
+	function addEncounter(text: string, encounter: Encounter, notes: Notes): void {
+		const entry = linkEncounter(text, encounter, notes, ({ path }, name) => {
+			const file = findNote(ctx.app, path);
+			const link = file && linkTo(file, notes, name);
+			return link && displayText(link) === name ? link : null;
+		});
+		const file = entry !== text && isWikilink(entry) ? noteOf(entry, notes) : null;
+		if (file) addLinkTo(file, entry, notes, displayText(entry));
+		else addEntry(entry);
 	}
 
 	function addEntry(entry: string): void {
@@ -196,7 +245,8 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		else addEntry(file ? nameOf(file, notes) : choice.name);
 	}
 
-	function addLinkTo(file: TFile, link: string, notes: Notes): void {
+	/** `shownAs`: what the GM would look for in the list. */
+	function addLinkTo(file: TFile, link: string, notes: Notes, shownAs = nameOf(file, notes)): void {
 		const name = nameOf(file, notes);
 		const choice = notes.all.find(({ path }) => path === file.path);
 		const asTyped = choice && links.find((entry) => !isWikilink(entry) && isCalled(choice, entry));
@@ -204,14 +254,14 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		const listed = links.find((entry) => isWikilink(entry) && leadsThere(entry));
 		commit((current) => addNoteLink(current, asTyped ?? name, link, leadsThere));
 		redraw();
-		if (listed !== undefined && displayText(listed) !== name) {
-			new Notice(`${name} is on the list already, as “${displayText(listed)}”.`);
+		if (listed !== undefined && displayText(listed) !== shownAs) {
+			new Notice(`${shownAs} is on the list already, as “${displayText(listed)}”.`);
 		}
 	}
 
 	/** Null if no link leads there: a note's name can have brackets in it. */
-	function linkTo(file: TFile, notes: Notes): string | null {
-		const link = noteLink(ctx.app, file, "", nameOf(file, notes));
+	function linkTo(file: TFile, notes: Notes, shownAs = nameOf(file, notes)): string | null {
+		const link = noteLink(ctx.app, file, "", shownAs);
 		return isWikilink(link) && noteOf(link, notes) === file ? link : null;
 	}
 
@@ -307,12 +357,7 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 			});
 
 			if (isWikilink(raw)) {
-				const label = chip.createEl("a", { cls: "strong-start-chip-label is-linked", text: name, attr: { href: "#" } });
-				ctx.registerDomEvent(label, "click", (evt) => {
-					evt.preventDefault();
-					const dest = noteOf(raw, lookUp(options));
-					if (dest) void ctx.openNote(dest.path);
-				});
+				drawLink(chip, name, raw);
 
 				const onEdit = options.onEdit;
 				if (onEdit) {
@@ -327,7 +372,11 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 					}
 				}
 			} else {
-				chip.createSpan({ cls: "strong-start-chip-label", text: name });
+				const label = chip.createSpan({ cls: "strong-start-chip-label" });
+				for (const { display, target } of tokenizeWikilinks(raw)) {
+					if (target !== undefined && noteOf(target, notes)) drawLink(label, display, target);
+					else label.appendText(display);
+				}
 				if (options.createNote) renderNoteButton(chip, raw, notes);
 			}
 
@@ -344,6 +393,15 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 				redraw();
 			});
 		}
+	}
+
+	function drawLink(parent: HTMLElement, text: string, link: string): void {
+		const label = parent.createEl("a", { cls: "strong-start-chip-label is-linked", text, attr: { href: "#" } });
+		ctx.registerDomEvent(label, "click", (evt) => {
+			evt.preventDefault();
+			const dest = noteOf(link, lookUp(options));
+			if (dest) void ctx.openNote(dest.path);
+		});
 	}
 
 	/** For an entry that is only a name. */
@@ -371,12 +429,18 @@ export function renderChipEditor(container: HTMLElement, ctx: StepContext, optio
 		ctx.requestRerender();
 	}
 
+	function setInputValue(value: string): void {
+		input.value = value;
+		input.focus();
+	}
+
 	redraw();
 
 	return {
-		setInputValue(value: string) {
-			input.value = value;
-			input.focus();
+		setInputValue,
+		insertEncounter(encounter: Encounter) {
+			encounters.set(field, encounter);
+			setInputValue(encounter.text);
 		},
 	};
 }

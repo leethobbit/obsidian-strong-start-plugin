@@ -396,6 +396,7 @@ export const DND_2024: BuiltInPack = {
 		url: "https://www.dndbeyond.com/srd",
 	},
 	says: { encounterTables: ENCOUNTERS.map(({ name }) => name) },
+	monsters: { game: "5e", book: "XMM" },
 	feature: "dnd5e",
 	notes: [
 		...ENCOUNTERS,

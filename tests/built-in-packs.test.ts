@@ -297,6 +297,12 @@ describe("a copy of a built-in pack", () => {
 		expect(packsOf()).toEqual([DARK, COPY]);
 	});
 
+	it("is made of the same monsters as the original", async () => {
+		const { vault, store } = setup({}, { packs: [{ ...SAMPLE_PACK, monsters: { game: "5e", book: "SOF" } }] });
+		await writeCopy(vault.app, planCopy(vault.app, SETTINGS, SAMPLE_PACK), new Set());
+		expect([FIRE, COPY, DARK].map((path) => store().monstersIn(path)?.book)).toEqual(["SOF", "SOF", undefined]);
+	});
+
 	it("can be told from the original where both are used", async () => {
 		const { vault, store } = setup({});
 		await writeCopy(vault.app, planCopy(vault.app, SETTINGS, SAMPLE_PACK), new Set());

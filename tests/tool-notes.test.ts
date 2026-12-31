@@ -28,13 +28,13 @@ describe("readToolNote: TTRPG Convert CLI", () => {
 		expect(readToolNote("goblin-warrior-xmm", goblinWarrior)).toEqual({
 			name: "Goblin Warrior",
 			isRenamed: false,
-			monster: { level: "CR 1/4", book: "XMM" },
+			monster: { game: "5e", level: "CR 1/4", book: "XMM" },
 		});
 	});
 
 	it("reads tags that start with the GM's own prefix", () => {
 		const note = { ...goblinWarrior, tags: goblinWarrior.tags.map((tag) => `ttrpg-cli/${tag}`) };
-		expect(readToolNote("goblin-warrior-xmm", note)?.monster).toEqual({ level: "CR 1/4", book: "XMM" });
+		expect(readToolNote("goblin-warrior-xmm", note)?.monster).toEqual({ game: "5e", level: "CR 1/4", book: "XMM" });
 	});
 
 	it("knows a monster by its style or by its tag: a template can leave either out", () => {
@@ -42,7 +42,7 @@ describe("readToolNote: TTRPG Convert CLI", () => {
 		expect(readToolNote("goblin-warrior", { ...goblinWarrior, tags: undefined })).toEqual({
 			name: "Goblin Warrior",
 			isRenamed: false,
-			monster: { level: undefined, book: undefined },
+			monster: { game: "5e", level: undefined, book: undefined },
 		});
 	});
 
@@ -61,7 +61,7 @@ describe("readToolNote: TTRPG Convert CLI", () => {
 	it("reads properties that are a line instead of a list", () => {
 		expect(
 			readToolNote("goblin-warrior", { cssclasses: "wide json5e-monster", tags: "npc, monster/cr/2", aliases: "Goblin Warrior" })
-		).toEqual({ name: "Goblin Warrior", isRenamed: false, monster: { level: "CR 2", book: undefined } });
+		).toEqual({ name: "Goblin Warrior", isRenamed: false, monster: { game: "5e", level: "CR 2", book: undefined } });
 	});
 
 	it("reads the name of its other notes, which are no monsters", () => {
@@ -79,13 +79,13 @@ describe("readToolNote: Draw Steel Elements", () => {
 		expect(readToolNote("goblin-assassin", goblinAssassin)).toEqual({
 			name: "Goblin Assassin",
 			isRenamed: false,
-			monster: { level: "Level 1", book: undefined },
+			monster: { game: "draw-steel", level: "Level 1", book: undefined },
 		});
 	});
 
 	it("reads a level written as text, and does without one", () => {
 		expect(readToolNote("goblin-assassin", { ...goblinAssassin, level: "10" })?.monster?.level).toBe("Level 10");
-		expect(readToolNote("ensnarer", { ...goblinAssassin, level: undefined })?.monster).toEqual({ level: undefined, book: undefined });
+		expect(readToolNote("ensnarer", { ...goblinAssassin, level: undefined })?.monster).toEqual({ game: "draw-steel", level: undefined, book: undefined });
 	});
 
 	it("reads the name of a note whose file has only a part of it, if it is no monster", () => {
@@ -104,7 +104,7 @@ describe("readToolNote: a file the GM renamed", () => {
 		expect(readToolNote("Gruk the Goblin", goblinWarrior)).toEqual({
 			name: "Gruk the Goblin",
 			isRenamed: true,
-			monster: { level: "CR 1/4", book: "XMM" },
+			monster: { game: "5e", level: "CR 1/4", book: "XMM" },
 		});
 		for (const name of ["gruk the assassin", "gruk", "哥布林", "müller", "goblin-assassin 1", "Goblin-Assassin"]) {
 			expect(readToolNote(name, goblinAssassin)).toMatchObject({ name, isRenamed: true });
@@ -149,7 +149,7 @@ describe("readToolNote: notes that no tool made", () => {
 		expect(readToolNote("goblin", { cssclasses: [null, 3, "json5e-monster"], tags: { a: 1 }, aliases: [7, "", "  Goblin  "] })).toEqual({
 			name: "Goblin",
 			isRenamed: false,
-			monster: { level: undefined, book: undefined },
+			monster: { game: "5e", level: undefined, book: undefined },
 		});
 		expect(readToolNote("goblin", { ...goblinAssassin, item_name: 5, name: [] })?.name).toBe("goblin");
 	});

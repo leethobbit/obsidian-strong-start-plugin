@@ -1,5 +1,6 @@
 // Pure — no `obsidian` import. The notes that a prep field offers, and which of
 // them a typed name means.
+import type { MonsterGame } from "../lib/tool-notes";
 import { nameKey } from "./link-list";
 
 /** A note that can be picked. */
@@ -12,9 +13,20 @@ export interface NoteChoice {
 	level?: string;
 	/** The book it is from, in short. */
 	book?: string;
+	/** If it is a monster for sure: a tool's, or one the GM built. */
+	game?: MonsterGame;
 	/** If another tool made it and named its file (`src/lib/tool-notes.ts`), so
 	 * `name` isn't the name of the file. */
 	fromTool?: "monster" | "other";
+	/** One of the plugin's notes about something else: an NPC, a session. */
+	isNoMonster?: boolean;
+}
+
+/** Whose monsters an encounter is made of. */
+export interface MonsterSource {
+	game: MonsterGame;
+	/** Of several with one name, the one in this book is meant ("XMM"). */
+	book?: string;
 }
 
 /** Lists that are replaced, never changed: `byName` is kept for each. */
@@ -28,21 +40,42 @@ export interface Notes {
  * monsters before the abilities, items and rules that are called the same. */
 const PRECEDENCE: ReadonlyArray<NoteChoice["fromTool"]> = [undefined, "monster", "other"];
 
-const indexes = new WeakMap<readonly NoteChoice[], Map<string, NoteChoice[]>>();
+type Kind = (note: NoteChoice) => boolean;
+const TYPED: readonly Kind[] = PRECEDENCE.map((from) => (note) => note.fromTool === from);
+const isMonster: Kind = ({ game }) => game !== undefined;
 
-function byName(notes: readonly NoteChoice[]): Map<string, NoteChoice[]> {
-	let index = indexes.get(notes);
+type Index = Map<string, NoteChoice[]>;
+const indexes = new WeakMap<readonly NoteChoice[], Index>();
+const looseIndexes = new WeakMap<readonly NoteChoice[], Index>();
+const fileIndexes = new WeakMap<readonly NoteChoice[], Index>();
+
+function indexed(known: WeakMap<readonly NoteChoice[], Index>, notes: readonly NoteChoice[], keyOf: (note: NoteChoice) => string | null): Index {
+	let index = known.get(notes);
 	if (!index) {
 		index = new Map();
 		for (const note of notes) {
-			const key = nameKey(note.name);
+			const key = keyOf(note);
+			if (key === null) continue;
 			const called = index.get(key);
 			if (called) called.push(note);
 			else index.set(key, [note]);
 		}
-		indexes.set(notes, index);
+		known.set(notes, index);
 	}
 	return index;
+}
+
+function byName(notes: readonly NoteChoice[]): Index {
+	return indexed(indexes, notes, ({ name }) => nameKey(name));
+}
+
+/** The tools' notes only. */
+function byLooseName(notes: readonly NoteChoice[]): Index {
+	return indexed(looseIndexes, notes, ({ name, fromTool }) => (fromTool ? loose(nameKey(name)) : null));
+}
+
+function byFileName(notes: readonly NoteChoice[]): Index {
+	return indexed(fileIndexes, notes, ({ path, fromTool }) => (fromTool ? fileKey(path) : null));
 }
 
 export function notesCalled(notes: readonly NoteChoice[], name: string): readonly NoteChoice[] {
@@ -67,22 +100,59 @@ export function isCalled({ name, fromTool }: NoteChoice, text: string): boolean 
 /** The note that a name alone means, null if that could be more than one. A
  * tool's note is also known by its name without dashes and apostrophes, and else
  * by its file's name, if only that can be meant (with a dash in it). */
-export function noteCalled({ own, all }: Notes, name: string): NoteChoice | null {
+export function noteCalled(notes: Notes, name: string): NoteChoice | null {
+	return onlyOne(candidates(notes, name, TYPED), name);
+}
+
+/** The monster among `monstersAmong` that a rolled encounter means by `name`, which
+ * can be a plural. If there are several, the one in `book`. This campaign's come
+ * first, and an ordinary note only counts if no monster has the name, and not at
+ * all without `orNote`: it can be about anything. */
+export function monsterCalled(notes: Notes, name: string, book?: string, orNote = true): NoteChoice | null {
+	const forms = singulars(name);
+	// Every form for a monster first: "mages" could also be more than one "Mag".
+	for (const kind of orNote ? [isMonster, (note: NoteChoice) => !isMonster(note)] : [isMonster]) {
+		for (const form of forms) {
+			const found = candidates(notes, form, [kind]);
+			if (found.length === 0) continue;
+			const inBook = found.filter((note) => note.book !== undefined && note.book === book);
+			return onlyOne(found, form) ?? (inBook.length === 1 ? inBook[0] : null);
+		}
+	}
+	return null;
+}
+
+/** Without the notes that are no monsters for sure, or a tool's for another game
+ * than `game`: two games can have a medusa. */
+export function monstersAmong({ own, all }: Notes, game?: MonsterGame): Notes {
+	const isOfGame = (note: NoteChoice): boolean => game === undefined || note.game === undefined || note.game === game;
+	return { own, all: all.filter((note) => note.fromTool !== "other" && !note.isNoMonster && isOfGame(note)) };
+}
+
+/** The notes of the first of `kinds` that has any of that name. */
+function candidates({ own, all }: Notes, name: string, kinds: readonly Kind[]): readonly NoteChoice[] {
 	const key = nameKey(name);
-	const byKind = (notes: readonly NoteChoice[]): NoteChoice[][] => PRECEDENCE.map((from) => notes.filter(({ fromTool }) => fromTool === from));
+	const byKind = (notes: readonly NoteChoice[]): NoteChoice[][] => kinds.map((isOne) => notes.filter(isOne));
 	const groups = [notesCalled(own, name), ...byKind(notesCalled(all, name))];
 	if (groups.every((notes) => notes.length === 0) && key !== "") {
-		const fromTools = all.filter(({ fromTool }) => fromTool);
-		const looseKey = loose(key);
-		groups.push(...byKind(fromTools.filter((note) => loose(nameKey(note.name)) === looseKey)));
-		if (key.includes("-")) groups.push(fromTools.filter(({ path }) => fileKey(path) === key));
+		groups.push(...byKind(byLooseName(all).get(loose(key)) ?? []));
+		if (key.includes("-")) groups.push(byFileName(all).get(key) ?? []);
 	}
-	const candidates = groups.find((notes) => notes.length > 0) ?? [];
-	if (candidates.length < 2) return candidates[0] ?? null;
+	return groups.find((notes) => notes.length > 0) ?? [];
+}
+
+function onlyOne(found: readonly NoteChoice[], name: string): NoteChoice | null {
+	if (found.length < 2) return found[0] ?? null;
 	// They can differ in the apostrophe, which `nameKey` takes for the same.
 	const typed = name.trim().toLowerCase();
-	const [exact, another] = candidates.filter((note) => note.name.toLowerCase() === typed);
+	const [exact, another] = found.filter((note) => note.name.toLowerCase() === typed);
 	return exact && !another ? exact : null;
+}
+
+/** Whether `text` is the name of several notes that a tool made, and of none that it
+ * means first. */
+export function isUnclear(notes: Notes, text: string): boolean {
+	return noteCalled(notes, text) === null && notes.all.some((note) => note.fromTool && isCalled(note, text));
 }
 
 /** The notes to offer for what is typed, best first. Enter takes the first, so
@@ -116,9 +186,9 @@ export function rankChoices(notes: Notes, query: string): NoteChoice[] {
 		if (byKind !== 0 || !a.choice.fromTool) return byKind; // the GM's own stay in the order they came in
 		return inOrder(a.name, b.name) || byNumber.compare(factsOf(a.choice), factsOf(b.choice)) || byNumber.compare(a.choice.path, b.choice.path);
 	});
-	const isUnclear = meant === undefined && found.some(({ choice }) => choice.fromTool && isCalled(choice, query));
+	const isOpen = meant === undefined && found.some(({ choice }) => choice.fromTool && isCalled(choice, query));
 	const choices = found.map(({ choice }) => choice);
-	return isUnclear ? [{ name: query.trim(), path: "" }, ...choices] : choices;
+	return isOpen ? [{ name: query.trim(), path: "" }, ...choices] : choices;
 }
 
 const byNumber = new Intl.Collator(undefined, { numeric: true });
@@ -141,4 +211,24 @@ export function tellApart(all: readonly NoteChoice[], name: string, path: string
 	const known = self ? factsOf(self) : "";
 	const isEnough = known !== "" && !called.some((note) => note !== self && factsOf(note) === known);
 	return isEnough ? known : [known, path.replace(/\.md$/, "")].filter(Boolean).join(" · ");
+}
+
+const IRREGULAR: Readonly<Record<string, string>> = { djinn: "djinni", efreet: "efreeti", mice: "mouse" };
+const ENDINGS: ReadonlyArray<[plural: RegExp, singular: string]> = [
+	[/ies$/, "y"],
+	[/ves$/, "f"],
+	[/ves$/, "fe"],
+	[/men$/, "man"],
+	[/i$/, "us"],
+	[/es$/, ""],
+	[/s$/, ""],
+];
+
+/** What a note can be called if the text says `name`: "swarms of rats" is "swarm of
+ * rats". Most of these aren't words. `name` itself comes last: "erinyes" is one. */
+export function singulars(name: string): string[] {
+	const key = nameKey(name);
+	const [, before, noun, after] = /^(.*?)(\S+)( of .*)?$/.exec(key) ?? ["", "", key, ""];
+	const nouns = [IRREGULAR[noun] ?? noun, ...ENDINGS.map(([plural, singular]) => noun.replace(plural, singular))];
+	return [...new Set([...nouns.filter((form) => form !== noun).map((form) => `${before}${form}${after ?? ""}`), key])];
 }

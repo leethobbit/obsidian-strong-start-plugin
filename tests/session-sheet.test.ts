@@ -31,6 +31,11 @@ describe("buildSessionSheet", () => {
 		expect(buildSessionSheet("Greenhollow", foes, EMPTY_BODY, undefined)).toContain("## Monsters\n\n- Ghoul");
 	});
 
+	it("shows links by name, also in the middle of a text", () => {
+		const foes = session({ monsters: ["[[ghoul-xmm|Ghoul]]", "A [[ghoul-xmm|ghoul]] and 3 [[Rat]]"] });
+		expect(buildSessionSheet("Greenhollow", foes, EMPTY_BODY)).toContain("- Ghoul\n- A ghoul and 3 Rat\n");
+	});
+
 	it("includes the date when present", () => {
 		const sheet = buildSessionSheet("Greenhollow", session({ date: "2026-01-05" }), EMPTY_BODY);
 		expect(sheet).toContain("# Session 4 — Greenhollow (2026-01-05)");

@@ -10,6 +10,7 @@ import type { CardNote } from "../cards/cards";
 import type { GeneratorFm } from "../generators/generator-schema";
 import { ownGenerator } from "../generators/own";
 import type { Generator } from "../generators/types";
+import type { MonsterSource } from "../sessions/note-choice";
 import type { PackFm } from "./pack-schema";
 import { builtInEntry, builtInId } from "./packs";
 import { readRollNote } from "./roll-note";
@@ -28,6 +29,8 @@ export interface BuiltInPack {
 	says: Omit<PackFm, "copyOf">;
 	/** It is on, without being picked, where this feature shows (`features.ts`). */
 	feature?: "dnd5e";
+	/** Which notes the monsters in its encounters lead to. */
+	monsters?: MonsterSource;
 	/** Whether a campaign's System field names its game. */
 	isSystem?: (system: string) => boolean;
 	notes: readonly BuiltInNote[];
